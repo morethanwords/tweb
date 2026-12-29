@@ -14,7 +14,8 @@ export function getPriceChangedActionMessageLangParams(action: MessageAction.mes
 export function getPriceChangedActionMessageLangParams(action: MessageAction.messageActionPaidMessagesPrice, isBroadcast: boolean, peerTitle?: () => FormatterArgument): Result;
 
 export function getPriceChangedActionMessageLangParams(action: MessageAction.messageActionPaidMessagesPrice, isBroadcast: boolean, peerTitle?: () => Promise<FormatterArgument> | FormatterArgument): Promise<Result> | Result {
-  const isFree = !+action?.stars;
+  // * tdesktop turns a channel's direct messages off with a price of -1
+  const isFree = !(+action?.stars > 0);
   const allowedDirectMessages = action?.pFlags?.broadcast_messages_allowed;
 
   if(isBroadcast) {

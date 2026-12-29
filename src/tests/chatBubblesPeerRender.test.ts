@@ -450,6 +450,28 @@ describe('hidden links game card', () => {
     expect(playGame).toHaveBeenCalledExactlyOnceWith(message);
   });
 
+  test.each([
+    ['article', true],
+    ['telegram_album', false],
+    ['telegram_message', false]
+  ])('a link to a page of type %s opens as an Instant View: %s', async(type, expected) => {
+    const url = 'https://t.me/durov/1';
+    const {card} = await renderGame(knownSender, {
+      message: url,
+      media: {
+        _: 'messageMediaWebPage',
+        pFlags: {},
+        webpage: {
+          _: 'webPage', pFlags: {}, id: '1', url, display_url: 't.me/durov/1', hash: 0, type, title: 'Durov',
+          cached_page: {_: 'page', pFlags: {}, url, blocks: [], photos: [], documents: []}
+        }
+      } as any
+    });
+
+    expect(card.textContent).toContain('Durov');
+    expect(card.dataset.instantView !== undefined).toBe(expected);
+  });
+
   test('the card of a game from a sender whose buttons are held back plays nothing', async() => {
     const {bubble, card, press, playGame} = await renderGame(unknownSender);
 

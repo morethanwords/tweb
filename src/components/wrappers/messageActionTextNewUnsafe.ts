@@ -1,5 +1,4 @@
-import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
-import {formatTime, ONE_DAY} from '@helpers/date';
+import {formatTime, isSameDay, ONE_DAY} from '@helpers/date';
 import htmlToSpan from '@helpers/dom/htmlToSpan';
 import setInnerHTML, {setDirection} from '@helpers/dom/setInnerHTML';
 import {wrapCallDuration} from '@components/wrappers/wrapDuration';
@@ -63,28 +62,29 @@ function joinTexts(texts: (string | HTMLElement)[], params: {
   append?: string
 }) {
   const {delimiter, prepend, append} = params
-  const fragment = document.createDocumentFragment()
+  // * not a fragment: the text is built from it again when the language changes, and a fragment is empty by then
+  const container = document.createElement('span')
   let first = true
   for(const it of texts) {
     if(first) {
       first = false
     } else {
-      fragment.append(delimiter)
+      container.append(delimiter)
     }
 
     if(prepend) {
-      fragment.append(prepend)
+      container.append(prepend)
     }
     if(params.wrap) {
-      fragment.append(params.wrap(it));
+      container.append(params.wrap(it));
     } else {
-      fragment.append(it);
+      container.append(it);
     }
     if(append) {
-      fragment.append(append)
+      container.append(append)
     }
   }
-  return fragment
+  return container
 }
 
 const TODO_JOIN_OPTIONS: Parameters<typeof joinTexts>[1] = {
@@ -126,7 +126,7 @@ export async function wrapTopicIcon(options: WrapTopicIconOptions): Promise<stri
   }
 
   return options.plain ?
-    rootScope.managers.appEmojiManager.getCustomEmojiDocument(iconEmojiId).then((doc) => doc?.stickerEmojiRaw || '') :
+    (options.managers || rootScope.managers).appEmojiManager.getCustomEmojiDocument(iconEmojiId).then((doc) => doc?.stickerEmojiRaw || '') :
     wrapCustomEmojiAwaited({
       ...options,
       docIds: [iconEmojiId]
@@ -207,7 +207,9 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
     const peerId = message.peerId ?? (message.peer_id ? getPeerId(message.peer_id) : NULL_PEER_ID);
     const fromId = message.fromId ?? (message.from_id ? getPeerId(message.from_id) : peerId);
 
-    const managers = bindManagersToSession(rootScope.managers);
+    // a notification may belong to an account other than the one the tab shows
+    const managers = options.managers || bindManagersToSession(rootScope.managers);
+    const myId = options.managers ? await options.managers.rootScope.getMyId() : rootScope.myId;
 
     const getNameDivHTML = (peerId: PeerId, plain: boolean, onlyFirstName?: boolean) => {
       return plain ? getPeerTitle({peerId, plainText: plain, onlyFirstName, managers: options.managers, useManagers: !!options.managers}) : wrapPeerTitle({peerId, link: !noLinks, onlyFirstName});
@@ -240,7 +242,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       } else {
         const fragment = document.createElement('span');
         fragment.append(...joined);
-        args?.push(fragment);
         return fragment;
       }
     };
@@ -273,15 +274,14 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
 
       case 'messageActionInviteToGroupCall': {
-        const peerIds = [fromId, action.users[0].toPeerId()];
-        let a = 'Chat.Service.VoiceChatInvitation';
-        const myId = rootScope.myId;
-        if(peerIds[0] === myId) a += 'ByYou';
-        else if(peerIds[1] === myId) a += 'ForYou';
-        indexOfAndSplice(peerIds, myId);
+        const invitedIds = action.users.map((userId) => userId.toPeerId(false));
+        const isByMe = fromId === myId;
+        const isForMe = !isByMe && invitedIds.length === 1 && invitedIds[0] === myId;
 
-        langPackKey = a as LangPackKey;
-        args = peerIds.map((peerId) => getNameDivHTML(peerId, plain));
+        langPackKey = `Chat.Service.VoiceChatInvitation${isByMe ? 'ByYou' : (isForMe ? 'ForYou' : '')}`;
+        args = [];
+        if(!isByMe) args.push(getNameDivHTML(fromId, plain));
+        if(!isForMe) args.push(getSeveralNameDivHTML(invitedIds, plain));
         args.push(noLinks ? '' : wrapJoinVoiceChatAnchor(message as any));
         break;
       }
@@ -298,14 +298,12 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       case 'messageActionGroupCallScheduled': {
         const today = new Date();
         const date = new Date(action.schedule_date * 1000);
-        const daysToStart = (date.getTime() - today.getTime()) / 86400e3;
         const tomorrowDate = new Date(today);
         tomorrowDate.setDate(tomorrowDate.getDate() + 1);
 
         const isBroadcast = await managers.appPeersManager.isBroadcast(peerId);
         langPackKey = isBroadcast ? 'ChatList.Service.VoiceChatScheduled.Channel' : 'ChatList.Service.VoiceChatScheduled';
         args = [];
-        const myId = rootScope.myId;
         if(!isBroadcast && fromId === myId) {
           langPackKey = (langPackKey + 'You') as LangPackKey;
         } else if(!isBroadcast) {
@@ -314,9 +312,9 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
 
         let k: LangPackKey;
         const _args: FormatterArguments = [];
-        if(daysToStart < 1 && date.getDate() === today.getDate()) {
+        if(isSameDay(date, today)) {
           k = 'TodayAtFormattedWithToday';
-        } else if(daysToStart < 2 && date.getDate() === tomorrowDate.getDate()) {
+        } else if(isSameDay(date, tomorrowDate)) {
           k = 'Time.TomorrowAt';
         } else {
           k = 'formatDateAtTime';
@@ -338,7 +336,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
 
       case 'messageActionChatCreate': {
-        const myId = rootScope.myId;
         if(fromId === myId) {
           _ += 'You';
         } else {
@@ -349,7 +346,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
 
       case 'messageActionGameScore': {
-        const fromMe = fromId === rootScope.myId;
+        const fromMe = fromId === myId;
         args = [];
         if(!fromMe) {
           args.push(getNameDivHTML(fromId, plain));
@@ -446,7 +443,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
 
       case 'messageActionSuggestProfilePhoto': {
-        const isOutgoing = fromId === rootScope.myId;
+        const isOutgoing = fromId === myId;
         langPackKey = isOutgoing ?
           'Action.YouSuggestedProfilePhoto' :
           'Action.SuggestedProfilePhoto';
@@ -552,7 +549,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         if(action.period) {
           if(isBroadcast) {
             langPackKey = 'ActionTTLChannelChanged';
-          } else if(fromId === rootScope.myId) {
+          } else if(fromId === myId) {
             langPackKey = 'ActionTTLYouChanged';
           } else {
             langPackKey = 'ActionTTLChanged';
@@ -581,7 +578,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         } else {
           if(isBroadcast) {
             langPackKey = 'ActionTTLChannelDisabled';
-          } else if(fromId === rootScope.myId) {
+          } else if(fromId === myId) {
             langPackKey = 'ActionTTLYouDisabled';
           } else {
             langPackKey = 'ActionTTLDisabled';
@@ -638,7 +635,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
 
       case 'messageActionSetChatTheme': {
-        const isMe = isOwnMessage(message, rootScope.myId);
+        const isMe = isOwnMessage(message, myId);
         const authorElement = !isMe ? getNameDivHTML(fromId, plain) : undefined;
 
         args = authorElement ? [authorElement] : [];
@@ -676,7 +673,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
           break;
         }
 
-        const isMe = !!message.pFlags.out && !isGiftCode;
+        const isMe = !!message.pFlags.out;
         const authorElement = !isMe ? getNameDivHTML(fromId, plain) : undefined;
 
         args = authorElement ? [authorElement] : [];
@@ -768,7 +765,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         ];
 
         if(isUser) {
-          if(isOwnMessage(message, rootScope.myId)) {
+          if(isOwnMessage(message, myId)) {
             langPackKey = action.pFlags.for_both ?
               'ActionSetWallpaperForThisChatSelfBoth' : (
                 action.pFlags.same ?
@@ -830,7 +827,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         const params = getStarGiftActionLangParams({
           message,
           action,
-          myId: rootScope.myId,
+          myId,
           peerTitle: (peerId) => getNameDivHTML(peerId, plain)
         });
 
@@ -920,7 +917,16 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       case 'messageActionChannelCreate': {
         const chat = message?.peerId ? apiManagerProxy.getChat(message.peerId) : undefined;
 
-        if(chat?._ === 'channel' && chat?.pFlags?.monoforum) langPackKey = 'ActionCreateDirectMessages';
+        if(chat?._ === 'channel' && chat?.pFlags?.monoforum) {
+          langPackKey = 'ActionCreateDirectMessages';
+        } else if(!message.pFlags.post) {
+          if(fromId === myId) {
+            langPackKey = 'ActionYouCreateGroup';
+          } else {
+            langPackKey = 'ActionCreateGroup';
+            args = [getNameDivHTML(fromId, plain)];
+          }
+        }
 
         break;
       }
@@ -1003,7 +1009,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       case 'messageActionGeoProximityReached': {
         const comingPeerId = getPeerId(action.from_id);
         const targetPeerId = getPeerId(action.to_id);
-        const myId = options.managers ? await options.managers.rootScope.getMyId() : rootScope.myId;
         const distanceArgs: [LangPackKey, FormatterArguments] = action.distance < 1000 ?
           ['MetersShort', [action.distance]] :
           ['KMetersShort', [+(action.distance / 1000).toFixed(2)]];
@@ -1030,7 +1035,8 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
       case 'messageActionNoForwardsToggle': {
         if(action.new_value === action.prev_value) {
-          langPackKey = action.new_value ? 'SharingStillEnabled' : 'SharingStillDisabled';
+          // the value is whether sharing is forbidden
+          langPackKey = action.new_value ? 'SharingStillDisabled' : 'SharingStillEnabled';
         } else {
           langPackKey = `Chat.Service.NoForwardsToggle${message.pFlags.out ? '.You' : ''}.${action.new_value ? 'Enabled' : 'Disabled'}` as const;
         }
@@ -1140,7 +1146,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
               'group' as const
           );
         const messageFromId = message.fromId;
-        const authorKind = messageFromId === rootScope.myId ?
+        const authorKind = messageFromId === myId ?
           'self' as const :
           (messageFromId?.isUser() ? 'user' as const : 'unknown' as const);
 

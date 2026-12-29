@@ -511,6 +511,16 @@ describe('AppWebPagesManager preview cache', () => {
     expect(dispatchEvent).toHaveBeenCalledWith('webpage_updated', {id: 10, msgs: []});
   });
 
+  test.each([
+    ['telegram_album', 'telegram_album'],
+    ['telegram_message', 'telegram_message'],
+    ['article', 'photo']
+  ])('a page of type %s with a photo and no description is kept as %s', (type, expected) => {
+    const manager = makeWebPagesManager(async() => emptyPreview);
+    const webPage: any = {...makeWebPage(10), type, photo: {_: 'photo', id: '10'}};
+    expect((manager.saveWebPage(webPage) as any).type).toBe(expected);
+  });
+
   test('keeps preview-cache webpages bound to the canonical cached object', async() => {
     const previewPage = {...makeWebPage(10), hash: 2, title: 'Preview'};
     const preview: MessagesWebPagePreview = {

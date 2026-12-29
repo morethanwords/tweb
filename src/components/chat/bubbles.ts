@@ -117,6 +117,7 @@ import getReadMaxIdIfUnread from '@appManagers/utils/messages/getReadMaxIdIfUnre
 import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import appDownloadManager from '@lib/appDownloadManager';
+import WEB_PAGE_TYPES_WITHOUT_INSTANT_VIEW from '@appManagers/utils/webPage/typesWithoutInstantView';
 import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
 import {getFakeUserIdForJustName, getPeerColorIndexById, getPeerColorIndexByPeer} from '@appManagers/utils/peers/getPeerColorById';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
@@ -10963,7 +10964,7 @@ export default class ChatBubbles {
           const boxRefs: ((box: HTMLAnchorElement) => void)[] = [];
 
           const hasSafeUrl = (wrapped.onclick && !UNSAFE_ANCHOR_LINK_TYPES.has(wrapped.onclick)) || isSponsored;
-          if(webPage.cached_page) {
+          if(webPage.cached_page && !WEB_PAGE_TYPES_WITHOUT_INSTANT_VIEW.has(webPage.type)) {
             const span = document.createElement('span');
             span.append(
               Icon('boost_filled', 'inline-icon', 'inline-icon-left'),

@@ -2,6 +2,7 @@
 import '@helpers/peerIdPolyfill';
 import loadServiceText from '@/tests/helpers/serviceText';
 import {MessageAction, StarGift, StarsAmount} from '@layer';
+import {getPriceChangedActionMessageLangParams} from '@lib/lang';
 
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => 'Alice'}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
@@ -21,13 +22,28 @@ const gift = {
   attributes: []
 } as any as StarGift.starGiftUnique;
 
-describe('a TON price in service message texts', () => {
-  let text: (action: MessageAction, out?: boolean) => Promise<string>;
+let text: (action: MessageAction, out?: boolean) => Promise<string>;
 
-  beforeAll(async() => {
-    ({text} = await loadServiceText(PEER_ID));
+beforeAll(async() => {
+  ({text} = await loadServiceText(PEER_ID));
+});
+
+describe('a channel\'s direct messages turned off', () => {
+  test.each([-1, 0])('name the channel, whatever price came with it (%i)', (stars) => {
+    expect(getPriceChangedActionMessageLangParams({
+      _: 'messageActionPaidMessagesPrice', pFlags: {}, stars
+    }, true, () => 'News')).toEqual({langPackKey: 'PaidMessages.ChannelPriceDisabled', args: ['News']});
   });
+});
 
+test.each([
+  [true, 'Sharing in this chat is still disabled'],
+  [false, 'Sharing in this chat is still enabled']
+])('a request that changed nothing, sharing forbidden: %s', async(forbidden, expected) => {
+  expect(await text({_: 'messageActionNoForwardsToggle', prev_value: forbidden, new_value: forbidden})).toBe(expected);
+});
+
+describe('a TON price in service message texts', () => {
   it('reads an offer for a gift in Grams, not in nanotons of Stars', async() => {
     const offer = (price: StarsAmount): MessageAction => ({
       _: 'messageActionStarGiftPurchaseOffer',

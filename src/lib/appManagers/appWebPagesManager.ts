@@ -5,6 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
+import WEB_PAGE_TYPES_WITHOUT_INSTANT_VIEW from '@appManagers/utils/webPage/typesWithoutInstantView';
 import {ReferenceContext} from '@lib/storages/references';
 import {Document, MessageMedia, Photo, WebPage} from '@layer';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
@@ -177,6 +178,7 @@ export class AppWebPagesManager extends AppManager {
       }
 
       if((!apiWebPage.type || !photoTypeSet.has(apiWebPage.type)) &&
+        !WEB_PAGE_TYPES_WITHOUT_INSTANT_VIEW.has(apiWebPage.type) &&
         !apiWebPage.description &&
         apiWebPage.photo) {
         apiWebPage.type = 'photo';
