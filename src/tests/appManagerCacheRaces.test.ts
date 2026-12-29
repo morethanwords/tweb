@@ -1933,7 +1933,6 @@ describe('manager cache race guards', () => {
       const parentChannelId = 58 as ChatId;
       const parentPeerId = parentChannelId.toPeerId(true);
       const firstChildPeerId = 700 as PeerId;
-      const secondChildPeerId = 701 as PeerId;
       const {invokeApiSingleProcess, requests} = singleProcessDedupHarness();
       const saveApiResult = vi.fn();
       const dispatchEvent = vi.fn();
@@ -1971,22 +1970,23 @@ describe('manager cache race guards', () => {
       expect(storage.getDialogsByParentIfExists(parentPeerId).get(firstChildPeerId).top_message)
       .toBe(MESSAGE_ID_OFFSET + 1);
 
-      const firstById = storage.fetchAndSaveDialogsById({parentPeerId, ids: [secondChildPeerId]});
-      const secondById = storage.fetchAndSaveDialogsById({parentPeerId, ids: [secondChildPeerId]});
+      // a thread of the list: for one not in it the list is asked again, for the count
+      const firstById = storage.fetchAndSaveDialogsById({parentPeerId, ids: [firstChildPeerId]});
+      const secondById = storage.fetchAndSaveDialogsById({parentPeerId, ids: [firstChildPeerId]});
       expect(requests).toHaveLength(3);
       ++generation;
-      requests[2].transport.resolve(makeSavedDialogsResult([makeMonoforumDialog(secondChildPeerId, 2)]));
+      requests[2].transport.resolve(makeSavedDialogsResult([makeMonoforumDialog(firstChildPeerId, 2)]));
       await Promise.resolve();
       await Promise.resolve();
       expect(requests).toHaveLength(4);
       expect(saveApiResult).toHaveBeenCalledTimes(1);
 
-      const freshByIdResult = makeSavedDialogsResult([makeMonoforumDialog(secondChildPeerId, 2)]);
+      const freshByIdResult = makeSavedDialogsResult([makeMonoforumDialog(firstChildPeerId, 2)]);
       requests[3].transport.resolve(freshByIdResult);
       await Promise.all([firstById, secondById]);
       expect(saveApiResult).toHaveBeenCalledTimes(2);
       expect(saveApiResult).toHaveBeenLastCalledWith(freshByIdResult);
-      expect(storage.getDialogsByParentIfExists(parentPeerId).get(secondChildPeerId).top_message)
+      expect(storage.getDialogsByParentIfExists(parentPeerId).get(firstChildPeerId).top_message)
       .toBe(MESSAGE_ID_OFFSET + 2);
       expect(dispatchEvent).toHaveBeenCalledWith('monoforum_dialogs_update', expect.anything());
     });

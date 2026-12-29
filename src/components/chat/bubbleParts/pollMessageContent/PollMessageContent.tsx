@@ -14,6 +14,7 @@ import {toastNew} from '@components/toast';
 import PhotoTsx from '@components/wrappers/photoTsx';
 import VideoTsx from '@components/wrappers/videoTsx';
 import Modes from '@config/modes';
+import lastItem from '@helpers/array/lastItem';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import {keepMe} from '@helpers/keepMe';
 import mediaSizes from '@helpers/mediaSizes';
@@ -26,6 +27,7 @@ import type {ChatAutoDownloadSettings} from '@hooks/useAutoDownloadSettings';
 import {Chat, Document, Message, MessageMedia, Photo, Poll, PollAnswer, PollResults} from '@layer';
 import {ChatRights} from '@lib/appManagers/appChatsManager';
 import {PollUploadingFileNames} from '@lib/appManagers/appPollsManager';
+import hasUnreadPollVotes from '@appManagers/utils/messages/hasUnreadPollVotes';
 import {
   getActivePollVoteRestriction,
   getPollVotePrecheckRestriction,
@@ -81,6 +83,7 @@ export type PollMessageContentProps = {
   loadPromises: Promise<any>[];
   controls: Partial<PollMessageContentControls>;
   uploadingFileNames?: PollUploadingFileNames;
+  onUnreadVotes?: () => void;
   selection?: ChatSelection;
 };
 
@@ -423,9 +426,11 @@ export const PollMessageContent =
       self.clearTimeout(voteRestrictionExpiryTimeout);
     });
 
-    const openViewResults = () => {
-      if(!appSidebarRight.isTabExists(AppPollResultsTab)) {
-        appSidebarRight.createTab(AppPollResultsTab).open(getOverridenMessage());
+    const openViewResults = async() => {
+      // * over the results of another poll, as the official clients open them: Back returns to those
+      const top = lastItem(appSidebarRight.getHistory());
+      if(!(top instanceof AppPollResultsTab && top.pollId === props.poll.id)) {
+        await appSidebarRight.createTab(AppPollResultsTab).open(getOverridenMessage());
       }
 
       appSidebarRight.reveal();
@@ -433,18 +438,29 @@ export const PollMessageContent =
 
     const onFooterClick = wrapAsyncClickHandler(async() => {
       if(!willFooterBeClickable() || isFooterPending()) return;
-      if(canShowViewResults()) openViewResults();
+      if(canShowViewResults()) await openViewResults();
       else if(hasSelectedSomething()) await sendVoteMutation.mutateAsync(chosenIndexes());
       else if(hasTypedNewOption()) await wrappedAddOption();
+    });
+
+    // * the answer may also come from another tab or device
+    let votedHere = false;
+    createEffect(() => {
+      if(sendVoteMutation.isPending()) votedHere = true;
+      else if(sendVoteMutation.isError()) votedHere = false;
     });
 
     subscribeOn(rootScope)('poll_update', ({poll, results}) => {
       if(poll.id !== props.poll.id) return;
 
+      // * an update also comes with every vote of others
+      const isOwnAnswer = votedHere && !props.poll.chosenIndexes?.length && !!poll.chosenIndexes?.length;
+      if(isOwnAnswer) votedHere = false;
       props.poll = poll;
       props.results = results;
+      if(hasUnreadPollVotes(props.message, results)) props.onUnreadVotes?.();
 
-      if(poll.pFlags.quiz && hasSelectedCorrectAnswers(poll)) {
+      if(isOwnAnswer && poll.pFlags.quiz && hasSelectedCorrectAnswers(poll)) {
         setIsConfettiActive(true);
       }
     });

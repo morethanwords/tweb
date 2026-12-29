@@ -4,6 +4,7 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import ApiManagerMethods from '@appManagers/apiManagerMethods';
 import {createDialogsStorage, makeDialog} from '@/tests/helpers/dialogsStorage';
 import {makeTimeManager, SERVER_NOW} from '@/tests/helpers/deviceClock';
+import deferred from '@/tests/helpers/deferred';
 import {oneHourInSeconds as HOUR} from '@lib/constants';
 import outputPeer from '@/tests/helpers/outputPeer';
 import {reactionsFromAll} from '@/tests/helpers/reactions';
@@ -101,6 +102,29 @@ describe('a chat muted for a time, by the server\'s clock', () => {
   test('sounds again once it is over, with the device\'s three hours behind', () => {
     const {muted, saveUpdate} = mutedUntil(SERVER_NOW - HOUR, -3 * HOUR);
     expect(muted).toBe(false);
+    expect(saveUpdate).toHaveBeenCalledExactlyOnceWith(notifyUpdate(userPeerId, {mute_until: 0}));
+  });
+
+  test('is not ended by the offset kept on disk, before the server has told the time', async() => {
+    vi.useFakeTimers({now: SERVER_NOW * 1000});
+    // the clock was three hours behind the last time, and has been set right since
+    const {manager, saveUpdate} = createManager({serverTimeOffset: 3 * HOUR});
+    const synced = deferred<void>();
+    Object.assign((manager as any).apiUpdatesManager, {addMultipleEventsListeners: vi.fn(), whenInitialSynced: () => synced.promise});
+    Object.assign(manager as any, {appStateManager: {getState: () => Promise.resolve({})}});
+    (manager as any).after();
+
+    manager.savePeerSettings({peerId: userPeerId, settings: {_: 'peerNotifySettings', mute_until: SERVER_NOW + HOUR}});
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saveUpdate).not.toHaveBeenCalled();
+
+    (manager as any).timeManager = makeTimeManager(0);
+    synced.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saveUpdate).not.toHaveBeenCalled();
+    expect(manager.isPeerLocalMuted({peerId: userPeerId, respectType: false})).toBe(true);
+
+    await vi.advanceTimersByTimeAsync((HOUR + 1) * 1000);
     expect(saveUpdate).toHaveBeenCalledExactlyOnceWith(notifyUpdate(userPeerId, {mute_until: 0}));
   });
 });

@@ -643,8 +643,6 @@ export class AppUsersManager extends AppManager {
         blocked_my_stories_from: (storiesList ? block : blockMyStoriesFrom) || undefined
       }
     });
-
-    this.appProfileManager.refreshPeerSettingsIfNeeded(peerId);
   }
 
   public async getCloseFriends() {

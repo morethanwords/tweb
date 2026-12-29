@@ -66,7 +66,7 @@ export class AppProfileManager extends AppManager {
   private userChangedAt: Map<UserId, number> = new Map();
   private botCommandsByPeer: State['botCommands'] = {};
   private typingsInPeer: {[key: string]: UserTyping[]};
-  private peerSettings: {[peerId: PeerId]: PeerSettings};
+  private peerSettings: {[peerId: PeerId]: PeerSettings} = {};
   private peerSettingsLoading: Map<PeerId, boolean> = new Map();
   private chatWallPaperRevisions: {[peerId: PeerId]: number} = {};
   private shareThemeSaves: Map<PeerId, ShareThemeSaves> = new Map();
@@ -169,7 +169,6 @@ export class AppProfileManager extends AppManager {
     });
 
     this.typingsInPeer = {};
-    this.peerSettings = {};
 
     return this.appStateManager.getState().then((state) => {
       this.botCommandsByPeer = state.botCommands;
@@ -1912,6 +1911,9 @@ export class AppProfileManager extends AppManager {
       blocked: update.pFlags.blocked,
       blockedMyStoriesFrom: update.pFlags.blocked_my_stories_from
     });
+
+    // * the block/add bar above the chat goes with the block and comes back without it, wherever it was made
+    Promise.resolve(this.refreshPeerSettingsIfNeeded(peerId)).catch(noop);
   };
 
   private onUpdatePeerSettings = (update: Update.updatePeerSettings) => {

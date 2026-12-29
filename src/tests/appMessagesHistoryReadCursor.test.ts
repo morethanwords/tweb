@@ -730,6 +730,29 @@ describe('a message sent while its chat\'s history was flushed', () => {
     expect([sent.pending, sent.random_id, sent.pFlags]).toEqual([undefined, undefined, {out: true}]);
   });
 
+  test('its bubble goes from the open chat, where the sent one comes', () => {
+    const {manager, dispatchEvent, sent} = setup();
+
+    manager.finalizePendingMessage('7', sent);
+
+    expect(dispatchEvent).toHaveBeenCalledWith('history_delete', {peerId, msgs: new Set([1.0001])});
+  });
+
+  test('its bubble goes too when the sent one is back with the reloaded history before the answer', () => {
+    const {manager, dispatchEvent, sent} = setup();
+    Object.assign(manager as any, {
+      appPeersManager: {isChannel: () => false},
+      appMessagesIdsManager: {generateMessageId: (id: number) => id},
+      gramTransferDrafts: {getPairing: () => 'pair'}
+    });
+    vi.spyOn(manager, 'getMessageByPeer').mockImplementation((_, mid) => mid === sent.mid ? sent : undefined);
+
+    (manager as any).onUpdateMessageId({_: 'updateMessageID', id: sent.id, random_id: '7'});
+
+    expect(dispatchEvent).toHaveBeenCalledWith('history_delete', {peerId, msgs: new Set([1.0001])});
+    expect((manager as any).pendingByRandomId['7']).toBeUndefined();
+  });
+
   test('a widget\'s: what its widget kept under the temporary id goes under the server\'s all the same', () => {
     const {manager, dispatchEvent, sent} = setup();
     const onWidgetMessageSent = vi.fn();

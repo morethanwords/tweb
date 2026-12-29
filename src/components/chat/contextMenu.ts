@@ -24,7 +24,6 @@ import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import isSelectionEmpty from '@helpers/dom/isSelectionEmpty';
 import {getWidgetSelectedText} from '@lib/widgetSandbox/selection';
 import {Message, Poll, Chat as MTChat, MessageEntity, MessageMedia, InputStickerSet, StickerSet, Document, Reaction, Photo, SponsoredMessage, TextWithEntities, TodoItem, TodoCompletion, MessageReplyHeader, PollAnswer} from '@layer';
-import assumeType from '@helpers/assumeType';
 import showSponsoredPopup from '@components/popups/sponsored';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware, ignoreCancelled, type Middleware} from '@helpers/middleware';
@@ -469,7 +468,7 @@ export default class ChatContextMenu {
     const message = this.getQuickReactionMessage(bubble);
     if(!message || this.quickReactionLookups.has(bubble)) return;
     this.quickReactionLookups.add(bubble);
-    const quickReaction = await getQuickReaction(managers, message).catch(noop);
+    const quickReaction = await getQuickReaction(managers, message, true).catch(noop);
     this.quickReactionLookups.delete(bubble);
     this.quickReactions.set(bubble, quickReaction || null);
   }
@@ -479,7 +478,7 @@ export default class ChatContextMenu {
     const message = this.getQuickReactionMessage(bubble);
     if(!message) return;
     const peerId = chat.peerId;
-    const quickReaction = await getQuickReaction(managers, message);
+    const quickReaction = await getQuickReaction(managers, message, true);
     if(!quickReaction || chat.peerId !== peerId || !bubble.isConnected || chat.selection.isSelecting) return;
     chat.sendReaction(quickReaction);
   }
@@ -1111,16 +1110,13 @@ export default class ChatContextMenu {
       icon: 'schedule',
       text: 'MessageScheduleEditTime',
       onClick: () => {
+        const message = this.message as Message.message;
         this.chat.input.scheduleSending(() => {
-          assumeType<Message.message>(this.message);
-          this.managers.appMessagesManager.editMessage(this.message, this.message.message, {
-            scheduleDate: this.chat.input.scheduleDate,
-            scheduleRepeatPeriod: this.chat.input.scheduleRepeatPeriod,
-            entities: this.message.entities
-          });
+          const {scheduleDate, scheduleRepeatPeriod} = this.chat.input;
+          this.managers.appMessagesManager.rescheduleMessage(message, scheduleDate!, scheduleRepeatPeriod);
 
           this.chat.input.onMessageSent(false, false);
-        }, new Date(this.message.date * 1000), (this.message as Message.message).schedule_repeat_period, undefined, {
+        }, new Date(message.date * 1000), message.schedule_repeat_period, undefined, {
           canSendSilently: false
         });
       },
@@ -1592,7 +1588,7 @@ export default class ChatContextMenu {
             peerId: this.viewerPeerId!
           });
         } else if(this.canOpenReactedList) {
-          showReactedListPopup(this.message as Message.message);
+          showReactedListPopup(this.mainMessage as Message.message);
         } else {
           return false;
         }
@@ -1600,6 +1596,7 @@ export default class ChatContextMenu {
       verify: () => this.peerId !== undefined &&
         !this.peerId.isUser() &&
         !isEphemeralMessage(this.message) &&
+        !!this.mainMessage &&
         (!!(this.mainMessage as Message.message).reactions?.recent_reactions?.length || this.managers.appMessagesManager.canViewMessageReadParticipants(this.mainMessage)),
       notDirect: () => true,
       localName: 'views'
@@ -2201,12 +2198,13 @@ export default class ChatContextMenu {
           });
         }
       } else {
-        const reactions = (this.mainMessage as Message.message).reactions;
+        const mainMessage = this.mainMessage as Message.message;
+        const reactions = mainMessage.reactions;
         const recentReactions = reactions?.recent_reactions;
         const isViewingReactions = !!recentReactions?.length;
         const peerId = this.peerId;
-        const participantsCount = peerId !== undefined && await this.managers.appMessagesManager.canViewMessageReadParticipants(this.mainMessage) ?
-          ((await this.managers.appPeersManager.getPeer(peerId)) as MTChat.chat).participants_count :
+        const participantsCount = peerId !== undefined && await m(this.managers.appMessagesManager.canViewMessageReadParticipants(mainMessage)) ?
+          ((await m(this.managers.appPeersManager.getPeer(peerId))) as MTChat.chat).participants_count :
           undefined;
         const reactedLength = reactions ? reactions.results.reduce((acc, r) => acc + r.count, 0) : 0;
 
@@ -2246,7 +2244,7 @@ export default class ChatContextMenu {
         i18nElem.element.style.visibility = 'hidden';
         i18nElem.element.style[avatarsPaddingSide] = isViewingReactions ? PADDING_PER_AVATAR * Math.min(MAX_AVATARS, recentReactions.length) + 'rem' : '1rem';
         const middleware = this.middleware.get();
-        this.managers.appMessagesManager.getMessageReactionsListAndReadParticipants(this.mainMessage as Message.message).then((result) => {
+        this.managers.appMessagesManager.getMessageReactionsListAndReadParticipants(mainMessage).then((result) => {
           if(!middleware()) {
             return;
           }
@@ -2969,7 +2967,7 @@ export default class ChatContextMenu {
           return;
         }
 
-        this.chat.sendReaction({message, reaction});
+        this.chat.sendReaction({message, reaction, addToRecent: true});
       },
       onPick: (reaction, source) => {
         if(rootScope.premium || !isTags) {

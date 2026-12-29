@@ -2628,7 +2628,7 @@ export class AppMessagesManager extends AppManager {
       scheduleRepeatPeriod: number,
       entities: MessageEntity[],
       richMessage: RichMessagePayload
-    }> & Partial<Pick<Parameters<AppMessagesManager['sendText']>[0], 'webPage' | 'webPageOptions' | 'noWebPage' | 'invertMedia'>> = {}
+    }> & Partial<Pick<Parameters<AppMessagesManager['sendText']>[0], 'webPage' | 'webPageOptions' | 'noWebPage' | 'invertMedia' | 'noMarkdown'>> = {}
   ): Promise<void> {
     if(this.isEphemeralMessage(message)) {
       return Promise.reject({type: 'MESSAGE_EDIT_FORBIDDEN'} as ApiError);
@@ -2654,7 +2654,7 @@ export class AppMessagesManager extends AppManager {
     }
 
     let entities = richMessage ? [] : options.entities || [];
-    if(text && !richMessage) {
+    if(text && !richMessage && !options.noMarkdown) {
       [text, entities] = parseMarkdown(text, entities);
     }
 
@@ -4610,9 +4610,11 @@ export class AppMessagesManager extends AppManager {
         replyTo: options.replyTo,
         replyToStoryId: options.replyToStoryId,
         replyToQuote: options.replyToQuote,
+        replyToMonoforumPeerId: options.replyToMonoforumPeerId,
         threadId: options.threadId,
         newBotforumTopic: options.newBotforumTopic,
         sendAsPeerId: options.sendAsPeerId,
+        invertMedia: options.invertMedia,
         mediaTempId: isSingleMessageForAlbum ? preserveMediaTempId + idx : undefined,
         groupedMessage,
         groupId,
@@ -4790,9 +4792,10 @@ export class AppMessagesManager extends AppManager {
         }
       }
 
-      const copyProperties: (keyof InputMedia.inputMediaPhoto)[] = [
+      const copyProperties: (keyof InputMedia.inputMediaPhoto | keyof InputMedia.inputMediaDocument)[] = [
         'pFlags',
-        'ttl_seconds'
+        'ttl_seconds',
+        'video_cover'
       ];
 
       copyProperties.forEach((property) => {
@@ -4851,7 +4854,11 @@ export class AppMessagesManager extends AppManager {
       // * queued at once, as a single file is: the time to undo runs from the confirmation
       this.paidMessagesQueue.add(peerId, {
         send: () => void inputsPromise.then(sendInputs, noop),
-        cancel: () => results.forEach(({message}) => this.cancelPendingMessage(message.random_id))
+        // * the files' uploads stop with it, as a single file's does
+        cancel: () => results.forEach(({message, uploadingFileName}) => {
+          this.cancelPendingMessage(message.random_id);
+          uploadingFileName && this.apiFileManager.cancelDownload(uploadingFileName);
+        })
       });
       return inputsPromise.then(noop);
     }
@@ -5697,18 +5704,17 @@ export class AppMessagesManager extends AppManager {
     }
 
     const channelId = this.appPeersManager.isChannel(peerId) ? peerId.toChatId() : undefined;
-    const isForum = this.appPeersManager.isForum(peerId);
-    const isBotforum = this.appPeersManager.isBotforum(peerId);
+    // the topic is of the chat the answer goes to, whatever chat the message it answers is in
+    const targetChannelId = this.appPeersManager.isChannel(replyWillBeInPeerId) ? replyWillBeInPeerId.toChatId() : undefined;
+    const isSameChat = peerId === replyWillBeInPeerId;
+    const isForum = this.appPeersManager.isForum(replyWillBeInPeerId);
+    const isBotforum = this.appPeersManager.isBotforum(replyWillBeInPeerId);
     const replyToMsgId = this.appMessagesIdsManager.generateMessageId(replyTo.reply_to_msg_id, channelId);
-    let replyToTopId = replyTo.top_msg_id ? this.appMessagesIdsManager.generateMessageId(replyTo.top_msg_id, channelId) : undefined;
+    let replyToTopId = replyTo.top_msg_id ? this.appMessagesIdsManager.generateMessageId(replyTo.top_msg_id, targetChannelId) : undefined;
     const originalMessage = this.getMessageByPeer(peerId, replyToMsgId);
 
-    if(isForum && !replyToTopId && originalMessage) {
-      replyToTopId = getMessageThreadId(originalMessage, {isForum: true});
-    }
-
-    if(isBotforum && !replyToTopId && originalMessage && getMessageThreadId(originalMessage, {isBotforum: true})) {
-      replyToTopId = getMessageThreadId(originalMessage, {isBotforum: true});
+    if((isForum || isBotforum) && !replyToTopId && originalMessage && isSameChat) {
+      replyToTopId = getMessageThreadId(originalMessage, {isForum, isBotforum});
     }
 
     const header: MessageReplyHeader = {
@@ -5722,7 +5728,7 @@ export class AppMessagesManager extends AppManager {
       header.pFlags.forum_topic = true;
     }
 
-    if(replyToTopId && header.reply_to_msg_id !== replyToTopId) {
+    if(replyToTopId && (!isSameChat || header.reply_to_msg_id !== replyToTopId)) {
       header.reply_to_top_id = replyToTopId;
     }
 
@@ -7092,6 +7098,11 @@ export class AppMessagesManager extends AppManager {
   }
 
   public updateMessageContextForDeletion(message: MyMessage, deletion?: boolean, newMid?: number) {
+    // * its number may be that of a message found in the history
+    if((message as Message.message).pFlags?.is_scheduled) {
+      return;
+    }
+
     const context = this.getReferenceContextByMessage(message, true);
     if(!context) {
       return;
@@ -7766,8 +7777,9 @@ export class AppMessagesManager extends AppManager {
     let params: MessagesDeleteSavedHistory | ChannelsDeleteParticipantHistory | MessagesDeleteHistory | MessagesDeleteTopicHistory;
     const options = recursion ? {overwrite: true} : undefined;
     // the days are this device's, as the dates of the kept messages (`processResult`)
+    // up to the next midnight, as every client asks: only tdesktop also starts a second earlier, which might take the last message of the day before
     const min_date = minDate && this.timeManager.toServerTime(minDate);
-    const max_date = maxDate && this.timeManager.toServerTime(maxDate);
+    const max_date = maxDate && this.timeManager.toServerTime(maxDate) + 1;
     if(monoforumThreadId) {
       method = 'messages.deleteSavedHistory';
       params = {
@@ -8689,6 +8701,9 @@ export class AppMessagesManager extends AppManager {
       case 'messageMediaDocument': {
         const originalDoc = media.document;
         media.document = this.appDocsManager.saveDoc(originalDoc, mediaContext, media.alt_documents);
+        if(media.video_cover) {
+          media.video_cover = this.appPhotosManager.savePhoto(media.video_cover, mediaContext);
+        }
         break;
       }
 
@@ -9141,13 +9156,16 @@ export class AppMessagesManager extends AppManager {
           message = confirmed;
         }
 
-        const firstMessage = this.getGroupsFirstMessage(message as Message.message);
+        // * the caption of an album can be under any of its messages: editing the first one would give it a second
+        const {grouped_id: groupedId} = message as Message.message;
+        const captioned = !forReply && groupedId ? this.getMessagesByGroupedId(groupedId).find(({message}) => message) : undefined;
+        const target = captioned || this.getGroupsFirstMessage(message as Message.message);
         if(
           forReply ||
-          // * an album is edited by its first message, which can have its media being replaced on its own
-          (await this.canEditMessage(message, 'text') && (firstMessage === message || await this.canEditMessage(firstMessage, 'text')))
+          // * the message an album is edited by can have its media being replaced on its own
+          (await this.canEditMessage(message, 'text') && (target === message || await this.canEditMessage(target, 'text')))
         ) {
-          goodMessage = firstMessage;
+          goodMessage = target;
           break;
         }
       }
@@ -10756,7 +10774,7 @@ export class AppMessagesManager extends AppManager {
     });
   }
 
-  // mentions/reactions: refetch the dialog as a safety net (per-message reads drive the counter); poll votes have no per-message read flow, so call `messages.readPollVotes`
+  // seeing a poll reads its votes, but one already on the screen whose votes came only with the list jumped through is not watched: the last jump reads them all
   private onUnreadPollVotesTraversalEnd(options: GetUnreadMentionsOptions & {slicedArray: SlicedArray<number>}) {
     const dialog = this.dialogsStorage.getAnyDialog(options.peerId, options.threadId) as Dialog | ForumTopic;
     if(this.getDialogUnreadMentions(dialog, options.isReaction, options.isPollVote)) {
@@ -12269,12 +12287,19 @@ export class AppMessagesManager extends AppManager {
   private onUpdateEditMessage = (update: Update.updateEditMessage | Update.updateEditChannelMessage) => {
     const message = update.message as MyMessage;
     const peerId = this.getMessagePeer(message);
-    this.dispatchTonConnectRequest(message);
-    this.appGroupCallsManager.onConferenceInviteMessageEdit(message);
     const channelId = this.appPeersManager.isChannel(peerId) ? peerId.toChatId() : undefined;
     const mid = this.appMessagesIdsManager.generateMessageId(message.id, channelId);
-    this.invalidateRichMessage(peerId, mid);
     const storage = this.getHistoryMessagesStorage(peerId);
+    this.appGroupCallsManager.onConferenceInviteMessageEdit(message);
+
+    // * a new message that waits for its chat or topic is saved as it came once that has loaded, over whatever is kept by then: its edit comes after it
+    const waiting = this.findQueuesAfterReload([mid], channelId ? peerId : undefined);
+    waiting.forEach(({queue}) => queue.add(update));
+    // * with the request for the chat failed, this one asks for it again below
+    if(waiting.length && !storage.has(mid) && this.isReloadingConversation(peerId)) return;
+
+    this.dispatchTonConnectRequest(message);
+    this.invalidateRichMessage(peerId, mid);
     if(!storage.has(mid)) {
       this.fixDialogUnreadMentionsIfNoMessage({peerId, threadId: getMessageThreadId(message, {isForum: this.appPeersManager.isForum(peerId), isBotforum: this.appPeersManager.isBotforum(peerId)}), force: true});
       return;
@@ -13736,27 +13761,50 @@ export class AppMessagesManager extends AppManager {
   }
 
   private updateMessageRepliesIfNeeded(threadMessage: MyMessage, add: boolean) {
+    // * never counted: one not sent yet goes without a trace when its sending is cancelled
+    if(isTempId(threadMessage.mid!)) return;
+
+    // * a quote from another chat is in no thread here, and its message's id can be that of one here
+    const replyTo = threadMessage.reply_to;
+    if(
+      replyTo?._ === 'messageReplyHeader' &&
+      !replyTo.reply_to_top_id &&
+      this.getReplyToPeerId(replyTo, threadMessage.peerId!) !== threadMessage.peerId
+    ) {
+      return;
+    }
+
     try {
       const threadKey = this.getThreadKey(threadMessage);
       if(threadKey) {
+        const threadId = +threadKey.split('_').pop()!;
+        const originalMessage = this.getMessageByPeer(threadMessage.peerId!, threadId) as Message.message;
+        const changeCount = (message: Message.message | undefined, event: 'replies_updated' | 'replies_short_update') => {
+          if(!message?.replies) return;
+          this.modifyMessage(message, (message) => {
+            const replies = message.replies;
+            if(replies) {
+              replies.replies = Math.max(0, replies.replies + (add ? 1 : -1));
+              this.rootScope.dispatchEvent(event, message);
+            }
+          });
+        };
+
+        if(threadMessage.reply_to) {
+          changeCount(originalMessage, 'replies_short_update');
+        }
+
         const repliesKey = this.threadsToReplies[threadKey];
         if(repliesKey) {
           const [peerId, mid] = repliesKey.split('_');
 
           this.updateMessage(peerId.toPeerId(), +mid, 'replies_updated');
-        } else if(threadMessage.reply_to) {
-          const threadId = +threadKey.split('_').pop()!;
-          const originalMessage = this.getMessageByPeer(threadMessage.peerId!, threadId) as Message.message;
-          const replies = originalMessage?.replies;
-          if(replies) {
-            this.modifyMessage(originalMessage, (message) => {
-              const replies = message.replies;
-              if(replies) {
-                replies.replies = Math.max(0, replies.replies + (add ? 1 : -1));
-                this.rootScope.dispatchEvent('replies_short_update', message);
-              }
-            });
-          }
+        } else if(threadMessage.reply_to && isChannelPostDiscussion(originalMessage)) {
+          // * the server's answer that links the two is asked for once, and can come before the copy is there: the copy
+          // * names the post itself
+          const {saved_from_peer, saved_from_msg_id} = originalMessage.fwd_from!;
+          const post = this.getMessageByPeer(this.appPeersManager.getPeerId(saved_from_peer!), saved_from_msg_id!);
+          changeCount(post as Message.message | undefined, 'replies_updated');
         }
       }
     } catch(err) {
@@ -13989,10 +14037,6 @@ export class AppMessagesManager extends AppManager {
           }
         };
 
-        const prevPollId = tempMessage.media.poll.id;
-        delete this.appPollsManager.polls[prevPollId];
-        delete this.appPollsManager.results[prevPollId];
-
         updateMedia(tempMessage.media.attached_media, message.media.attached_media);
         updateMedia(tempMessage.media.results?.solution_media, message.media.results?.solution_media);
 
@@ -14008,8 +14052,13 @@ export class AppMessagesManager extends AppManager {
 
     this.deleteMessageFromStorage(storage, tempId);
 
-    // * the history was flushed while it was being sent: its temp message went with it and has no bubble to become the sent one
+    // * the history was flushed while it was being sent: its temp message went with it, but an open chat still shows its bubble,
+    // * and the sent one comes with a bubble of its own
     if(!tempMessage) {
+      if(storage.type === 'history') {
+        this.rootScope.dispatchEvent('history_delete', {peerId: storage.peerId, msgs: new Set([tempId])});
+      }
+
       return;
     }
 
@@ -14025,7 +14074,12 @@ export class AppMessagesManager extends AppManager {
     }
 
     this.handleReleasingMessage(tempMessage, storage);
-    this.onMessageModification(message, storage);
+    if(storage.type === 'scheduled' && !(message as Message.message).pFlags.is_scheduled) {
+      // * it went to the chat at once. Not by its new id: scheduled ids are numbered apart, and another one may have it
+      this.rootScope.dispatchEvent('scheduled_delete', {peerId: storage.peerId, mids: [tempId]});
+    } else {
+      this.onMessageModification(message, storage);
+    }
 
     this.rootScope.dispatchEvent('message_sent', {storageKey: storage.key, tempId, tempMessage, mid: messageMid, message});
   }
@@ -14386,6 +14440,27 @@ export class AppMessagesManager extends AppManager {
     this.appPeersManager.saveApiPeers(messagesResult);
     this.saveMessages(messagesResult.messages, {storage, isScheduled: true});
     return this.getMessageFromStorage(storage, mid);
+  }
+
+  /**
+   * The time alone, as Android: the server keeps what an edit does not name, while a text sent again would empty a rich
+   * message. But only an edit with the content, a text or a rich message, stops the repeating (tdesktop sends either again)
+   */
+  public rescheduleMessage(message: Message.message, scheduleDate: number, scheduleRepeatPeriod?: number) {
+    const richMessage = message.rich_message;
+    // * a rich message known only in part would lose the rest of it
+    const isRepeatStopped = !!message.schedule_repeat_period && !scheduleRepeatPeriod && !richMessage?.pFlags.part;
+    return this.editMessage(message, isRepeatStopped ? message.message : undefined, {
+      scheduleDate,
+      scheduleRepeatPeriod,
+      ...(isRepeatStopped && {
+        richMessage: richMessage && {input: toInputRichMessage(richMessage), output: richMessage},
+        entities: message.entities,
+        noMarkdown: true,
+        noWebPage: !message.media,
+        invertMedia: message.pFlags.invert_media
+      })
+    });
   }
 
   public sendScheduledMessages(peerId: PeerId, mids: number[]) {
@@ -15223,7 +15298,10 @@ export class AppMessagesManager extends AppManager {
 
     if(options.threadId) {
       if(isTopEnd && options.historyType === HistoryType.Thread) {
-        const last = historyStorage.history.last;
+        // * the start goes under the page that reached it: the oldest slice can be the start alone, kept from when there were
+        // * no comments, and the two would never join. An empty page reached it from its offset
+        const reached = messages.length ? slice : offsetId && historyStorage.history.findSlice(offsetId)?.slice;
+        const last = reached || historyStorage.history.last;
         const firstMessage = this.getMessageByPeer(peerId!, options.threadId/* last[last.length - 1] */) as Message.message;
         const message = this.getDiscussionRootMessage(firstMessage);
         if(!message) {
@@ -15398,7 +15476,7 @@ export class AppMessagesManager extends AppManager {
       inputFilter,
       minDate,
       maxDate,
-      historyType = this.getHistoryType(peerId ?? NULL_PEER_ID, {threadId}),
+      historyType = this.getHistoryType(peerId ?? NULL_PEER_ID, {threadId, monoforumPeerId: monoforumThreadId}),
       chatType,
       communityId,
       fromPeerId,
@@ -15877,21 +15955,28 @@ export class AppMessagesManager extends AppManager {
     return Promise.all(promises);
   }
 
+  /** Scheduled messages are numbered apart: one's id may be that of another message in the history */
+  private getReplyingMessage(message: MyMessage) {
+    return (message as Message.message).pFlags.is_scheduled ?
+      this.getScheduledMessageByPeer(message.peerId!, message.mid!) :
+      this.getMessageByPeerOrFromLogs(message.peerId!, message.mid!);
+  }
+
   private clearMessageReplyTo(message: MyMessage) {
     let cleared = false;
     if(!message) return cleared;
-    const found = this.getMessageByPeerOrFromLogs(message.peerId!, message.mid!);
+    const found = this.getReplyingMessage(message);
     if(!found || (found.reply_to as MessageReplyHeader.messageReplyHeader).reply_to_msg_deleted) return cleared;
     this.modifyMessage(found, (message) => {
       (message.reply_to as MessageReplyHeader.messageReplyHeader).reply_to_msg_deleted = true;
-    }, this.getHistoryMessagesStorage(found.peerId!), true);
+    }, this.getHistoryOrScheduledStorage(found.peerId!, (found as Message.message).pFlags.is_scheduled), true);
     cleared = true;
     return cleared;
   }
 
   public fetchMessageReplyTo(message: MyMessage) {
     if(!message) return this.generateEmptyMessage(0);
-    const found = this.getMessageByPeerOrFromLogs(message.peerId!, message.mid!);
+    const found = this.getReplyingMessage(message);
     if(!found?.reply_to) return this.generateEmptyMessage(0);
     message = found;
     const peerId = message.peerId!;
@@ -15903,12 +15988,14 @@ export class AppMessagesManager extends AppManager {
       });
     }
 
-    if(replyTo.pFlags.reply_to_ephemeral) {
-      const originalMessage = message.reply_to_mid !== undefined ? this.getMessageByPeer(peerId, message.reply_to_mid) : undefined;
+    if(replyTo.pFlags.reply_to_ephemeral || replyTo.pFlags.reply_to_scheduled) {
+      const originalMessage = message.reply_to_mid === undefined ? undefined : replyTo.pFlags.reply_to_scheduled ?
+        this.getScheduledMessageByPeer(peerId, message.reply_to_mid) :
+        this.getMessageByPeer(peerId, message.reply_to_mid);
       if(!originalMessage && this.clearMessageReplyTo(message)) {
         this.dispatchMessageEditEvent(
           message,
-          this.getHistoryMessagesStorage(peerId).key
+          this.getHistoryOrScheduledStorage(peerId, (message as Message.message).pFlags.is_scheduled).key
         );
       }
 
@@ -16078,6 +16165,9 @@ export class AppMessagesManager extends AppManager {
 
       if(smth) {
         this.releaseMediaResource(smth, mediaContext, true);
+      }
+      if('video_cover' in media && media.video_cover?._ === 'photo') {
+        this.releaseMediaResource(media.video_cover, mediaContext, true);
       }
       if(!preserveMedia) {
         this.releaseTemporaryMediaCache(media);
@@ -16332,9 +16422,12 @@ export class AppMessagesManager extends AppManager {
     if(oldMessage._ === 'message') {
       const peerId = oldMessage.peerId!;
       const mid = oldMessage.mid!;
-      if((oldMessage.media as MessageMedia.messageMediaWebPage)?.webpage) {
+      const oldWebPage = (oldMessage.media as MessageMedia.messageMediaWebPage)?.webpage as WebPage.webPage;
+      const newWebPage = ((newMessage as Message.message).media as MessageMedia.messageMediaWebPage)?.webpage as WebPage.webPage;
+      // the new version is saved by now and waits for the same page under the same key
+      if(oldWebPage && oldWebPage.id !== newWebPage?.id) {
         const messageKey = this.appWebPagesManager.getMessageKeyForPendingWebPage(peerId, mid, !!oldMessage.pFlags.is_scheduled);
-        this.appWebPagesManager.deleteWebPageFromPending((oldMessage.media as MessageMedia.messageMediaWebPage).webpage, messageKey);
+        this.appWebPagesManager.deleteWebPageFromPending(oldWebPage, messageKey);
       }
 
       const groupedId = oldMessage.grouped_id;
@@ -16808,14 +16901,14 @@ export class AppMessagesManager extends AppManager {
     this.paidMessagesQueue.cancelFor(peerId);
   }
 
-  private getRichMessageChecklistStorage(state: Pick<RichMessageChecklistEdit, 'peerId' | 'scheduled'>) {
-    return state.scheduled ?
-      this.getScheduledMessagesStorage(state.peerId) :
-      this.getHistoryMessagesStorage(state.peerId);
+  private getHistoryOrScheduledStorage(peerId: PeerId, scheduled?: boolean) {
+    return scheduled ?
+      this.getScheduledMessagesStorage(peerId) :
+      this.getHistoryMessagesStorage(peerId);
   }
 
   private applyRichMessageChecklistUpdate(state: RichMessageChecklistEdit, richMessage: RichMessage.richMessage) {
-    const storage = this.getRichMessageChecklistStorage(state);
+    const storage = this.getHistoryOrScheduledStorage(state.peerId, state.scheduled);
     const message = this.getMessageFromStorage(storage, state.mid) as Message.message;
     if(!message) return false;
 
@@ -16847,7 +16940,7 @@ export class AppMessagesManager extends AppManager {
       return;
     }
 
-    const storage = this.getRichMessageChecklistStorage(state);
+    const storage = this.getHistoryOrScheduledStorage(state.peerId, state.scheduled);
     const message = this.getMessageFromStorage(storage, state.mid) as Message.message;
     if(!message?.rich_message) {
       this.richMessageChecklistEdits.delete(key);
@@ -16903,9 +16996,7 @@ export class AppMessagesManager extends AppManager {
     scheduled?: boolean
   }) {
     const scheduled = !!params.scheduled;
-    const storage = scheduled ?
-      this.getScheduledMessagesStorage(params.peerId) :
-      this.getHistoryMessagesStorage(params.peerId);
+    const storage = this.getHistoryOrScheduledStorage(params.peerId, scheduled);
     const message = this.getMessageFromStorage(storage, params.mid) as Message.message;
     if(!message?.rich_message || message.rich_message.pFlags.part) return false;
     if(!await this.canEditMessage(message, 'text')) return false;
@@ -16968,7 +17059,7 @@ export class AppMessagesManager extends AppManager {
   }) {
     const storage = this.getHistoryMessagesStorage(params.peerId);
     const message = this.getMessageFromStorage(storage, params.mid) as Message.message;
-    if(!message || this.isEphemeralMessage(message)) {
+    if(!message || this.isEphemeralMessage(message) || isLocalMessage(message)) {
       return;
     }
 
@@ -17109,18 +17200,7 @@ export class AppMessagesManager extends AppManager {
       return;
     }
 
-    this.modifyMessage(message, (message) => {
-      const checklist = message.media as MessageMedia.messageMediaToDo;
-      checklist.todo.list.push(...params.tasks);
-    }, storage)
-
-    this.rootScope.dispatchEvent('message_edit', {
-      storageKey: storage.key,
-      peerId: params.peerId,
-      mid: params.mid,
-      message
-    })
-
+    // * nothing is shown before the answer, as in tdesktop: the popup waits for it, and refused tasks are nowhere to be seen
     await this.apiManager.invokeApiSingleProcess({
       method: 'messages.appendTodoList',
       params: {
@@ -17131,7 +17211,7 @@ export class AppMessagesManager extends AppManager {
       processResult: (updates) => {
         this.apiUpdatesManager.processUpdateMessage(updates);
       }
-    })
+    });
   }
 
   public handleStreamedMessageTypingUpdate(

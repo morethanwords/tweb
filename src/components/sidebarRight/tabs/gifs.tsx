@@ -50,7 +50,7 @@ const Gifs: Component = () => {
       searchPromise = null;
       nextOffset = next_offset ?? '';
       if(newSearch) {
-        gifsDiv.replaceChildren();
+        masonry.update([]);
       }
 
       if(results.length) {

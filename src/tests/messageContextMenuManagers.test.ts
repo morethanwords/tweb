@@ -120,6 +120,17 @@ describe('AppPollsManager: deleting an added option', () => {
     expect(invokeAfterMessageIsSent).toHaveBeenCalledWith(PEER_ID, 15, 'deletePollAnswer', expect.any(Function));
     expect(invokeApi).not.toHaveBeenCalled();
   });
+
+  it('goes, as adding one does, to the group its message is of', async() => {
+    const {manager, invokeApi} = makeManager();
+    (manager as any).appPeersManager.getPeerMigratedTo = () => (3).toPeerId(false);
+    await manager.addPollAnswer(makeMessage(), {_: 'textWithEntities', text: 'one more', entities: []});
+    await manager.deletePollAnswer(makeMessage(), new Uint8Array([3]));
+
+    expect(invokeApi.mock.calls).toEqual(['messages.addPollAnswer', 'messages.deletePollAnswer'].map((method) => (
+      [method, expect.objectContaining({peer: {_: 'inputPeerUser', user_id: 2, access_hash: 0}, msg_id: 15})]
+    )));
+  });
 });
 
 describe('AppUsersManager: blocking from the Replies chat', () => {

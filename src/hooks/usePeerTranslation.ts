@@ -12,8 +12,8 @@ import _areTranslationsAvailable from '@helpers/areTranslationsAvailable';
 import isPeerTranslationHidden from '@appManagers/utils/peers/isPeerTranslationHidden';
 
 function _usePeerTranslation(peerId: PeerId) {
-  const [appSettings, setAppSettings] = useAppSettings();
-  const [appState] = useAppState();
+  const [appSettings] = useAppSettings();
+  const [appState, setAppState] = useAppState();
 
   const fullPeer = useFullPeer(peerId);
   const peer = usePeer(() => peerId);
@@ -57,24 +57,24 @@ function _usePeerTranslation(peerId: PeerId) {
 
   const ret = {
     peerLanguage,
-    language: (): TranslatableLanguageISO => (appSettings.translations.peers[peerId] || I18n.langCodeNormalized()) as any,
-    setLanguage: (lang: string) => setAppSettings('translations', 'peers', peerId, lang),
-    enabled: createMemo(() => !!(canTranslate() && appSettings.translations.enabled && appSettings.translations.enabledPeers[peerId]) && shouldShow()),
+    language: (): TranslatableLanguageISO => (appState.translationLanguages[peerId] || I18n.langCodeNormalized()) as any,
+    setLanguage: (lang: string) => setAppState('translationLanguages', peerId, lang),
+    enabled: createMemo(() => !!(canTranslate() && appSettings.translations.enabled && appState.translatedPeers[peerId]) && shouldShow()),
     // `false` is kept: `continueTranslation` must tell a peer turned off from one never asked about
-    toggle: (enabled: boolean) => setAppSettings('translations', 'enabledPeers', peerId, enabled),
+    toggle: (enabled: boolean) => setAppState('translatedPeers', peerId, enabled),
     /**
      * The peer is opened from its message shown translated elsewhere: it goes on translated, unless the user has turned
      * its translation off. A language it is already translated into stays, as on Android (`openedNewsTranslation`)
      */
     continueTranslation: (from: TranslatableLanguageISO, to: TranslatableLanguageISO) => {
-      const {enabled, enabledPeers} = appSettings.translations;
-      if(!canTranslate() || !enabled || isPeerTranslationHidden(fullPeer()) || enabledPeers[peerId] === false) {
+      const {enabled} = appSettings.translations;
+      if(!canTranslate() || !enabled || isPeerTranslationHidden(fullPeer()) || appState.translatedPeers[peerId] === false) {
         return;
       }
 
       batch(() => {
         assumePeerLanguage(peerId, from);
-        if(enabledPeers[peerId]) return;
+        if(appState.translatedPeers[peerId]) return;
         if(ret.language() !== to) ret.setLanguage(to);
         ret.toggle(true);
       });

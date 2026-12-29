@@ -8,7 +8,7 @@ const peerId = (-77 as ChatId).toPeerId(true);
 
 type Call = {method: string, params: any};
 
-function setup(fail: {upload?: number[], cancel?: number[], uploadMedia?: number[], slow?: number[]}) {
+function setup(fail: {upload?: number[], cancel?: number[], uploadMedia?: number[], slow?: number[]}, cover?: object) {
   const manager = new AppMessagesManager();
   const messages: Message.message[] = [];
   vi.spyOn(manager, 'sendFile').mockImplementation(async() => {
@@ -34,7 +34,7 @@ function setup(fail: {upload?: number[], cancel?: number[], uploadMedia?: number
         delete (manager as any).pendingByRandomId[message.random_id!];
         throw {type: 'UPLOAD_CANCELED'};
       }
-      return {_: 'inputMediaUploadedPhoto', file: {name: 'f' + idx}, pFlags: {}};
+      return {_: 'inputMediaUploadedPhoto', file: {name: 'f' + idx}, pFlags: {}, ...(cover && {video_cover: cover})};
     };
     return {message, send} as any;
   });
@@ -135,6 +135,33 @@ describe('the stars held for an album', () => {
 
     const {releaseReservedStars} = (manager as any).apiUpdatesManager;
     expect(releaseReservedStars.mock.calls).toEqual(released ? [['held', released]] : []);
+  });
+});
+
+describe('an album sent', () => {
+  test('keeps the cover chosen for its video', async() => {
+    const cover = {_: 'inputPhoto', id: '9'};
+    const {manager, calls} = setup({}, cover);
+    const document = {_: 'document', id: '10', access_hash: '0', file_reference: new Uint8Array()};
+    Object.assign(manager as any, {
+      appDocsManager: {saveDoc: (doc: any) => doc},
+      apiManager: {invokeApi: async(method: string, params: any) => {
+        calls.push({method, params});
+        if(method === 'messages.uploadMedia') return {_: 'messageMediaDocument', pFlags: {}, document};
+        if(method === 'messages.sendMultiMedia') return answerSending(params.multi_media.map(({random_id}: any) => random_id));
+      }}
+    });
+
+    await manager.sendGrouped({peerId, sendFileDetails: files(2)});
+    await pause(0);
+
+    expect(sentMedia(calls)[0].map(({media}: any) => media.video_cover)).toEqual([cover, cover]);
+  });
+
+  test('with its caption above shows it so to the sender too', async() => {
+    const {manager} = setup({});
+    await manager.sendGrouped({peerId, sendFileDetails: files(2), caption: 'An album', invertMedia: true});
+    expect(vi.mocked(manager.sendFile).mock.calls.map(([options]) => options.invertMedia)).toEqual([true, true]);
   });
 });
 

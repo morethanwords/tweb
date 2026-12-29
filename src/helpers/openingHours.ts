@@ -157,17 +157,22 @@ export default class OpeningHours {
     return last >= ONE_WEEK_MINUTES - 1;
   }
 
-  static isOpenNow(adapted_weekly_open: BusinessWeeklyOpen[]) {
+  /**
+   * By the clock of the business: `adaptWeeklyOpen` leaves the days open round the clock where they are
+   * @param utcOffset how many minutes this device is ahead of the business
+   */
+  static isOpenNow(weeklyOpen: BusinessWeeklyOpen[], utcOffset: number) {
     const date = new Date();
 
-    const nowWeekday = (7 + date.getDay() - 1) % 7;
+    const weekday = (7 + date.getDay() - 1) % 7;
     const nowHours = date.getHours();
     const nowMinutes = date.getMinutes();
 
     let openNow = false;
-    const nowPeriodTime = nowMinutes + nowHours * 60 + nowWeekday * ONE_DAY_MINUTES;
-    for(let i = 0; i < adapted_weekly_open.length; ++i) {
-      const weeklyPeriod = adapted_weekly_open[i];
+    const nowPeriodTime = (nowMinutes + nowHours * 60 + weekday * ONE_DAY_MINUTES - utcOffset + ONE_WEEK_MINUTES) % ONE_WEEK_MINUTES;
+    const nowWeekday = Math.floor(nowPeriodTime / ONE_DAY_MINUTES);
+    for(let i = 0; i < weeklyOpen.length; ++i) {
+      const weeklyPeriod = weeklyOpen[i];
       if(
         nowPeriodTime >= weeklyPeriod.start_minute && nowPeriodTime <= weeklyPeriod.end_minute ||
         (nowPeriodTime + ONE_WEEK_MINUTES) >= weeklyPeriod.start_minute && (nowPeriodTime + ONE_WEEK_MINUTES) <= weeklyPeriod.end_minute ||

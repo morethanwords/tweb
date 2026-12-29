@@ -2,6 +2,7 @@ import {createEffect, createMemo, createSignal, For, on, Show} from 'solid-js';
 import {createStore, reconcile} from 'solid-js/store';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {Message, MessageMedia, TodoCompletion} from '@layer'
+import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 
 import styles from '@components/chat/bubbles/checklist.module.scss';
@@ -61,9 +62,9 @@ export function ChecklistBubble(props: {
     }
   }, {defer: true}))
 
-  const isGroupChecklist = checklist.todo.pFlags.others_can_complete
+  const isGroupChecklist = () => !!checklist.todo.pFlags.others_can_complete;
   const isInHistory = isHistoryMessage(props.chat.type, props.message);
-  const isReadonly = !isInHistory || props.message.fwd_from || !props.out && !isGroupChecklist;
+  const isReadonly = () => !isInHistory || !!props.message.fwd_from || !props.out && !isGroupChecklist();
 
   async function handleClick(id: number) {
     if(!isInHistory) return;
@@ -75,7 +76,7 @@ export function ChecklistBubble(props: {
       return
     }
 
-    if(isReadonly) {
+    if(isReadonly()) {
       toastNew({
         langPackKey: 'ChecklistReadonlyPersonal',
         langPackArguments: [
@@ -98,7 +99,7 @@ export function ChecklistBubble(props: {
     const wasCompleted = completionsById()[id];
 
     managers.appMessagesManager.updateTodo({
-      peerId: props.chat.peerId,
+      peerId: props.message.peerId!,
       mid,
       taskId: id,
       action: wasCompleted ? 'uncomplete' : 'complete'
@@ -112,7 +113,7 @@ export function ChecklistBubble(props: {
         {wrapEmojiTextWithEntities(checklist.todo.title)}
       </div>
       <I18nTsx
-        key={isGroupChecklist ? 'GroupChecklist' : 'Checklist'}
+        key={isGroupChecklist() ? 'GroupChecklist' : 'Checklist'}
         class={styles.subtitle}
       />
       <div class={styles.list}>
@@ -130,22 +131,25 @@ export function ChecklistBubble(props: {
               <div
                 class={classNames(
                   styles.item,
-                  isReadonly && styles.itemReadonly,
+                  isReadonly() && styles.itemReadonly,
                   completionsById()[item.id] && styles.itemCompleted
                 )}
                 role="checkbox"
                 aria-checked={Boolean(completionsById()[item.id])}
-                aria-label={item.title.text}
-                aria-readonly={isReadonly ? 'true' : undefined}
-                tabindex={isReadonly || !Modes.a11y ? undefined : 0}
+                aria-label={wrapPlainText(item.title.text, item.title.entities)}
+                aria-readonly={isReadonly() ? 'true' : undefined}
+                tabindex={isReadonly() || !Modes.a11y ? undefined : 0}
                 onClick={(evt) => {
+                  // * a link in the task opens and leaves the task as it is
+                  if((evt.target as HTMLElement).closest('a, [onclick]')) return;
+
                   cancelEvent(evt);
                   handleClick(item.id);
                 }}
-                onKeyDown={isReadonly ? undefined : buttonKeyDown}
+                onKeyDown={(evt) => !isReadonly() && buttonKeyDown(evt)}
                 data-checklist-item-id={item.id}
               >
-                {isReadonly ? (
+                {isReadonly() ? (
                   <div class={styles.itemIcon}>
                     {completionsById()[item.id] ? (
                       <IconTsx icon='check1'/>
@@ -186,7 +190,7 @@ export function ChecklistBubble(props: {
                 )}
                 <div class={styles.itemTitle}>
                   <span class={styles.itemTitleText} dir="auto">{wrapEmojiTextWithEntities(item.title)}</span>
-                  <Show when={isGroupChecklist && completionsById()[item.id]} keyed>
+                  <Show when={isGroupChecklist() && completionsById()[item.id]} keyed>
                     {(it) => (
                       <PeerTitleTsx
                         class={styles.itemCompletedBy}

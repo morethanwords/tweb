@@ -15,7 +15,7 @@ import {EPHEMERAL_MESSAGE_ID_OFFSET, NULL_PEER_ID} from '@appManagers/constants'
 import {ChatType} from '@components/chat/chatType';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
-import type {Message, MessagesSponsoredMessages, PeerSettings} from '@layer';
+import type {Message, MessageMedia, MessagesSponsoredMessages, PeerSettings, Photo} from '@layer';
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 let idleController: typeof import('@helpers/idleController').default;
@@ -457,6 +457,72 @@ describe('chat join refreshes input', () => {
   });
 });
 
+describe('own Premium changing in an open chat', () => {
+  function openChat(peerId: PeerId, premiumRequired: boolean) {
+    const input = {finishPeerChange: vi.fn(async(): Promise<VoidFunction> => noop)};
+    const isPremiumRequiredToContact = vi.fn(async() => premiumRequired);
+    const chat = {
+      peerId,
+      peer: {_: 'user', id: peerId, pFlags: {}},
+      type: ChatType.Chat,
+      appConfig: {},
+      input,
+      isUserBlocked: false,
+      isPremiumRequired: premiumRequired,
+      starsAmount: undefined as number | undefined,
+      middlewareHelper: getMiddleware(),
+      canSend: async() => true,
+      hasMessages: () => true,
+      isPremiumRequiredToContact
+    };
+    const {listeners} = makeListeningHarness(chat, {
+      managers: {
+        appProfileManager: {isCachedUserBlocked: async() => false},
+        appUsersManager: {getStarsAmount: async(): Promise<number | undefined> => undefined}
+      },
+      cleanupPlaceholders: noop,
+      checkIfEmptyPlaceholderNeeded: noop
+    });
+    return {
+      chat,
+      input,
+      isPremiumRequiredToContact,
+      togglePremium: async(premium: boolean, requiredNow: boolean) => {
+        isPremiumRequiredToContact.mockResolvedValue(requiredNow);
+        listeners.get('premium_toggle')?.(premium);
+        await pause(0);
+      }
+    };
+  }
+
+  const USER = (10 as UserId).toPeerId(false);
+
+  test.each([
+    ['bought: the field of a Premium-only chat comes', true],
+    ['ended: the field gives way to the offer', false]
+  ])('%s', async(_, premium) => {
+    const {chat, input, togglePremium} = openChat(USER, premium);
+    await togglePremium(premium, !premium);
+    expect(chat.isPremiumRequired).toBe(!premium);
+    expect(input.finishPeerChange).toHaveBeenCalledOnce();
+  });
+
+  test('a chat that asks for no Premium keeps its input as it is', async() => {
+    const {input, togglePremium} = openChat(USER, false);
+    await togglePremium(true, false);
+    expect(input.finishPeerChange).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['a group', (10 as ChatId).toPeerId(true)],
+    ['no chat', NULL_PEER_ID]
+  ])('%s is not asked about', async(_, peerId) => {
+    const {isPremiumRequiredToContact, togglePremium} = openChat(peerId, false);
+    await togglePremium(true, false);
+    expect(isPremiumRequiredToContact).not.toHaveBeenCalled();
+  });
+});
+
 describe('chat other chats search bubbles', () => {
   const {openMedia, setSearchContext} = useMockAppMediaViewer();
   const OPEN_CHANNEL_ID = (10 as ChatId).toPeerId(true);
@@ -789,6 +855,87 @@ describe('chat sponsored messages', () => {
       show(message);
       show(message);
       expect(viewSponsoredMessage).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a press on the picture of an ad', () => {
+    const PEER_ID = -100;
+    const {openMedia} = useMockAppMediaViewer();
+
+    afterEach(() => {
+      document.body.replaceChildren();
+      openMedia.mockClear();
+    });
+
+    function makeAd(media?: MessageMedia) {
+      const photo = {_: 'photo', id: '1', sizes: []} as any as Photo.photo;
+      const message = {
+        _: 'message',
+        mid: -1,
+        peerId: PEER_ID,
+        pFlags: {sponsored: true, local: true},
+        message: '',
+        sponsoredMessage: {_: 'sponsoredMessage', pFlags: {}, random_id: new Uint8Array([1]), photo, media},
+        media: {
+          _: 'messageMediaWebPage',
+          pFlags: {},
+          webpage: {_: 'webPage', pFlags: {}, photo: (media as MessageMedia.messageMediaPhoto)?.photo, document: (media as MessageMedia.messageMediaDocument)?.document}
+        }
+      } as any as Message.message;
+
+      const bubble = makeMessageBubble(PEER_ID, -1);
+      bubble.classList.add('is-sponsored', 'has-webpage', 'single-media');
+      (bubble as any).message = message;
+      const box = document.createElement('a');
+      box.className = 'webpage';
+      const preview = document.createElement('div');
+      preview.className = 'webpage-preview';
+      const img = document.createElement('img');
+      preview.append(img);
+      const resizer = document.createElement('div');
+      resizer.className = 'webpage-preview-resizer';
+      resizer.append(preview);
+      box.append(resizer);
+      bubble.append(box);
+      document.body.append(bubble);
+
+      return {message, box, img};
+    }
+
+    const adPhoto = {
+      _: 'messageMediaPhoto',
+      pFlags: {},
+      photo: {_: 'photo', id: '2', sizes: []} as any as Photo.photo
+    } as MessageMedia;
+    const adDocument = (type: 'gif' | 'video') => ({
+      _: 'messageMediaDocument',
+      pFlags: {},
+      document: {_: 'document', id: '3', type}
+    } as any as MessageMedia);
+
+    test.each([
+      ['its advertiser\'s photo', 1, undefined],
+      ['its own photo', 1, adPhoto],
+      ['its GIF', 1, adDocument('gif')],
+      ['its video', 0, adDocument('video')]
+    ])('%s: a click follows the ad\'s link %i times, and opens the viewer otherwise', async(_, times, media) => {
+      const {message, box, img} = makeAd(media);
+      const bubbles = constructChatBubbles(ChatBubbles, {
+        type: ChatType.Chat,
+        peerId: PEER_ID,
+        container: document.createElement('div'),
+        log: makeChatLogMock(),
+        isPreview: false,
+        selection: {isSelecting: false},
+        getMessage: (): undefined => undefined,
+        appImManager: {getStackFromElement: noop, clickIfSponsoredMessage: noop}
+      });
+      const follow = vi.fn();
+      (bubbles as any).webPageClickCallbacks.set(box, follow);
+      (bubbles as any).getBubble = () => box.closest('.bubble');
+      await bubbles.onBubblesClick({target: img, preventDefault: noop, stopPropagation: noop, stopImmediatePropagation: noop} as any);
+      expect(follow).toHaveBeenCalledTimes(times);
+      expect(openMedia.mock.calls).toEqual(times ? [] : [[expect.objectContaining({message})]]);
     });
   });
 

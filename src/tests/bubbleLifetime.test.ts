@@ -177,6 +177,22 @@ describe('a group left with no bubbles', () => {
     expect(disposed).not.toHaveBeenCalled();
   });
 
+  test('its avatar follows the bot\'s buttons an edit adds and takes away', () => {
+    const {groups, add} = setup();
+    const {bubble, group} = add(1);
+    const avatarContainer = document.createElement('div');
+    Object.assign(group, {avatarContainer, avatar: {node: document.createElement('div')}});
+    const edit = (rows: number) => {
+      const row = {_: 'keyboardInlineButtonRow', buttons: [{_: 'keyboardInlineButton', text: '1', type: {_: 'inlineButtonTypeUrl', url: 'https://example.com'}}]};
+      const message: any = {...group.lastItem.message, reply_markup: rows ? {_: 'replyInlineMarkup', pFlags: {}, rows: Array(rows).fill(row)} : undefined};
+      groups.prepareForGrouping(bubble, message, false);
+      return avatarContainer.style.getPropertyValue('--reply-markup-row-count');
+    };
+
+    expect(edit(2)).toBe('2');
+    expect(edit(0)).toBe('');
+  });
+
   test('scrolling through many groups leaves none of them with the chat', () => {
     const {groups, groupsOfThePeer, add} = setup();
     for(let mid = 1; mid <= 25; ++mid) {

@@ -368,8 +368,8 @@ describe('Deleting the days picked in the calendar', () => {
     await manager.doFlushHistory({peerId, justClear: true, minDate, maxDate});
 
     expect(calls.map(({method, params}) => [method, params.min_date, params.max_date])).toEqual([
-      ['messages.deleteHistory', minDate + serverTimeOffset, maxDate + serverTimeOffset],
-      ['messages.deleteHistory', minDate + serverTimeOffset, maxDate + serverTimeOffset]
+      ['messages.deleteHistory', minDate + serverTimeOffset, maxDate + serverTimeOffset + 1],
+      ['messages.deleteHistory', minDate + serverTimeOffset, maxDate + serverTimeOffset + 1]
     ]);
     expect(manager.processLocalDeleteMessages).toHaveBeenLastCalledWith(peerId, [2, 3]);
   });

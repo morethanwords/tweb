@@ -98,7 +98,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
 
       const updateConfirmButton = () => {
         const ok = (() => {
-          if(!_titleInput.value || (!appending && !_titleInput.isValid())) return false;
+          if(!_titleInput.value.trim() || (!appending && !_titleInput.isValid())) return false;
           let items$ = items();
           if(appending) {
             items$ = items$.filter((v) => !v.existing);

@@ -333,23 +333,25 @@ export default class AppSelectPeers {
         this.processPlaceholderOnResults();
       }
 
-      if(this.chatRightsActions?.some((action) => action.startsWith('send_'))) {
+      if(this.chatRightsActions?.some(isSendRight)) {
+        // * a search's rows wait in a list that is not on the page yet
+        const {list} = this;
         Promise.all(peerIds.map(async(peerId) => {
           const userId = peerId.toUserId();
 
-          const {requirement, starsAmount, canManageDirectMessages} = await namedPromises({
+          const {requirement, starsAmount} = await namedPromises({
             requirement: managers.appUsersManager.getRequirementToContact(userId),
-            starsAmount: managers.appPeersManager.getStarsAmount(peerId),
-            canManageDirectMessages: peerId.isAnyChat() && managers.appChatsManager.canManageDirectMessages(peerId.toChatId())
+            starsAmount: managers.appPeersManager.getStarsAmount(peerId)
           });
 
-          return {peerId, userId, requirement, requiredStars: starsAmount, canManageDirectMessages};
+          return {peerId, userId, requirement, requiredStars: starsAmount};
         })).then((result) => {
-          for(const {peerId, requirement, requiredStars, canManageDirectMessages} of result) {
+          for(const {peerId, requirement, requiredStars} of result) {
             const stars = +(requiredStars ?? 0) || 0;
             this.starsAmountByPeer.set(peerId.toPeerId(false), stars);
 
-            const element = this.getElementByKey(peerId.toPeerId(false));
+            const key = peerId.toPeerId(false);
+            const element = list.querySelector<HTMLElement>(`.row[data-peer-id="${key}"]`) ?? this.getElementByKey(key);
             if(!element) {
               continue;
             }
@@ -358,7 +360,7 @@ export default class AppSelectPeers {
               const lock = Icon('premium_lock', 'selector-premium-lock');
               element.append(lock);
               element.classList.add('is-premium-locked');
-            } else if(stars && !canManageDirectMessages) {
+            } else if(stars) {
               const starsAmount = formatNumber(stars, 1);
 
               const starsBadge = document.createElement('span');

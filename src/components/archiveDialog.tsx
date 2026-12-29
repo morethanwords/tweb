@@ -335,6 +335,7 @@ function useStoriesSegments(storiesContextValue: StoriesContextValue) {
   listenerSetter.add(rootScope)('peer_stories', refetchStoriesSegments);
   listenerSetter.add(rootScope)('stories_read', refetchStoriesSegments);
   listenerSetter.add(rootScope)('story_deleted', refetchStoriesSegments);
+  listenerSetter.add(rootScope)('story_expired', refetchStoriesSegments);
   listenerSetter.add(rootScope)('story_new', refetchStoriesSegments);
   listenerSetter.add(rootScope)('story_update', refetchStoriesSegments);
 

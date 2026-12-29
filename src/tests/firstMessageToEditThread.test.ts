@@ -62,6 +62,7 @@ describe('The message the composer\'s arrow shortcuts pick in a channel\'s direc
     const manager = createManager([...MESSAGES, ...album] as any);
     manager.threadsStorage[DIRECT_MESSAGES_ID][ALICE_ID].history.unshift(16, 15);
     manager.getGroupsFirstMessage = (message: any) => message.grouped_id ? album[0] : message;
+    manager.getMessagesByGroupedId = () => album;
     const press = () => manager.getFirstMessageToEdit({peerId: DIRECT_MESSAGES_ID, monoforumThreadId: ALICE_ID, up: true});
     expect((await press())?.mid).toBe(15);
 

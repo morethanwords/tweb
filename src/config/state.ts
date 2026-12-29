@@ -82,13 +82,8 @@ export type StateSettings = {
     suggest: 'all' | 'installed' | 'none',
     dynamicPackOrder: boolean,
     loop: boolean,
-    /**
-     * Groups whose own sticker set / emoji pack the user collapsed in the panel, as
-     * `chatId` -> the set id that was collapsed. Keyed by set so that a group swapping
-     * packs brings the section back.
-     */
-    hiddenGroupSets: {[chatId: string]: string},
-    hiddenGroupEmojiSets: {[chatId: string]: string}
+    hiddenGroupSets: {[chatId: string]: string}, // ! DEPRECATED
+    hiddenGroupEmojiSets: {[chatId: string]: string} // ! DEPRECATED
   },
   emoji: {
     suggest: boolean,
@@ -128,7 +123,7 @@ export type StateSettings = {
   nightTheme?: boolean, // ! DEPRECATED
   timeFormat: 'h12' | 'h23',
   liteMode: {[key in LiteModeKey]: boolean},
-  savedAsForum: boolean,
+  savedAsForum: boolean, // ! DEPRECATED
   notifyAllAccounts: boolean,
   tabsInSidebar: boolean,
   showPeerIds: boolean,
@@ -146,8 +141,8 @@ export type StateSettings = {
   },
   playbackParams: ReturnType<AppMediaPlaybackController['getPlaybackParams']>,
   translations: {
-    peers: {[peerId: PeerId]: string},
-    enabledPeers: {[peerId: PeerId]: boolean | undefined},
+    peers: State['translationLanguages'], // ! DEPRECATED
+    enabledPeers: State['translatedPeers'], // ! DEPRECATED
     enabled: boolean,
     showInMenu: boolean,
     doNotTranslate: TranslatableLanguageISO[]
@@ -257,6 +252,16 @@ export type State = {
   aiSendStyles: {[chatKey: string]: string},
   // * the AI editor's request made on every message a chat sends, as the server keeps it, by chat
   aiChatStyles: {[peerId: PeerId]: AiChatStyle},
+  savedAsForum: boolean,
+  translationLanguages: {[peerId: PeerId]: string},
+  translatedPeers: {[peerId: PeerId]: boolean | undefined},
+  /**
+   * Groups whose own sticker set / emoji pack the user collapsed in the panel, as
+   * `chatId` -> the set id that was collapsed. Keyed by set so that a group swapping
+   * packs brings the section back.
+   */
+  hiddenGroupSets: {[chatId: string]: string | undefined},
+  hiddenGroupEmojiSets: {[chatId: string]: string | undefined},
   /** How many requests there were when their plate was closed: another number of them shows it again */
   hideChatJoinRequests: {[peerId: PeerId]: number},
   botConnectionReviews: BotConnectionReview[],
@@ -629,6 +634,11 @@ export const STATE_INIT: State = {
   droppedForceReplies: {},
   aiSendStyles: {},
   aiChatStyles: {},
+  savedAsForum: false,
+  translationLanguages: {},
+  translatedPeers: {},
+  hiddenGroupSets: {},
+  hiddenGroupEmojiSets: {},
   hideChatJoinRequests: {},
   botConnectionReviews: [],
   notifySettings: {},

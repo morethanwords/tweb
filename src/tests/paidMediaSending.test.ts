@@ -17,6 +17,7 @@ describe('sending an album', () => {
     const manager = new AppMessagesManager();
     let nextId = 1;
     const made: Message.message[] = [];
+    const cancelDownload = vi.fn();
     const sendFile = vi.spyOn(manager, 'sendFile').mockImplementation(async(options: any) => {
       await pause(0); // * sendFile checks the send options before it makes the message
       const message = options.groupedMessage || {
@@ -39,13 +40,14 @@ describe('sending an album', () => {
         getPeerMigratedTo: (): PeerId | undefined => undefined,
         getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: 77, access_hash: '0'})
       },
+      apiFileManager: {cancelDownload},
       mediaTempMap: {}
     });
     vi.spyOn(manager as any, 'getEphemeralSendContext').mockReturnValue(undefined);
     vi.spyOn(manager as any, 'checkSendOptions').mockResolvedValue(undefined);
     vi.spyOn(manager as any, 'generateOutgoingPaidMedia').mockReturnValue({_: 'messageMediaPaidMedia'});
 
-    return {manager, sendFile, made};
+    return {manager, sendFile, made, cancelDownload};
   }
 
   const files = (count: number) => Array.from({length: count}, () => ({file: new Blob(['x'])} as any));
@@ -69,6 +71,14 @@ describe('sending an album', () => {
 
     expect(sendFile).toHaveBeenCalledTimes(3);
     expect(made.map((message) => message.mid)).toEqual([1, 2, 3]);
+  });
+
+  test('leaves the caption\'s entities as they came, to send it again with', async() => {
+    const {manager} = setup();
+    const entities = [{_: 'messageEntitySpoiler' as const, offset: 13, length: 6}];
+    void manager.sendGrouped({peerId, sendFileDetails: files(2), caption: '**bold** and secret', entities});
+    await pause(10);
+    expect(entities).toEqual([{_: 'messageEntitySpoiler', offset: 13, length: 6}]);
   });
 
   test('an album to a chat that charges for messages is sent when the time to undo is over, its uploads still on their way', async() => {
@@ -110,8 +120,8 @@ describe('sending an album', () => {
     }
   });
 
-  test('an album to a chat that charges for messages, undone before its uploads are done, is never sent', async() => {
-    const {manager} = setup();
+  test('an album to a chat that charges for messages, undone before its uploads are done, is never sent, and its uploads stop', async() => {
+    const {manager, cancelDownload} = setup();
     const invokeApi = vi.fn(() => new Promise(noop));
     const cancelPendingMessage = vi.spyOn(manager, 'cancelPendingMessage').mockImplementation(noop as any);
     Object.assign(manager as any, {apiManager: {invokeApi}});
@@ -125,6 +135,7 @@ describe('sending an album', () => {
 
     manager.cancelQueuedPaidMessages(peerId);
     expect(cancelPendingMessage).toHaveBeenCalledTimes(2);
+    expect(cancelDownload.mock.calls).toEqual([['file1'], ['file2']]);
   });
 
   test('an album to a chat that charges for messages, undone while it uploads, does not come back as failed when an upload fails', async() => {
@@ -311,29 +322,63 @@ describe('a video with a thumbnail and a cover', () => {
 });
 
 describe('A paid poll', () => {
-  function sendPoll(confirmedPaymentResult: ConfirmedPaymentResult) {
-    const message = {_: 'message', mid: 1, random_id: '1'};
-    const beforeMessageSending = vi.fn();
+  const peerId = (42 as UserId).toPeerId(false);
+  const payload = {pollOptions: [] as object[]};
+
+  function makePolls(appMessagesManager: object) {
     const polls = new AppPollsManager() as any;
     Object.assign(polls, {
       appPeersManager: {getPeerMigratedTo: (): PeerId | undefined => undefined},
       appMessagesManager: {
         stripEphemeralReply: vi.fn(),
         checkSendOptions: vi.fn(),
-        generateOutgoingMessage: () => message,
-        beforeMessageSending
+        releaseTemporaryMediaCache: vi.fn(),
+        ...appMessagesManager
       },
       startUploadingAllPollMedia: (): object => ({pollOptions: new Map()}),
       parseAllPollMarkdown: (): object => ({description: {text: '', entities: []}}),
       makePollMedia: (): object => ({messageMedia: {_: 'messageMediaPoll', poll: {id: '1'}}})
     });
-
-    return polls.sendPollMessage({peerId: (42 as UserId).toPeerId(false), confirmedPaymentResult}, {pollOptions: []})
-    .then(() => beforeMessageSending.mock.calls.map(([sent, options]) => [sent === message, options.confirmedPaymentResult]));
+    return polls;
   }
 
   it('that can be undone waits for its undo like any paid message', async() => {
-    const payment = {starsAmount: 100, canUndo: true};
-    expect(await sendPoll(payment)).toEqual([[true, payment]]);
+    const payment: ConfirmedPaymentResult = {starsAmount: 100, canUndo: true};
+    const message = {_: 'message', mid: 1, random_id: '1'};
+    const beforeMessageSending = vi.fn();
+    const polls = makePolls({generateOutgoingMessage: () => message, beforeMessageSending});
+
+    await polls.sendPollMessage({peerId, confirmedPaymentResult: payment}, payload);
+
+    expect(beforeMessageSending.mock.calls.map(([sent, options]) => [sent === message, options.confirmedPaymentResult])).toEqual([[true, payment]]);
+  });
+
+  it('paid for again after its price went up leaves one message in the chat, not the refused one too', async() => {
+    const inChat = new Set<string>();
+    const tryRegisterRequest = vi.fn();
+    const cancelPendingMessage = vi.fn((randomId: string, _keepsMedia?: boolean) => inChat.delete(randomId));
+    let nextId = 1;
+    const polls = makePolls({
+      generateOutgoingMessage: () => ({_: 'message', mid: nextId, random_id: '' + nextId++}),
+      beforeMessageSending: (message: Message.message) => {
+        inChat.add(message.random_id!);
+        void message.send!();
+      },
+      cancelPendingMessage,
+      repayRequestHandler: {tryRegisterRequest},
+      toggleError: vi.fn()
+    });
+    polls.invokeSendPoll = vi.fn().mockRejectedValueOnce({code: 403, type: 'ALLOW_PAYMENT_REQUIRED_20'}).mockResolvedValue(undefined);
+
+    await polls.sendPollMessage({peerId, confirmedPaymentResult: {starsAmount: 10, canUndo: false}}, payload);
+    await pause(0);
+    expect([...inChat]).toEqual(['1']);
+
+    tryRegisterRequest.mock.calls[0][0].repayCallback({confirmedPaymentResult: {starsAmount: 20, canUndo: false}});
+    await pause(0);
+
+    expect(polls.invokeSendPoll).toHaveBeenCalledTimes(2);
+    expect([...inChat]).toEqual(['2']);
+    expect(cancelPendingMessage).toHaveBeenCalledExactlyOnceWith('1', true);
   });
 });

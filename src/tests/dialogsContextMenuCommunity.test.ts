@@ -62,8 +62,8 @@ vi.mock('@lib/rootScope', () => ({
   default: {myId: (1 as UserId).toPeerId(false)}
 }));
 
-vi.mock('@stores/appSettings', () => ({
-  useAppSettings: () => [{savedAsForum: false}]
+vi.mock('@stores/appState', () => ({
+  useAppState: () => [{savedAsForum: false}]
 }));
 
 vi.mock('@lib/langPack', () => ({

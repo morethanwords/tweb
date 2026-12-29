@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {AUTH_KEY, SIGNED_IN, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
+import {states, common, harness, load, resetLoadState, signInTwoAccounts} from '@/tests/helpers/loadStateHarness';
 
 // * as the client kept them before the server did: `<account peer id>:<peer thread key>` → JSON
 const formal = JSON.stringify({toneNameOrId: 'formal'});
@@ -9,10 +9,7 @@ const FIRST_CHAT_KEY = '1:42';
 
 beforeEach(() => {
   resetLoadState();
-  storage.values.account1 = {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '1'};
-  storage.values.account2 = {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '20'};
-  states[1] = {userId: 1, authState: SIGNED_IN};
-  states[2] = {userId: 20, authState: SIGNED_IN};
+  signInTwoAccounts();
 });
 
 describe('the AI editor\'s requests kept for chats', () => {

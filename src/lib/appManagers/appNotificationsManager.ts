@@ -101,7 +101,10 @@ export class AppNotificationsManager extends AppManager {
   private reactionsNotifySettings: Promise<ReactionsNotifySettings> | ReactionsNotifySettings | undefined;
 
   protected after() {
-    this.checkMuteUntilThrottled = throttle(this.checkMuteUntil, 1000, false);
+    // * not by the offset kept on disk: with the device's clock set right since, it would end mutes for good before their time
+    this.checkMuteUntilThrottled = throttle(() => {
+      this.apiUpdatesManager.whenInitialSynced().then(this.checkMuteUntil);
+    }, 1000, false);
 
     this.apiUpdatesManager.addMultipleEventsListeners({
       updateNotifySettings: this.onUpdateNotifySettings

@@ -111,6 +111,16 @@ describe('Stars sent to a post that the server turns away', () => {
     expect(h.balanceEvents()).toEqual([{balance: 3, fulfilledReservedStars: {[RESERVATION]: STARS}, ton: false}]);
   });
 
+  it('are the user\'s again when the post was deleted before they were sent', async() => {
+    const h = harness();
+    await h.loadBalance(100);
+    h.manager.appMessagesManager.getMessageByPeer = (): undefined => undefined;
+    await h.manager.sendReaction({message: h.message, reaction: paid, count: STARS, reservationId: RESERVATION});
+
+    expect(h.callsOf('messages.sendPaidReaction')).toHaveLength(0);
+    expect(h.balanceEvents()).toEqual([{balance: 100, fulfilledReservedStars: {[RESERVATION]: STARS}, ton: false}]);
+  });
+
   it('leave the post with the stars it really has', async() => {
     const h = harness();
     const before = h.message.reactions;
@@ -273,6 +283,34 @@ describe('Chat.sendReaction: a star tap', () => {
 
     await tap(chat);
     expect(showStarsPopup).toHaveBeenCalledOnce();
+  });
+
+  it('beyond the balance offers to buy stars once, however fast it is repeated', async() => {
+    await Promise.all([tap(chat, 20), tap(chat, 20), tap(chat, 20)]);
+    expect(showStarsPopup).toHaveBeenCalledOnce();
+  });
+
+  it('beyond the balance known here is taken when more stars were bought on another device', async() => {
+    rootScope.managers = makeStarsRootScope({stars: '50', ton: '0'}).managers as any;
+    await tap(chat, 20);
+
+    expect(showStarsPopup).not.toHaveBeenCalled();
+    expect(PENDING_PAID_REACTIONS.values().next().value?.count()).toBe(20);
+
+    // * the store lives as long as the tab: the next test starts with its own balance
+    rootScope.dispatchEventSingle('stars_balance', {balance: BALANCE, ton: false});
+  });
+
+  it('is given up when the account is left while the balance is asked for', async() => {
+    const error = {type: 'MIDDLEWARE'};
+    rootScope.managers = {appPaymentsManager: {getStarsStatus: async() => {
+      rootScope.dispatchEventSingle('stars_balance', {balance: 70, ton: false});
+      throw error;
+    }}} as any;
+
+    await expect(tap(chat, 20)).rejects.toBe(error);
+    expect(PENDING_PAID_REACTIONS.size).toBe(0);
+    rootScope.dispatchEventSingle('stars_balance', {balance: BALANCE, ton: false});
   });
 
   it('the balance does not cover leaves the ones before it to be sent', async() => {

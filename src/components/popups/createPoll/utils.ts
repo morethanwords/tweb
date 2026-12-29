@@ -121,11 +121,10 @@ export const getFinalPayload = (context: CreatePollContextValue): CreatePollPayl
 
   if(!cloned.durationLimited) {
     cloned.timeLimit = undefined;
+    cloned.hideResults = false;
   }
 
-  if(cloned.pollOptions.length && !checkOptionHasValue(lastItem(cloned.pollOptions))) {
-    cloned.pollOptions.pop();
-  }
+  cloned.pollOptions = cloned.pollOptions.filter(checkOptionHasValue);
 
   const {descriptionAttachment, explanationAttachment, pollOptions, ...rest} = cloned;
 

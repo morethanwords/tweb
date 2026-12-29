@@ -120,7 +120,8 @@ export default function hasRights(
       }
 
       if(chat._ === 'channel') {
-        if((!chat.pFlags.megagroup || chat.pFlags.gigagroup) && !myFlags.post_messages) {
+        // * a broadcast group's admins have no right to post among theirs: being an admin is enough (Android, desktop)
+        if(chat.pFlags.gigagroup ? !isAdmin : (!chat.pFlags.megagroup && !myFlags.post_messages)) {
           return false;
         }
       }

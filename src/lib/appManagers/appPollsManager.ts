@@ -7,9 +7,10 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import copy from '@helpers/object/copy';
 import {randomLong} from '@helpers/random';
 import {InputFile, InputMedia, Message, MessageEntity, MessageMedia, Poll, PollAnswer, PollAnswerVoters, PollResults, TextWithEntities, WebPage} from '@layer';
-import {oneHourInSeconds} from '@lib/constants';
+import {MAX_TIMEOUT} from '@lib/constants';
 import {LogTypes} from '@lib/logger';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
+import trimRichText from '@lib/richTextProcessor/trimRichText';
 import {MessageSendingParams, MyMessage} from './appMessagesManager';
 import {
   isPollVoteRestrictionActive,
@@ -85,23 +86,25 @@ export class AppPollsManager extends AppManager {
       updateMessagePoll: (update) => {
         this.log('updateMessagePoll:', update);
 
-        const poll: Poll = update.poll || this.polls[update.poll_id];
-        if(!poll) {
-          return;
-        }
-
         const results = update.results;
         if(!results) return;
+
+        const hasUnread = !!results.pFlags?.has_unread_votes;
+        const poll: Poll = update.poll || this.polls[update.poll_id];
+        if(!poll) {
+          if(update.peer) this.bumpUnreadPollVotes(update, hasUnread);
+          return;
+        }
 
         const prev = this.getPoll(poll.id);
         const wasUnread = prev?.results?.pFlags?.has_unread_votes;
 
         this.saveAndDispatchPoll(poll, results as any);
 
-        if(!results?.pFlags?.min && results.pFlags?.has_unread_votes && !wasUnread) {
-          this.bumpUnreadPollVotes(update, true);
+        if(hasUnread) {
+          this.bumpUnreadPollVotes(update, true, wasUnread);
         }
-        if(!results?.pFlags?.min && !results.pFlags?.has_unread_votes && wasUnread) {
+        if(!results.pFlags?.min && !hasUnread && wasUnread) {
           this.bumpUnreadPollVotes(update, false);
         }
       }
@@ -324,16 +327,9 @@ export class AppPollsManager extends AppManager {
     }
 
     const id = poll.id;
-    if(this.polls[id]) {
-      poll = Object.assign(this.polls[id], poll);
-      results = this.saveResults(poll, results);
-    } else {
-      this.polls[id] = poll;
-
-      poll.chosenIndexes = [];
-      poll.correctIndexes = [];
-      results = this.saveResults(poll, results);
-    }
+    if(this.polls[id]) poll = Object.assign(this.polls[id], poll);
+    else this.polls[id] = poll;
+    results = this.saveResults(poll, results);
 
     poll.answers.forEach((answer) => {
       if(answer._ !== 'pollAnswer') return;
@@ -364,15 +360,16 @@ export class AppPollsManager extends AppManager {
     const nowInSeconds = Date.now() / 1000;
     const closeDate = closeTimestamp - this.timeManager.getServerTimeOffset();
 
-    if(closeDate <= nowInSeconds || this.refetchResultsTimeouts[id]) return;
+    // * a second later, as tdesktop: the clock's offset is of whole seconds, and an answer that it is open still is not asked for again
+    const delay = (closeDate - nowInSeconds + 1) * 1000;
 
-    const diffInSeconds = closeDate - nowInSeconds;
-    if(diffInSeconds >= oneHourInSeconds) return;
+    // * a longer timer would go off at once
+    if(closeDate <= nowInSeconds || delay > MAX_TIMEOUT || this.refetchResultsTimeouts[id]) return;
 
     this.refetchResultsTimeouts[id] = {
       timerId: self.setTimeout(() => {
         this.refetchResultsForPoll(id);
-      }, diffInSeconds * 1000),
+      }, delay),
       closeTimestamp
     };
   }
@@ -446,26 +443,27 @@ export class AppPollsManager extends AppManager {
         answerResults ? {results: answerResults} : undefined
       );
     } else {
+      if(results.pFlags.min && results.results) {
+        results.results = this.mergeMinAnswerResults(poll, undefined, results.results);
+      }
+
       this.results[poll.id] = results;
     }
 
-    if(!results.pFlags.min) { // ! https://core.telegram.org/constructor/pollResults - min
-      const chosenIndexes = poll.chosenIndexes ??= [];
-      const correctIndexes = poll.correctIndexes ??= [];
-      chosenIndexes.length = 0;
-      correctIndexes.length = 0;
+    // * from `min` ones too: merged above, they keep the own vote and may name the right answer, that of a quiz just stopped
+    const chosenIndexes = poll.chosenIndexes ??= [];
+    const correctIndexes = poll.correctIndexes ??= [];
+    chosenIndexes.length = 0;
+    correctIndexes.length = 0;
 
-      if(results?.results?.length) {
-        results.results.forEach((answer, idx) => {
-          if(answer.pFlags?.chosen) {
-            chosenIndexes.push(idx);
-          }
-          if(answer.pFlags?.correct) {
-            correctIndexes.push(idx);
-          }
-        });
+    results.results?.forEach((answer, idx) => {
+      if(answer.pFlags?.chosen) {
+        chosenIndexes.push(idx);
       }
-    }
+      if(answer.pFlags?.correct) {
+        correctIndexes.push(idx);
+      }
+    });
 
     return results;
   }
@@ -660,8 +658,7 @@ export class AppPollsManager extends AppManager {
     if(this.appMessagesManager.isEphemeralMessage(message)) return;
     if(message.media?._ !== 'messageMediaPoll') return;
 
-    const messagePeerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
-    const peerId = this.appPeersManager.getPeerMigratedTo(messagePeerId) || messagePeerId;
+    const peerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
     const uploadingMedia = media ? this.uploadPollMedia(peerId, media) : undefined;
 
     return this.invokeWhenPollIsSent(message, 'addPollAnswer', (message) => {
@@ -675,8 +672,7 @@ export class AppPollsManager extends AppManager {
     if(message.media?._ !== 'messageMediaPoll') return;
 
     return this.invokeWhenPollIsSent(message, 'deletePollAnswer', async(message) => {
-      const messagePeerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
-      const peerId = this.appPeersManager.getPeerMigratedTo(messagePeerId) || messagePeerId;
+      const peerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
       const updates = await this.apiManager.invokeApi('messages.deletePollAnswer', {
         peer: this.appPeersManager.getInputPeerById(peerId),
         msg_id: getServerMessageId(message.mid ?? message.id)!,
@@ -701,8 +697,7 @@ export class AppPollsManager extends AppManager {
   }
 
   private async finalizeAddingPollAnswer(message: Message.message, text: TextWithEntities, uploadingMedia?: UploadPollMediaResult) {
-    const messagePeerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
-    const peerId = this.appPeersManager.getPeerMigratedTo(messagePeerId) || messagePeerId;
+    const peerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
 
     const inputPeer = this.appPeersManager.getInputPeerById(peerId);
 
@@ -1043,10 +1038,10 @@ export class AppPollsManager extends AppManager {
   private parseAllPollMarkdown(payload: CreatePollPayload) {
     const toTextAndEntities = (ret: ReturnType<typeof parseMarkdown>) => ({text: ret[0], entities: ret[1]});
 
-    const question = toTextAndEntities([payload.question, payload.questionEntities]);
+    const question = trimRichText(payload.question, payload.questionEntities);
     const description = toTextAndEntities(parseMarkdown(payload.description, structuredClone(payload.descriptionEntities)));
     const explanation = toTextAndEntities(parseMarkdown(payload.explanation, structuredClone(payload.explanationEntities)));
-    const pollOptions = payload.pollOptions.map((option) => toTextAndEntities([option.text, option.entities]));
+    const pollOptions = payload.pollOptions.map((option) => trimRichText(option.text, option.entities));
 
     return {
       question,

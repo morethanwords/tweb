@@ -634,7 +634,8 @@ export class AppChatsManager extends AppManager {
 
   public getStarsAmount(chatId: ChatId): number | undefined {
     const chat = this.getChat(chatId);
-    if(chat?._ !== 'channel' || chat.admin_rights) return;
+    // * a channel's direct messages have no admin rights of their own: they are the channel's
+    if(chat?._ !== 'channel' || chat.admin_rights || this.canManageDirectMessages(chatId)) return;
 
     const stars = +(chat.send_paid_messages_stars ?? 0);
     if(!stars) return;

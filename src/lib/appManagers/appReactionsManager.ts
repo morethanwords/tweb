@@ -25,7 +25,7 @@ import bytesFromHex from '@helpers/bytes/bytesFromHex';
 import {bigIntFromBytes} from '@helpers/bigInt/bigIntConversion';
 import bigInt from 'big-integer';
 import forEachReverse from '@helpers/array/forEachReverse';
-import fixEmoji from '@lib/richTextProcessor/fixEmoji';
+import fixEmoji, {cleanEmoji} from '@lib/richTextProcessor/fixEmoji';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import removeParticipantReactions from '@appManagers/utils/reactions/removeParticipantReactions';
 import overlayChosenReactions, {getChosenReactions} from '@appManagers/utils/reactions/overlayChosenReactions';
@@ -55,6 +55,7 @@ const REFRESH_TAGS_INTERVAL = 10 * 60e3;
 const DELETE_PARTICIPANT_REACTIONS_REFRESH_LIMIT = 100;
 // * the messages messages.getMessagesReactions answers for at once (tdlib's MAX_MESSAGE_IDS, a server limit)
 const GET_MESSAGES_REACTIONS_LIMIT = 100;
+const DEFAULT_QUICK_REACTION = '👍';
 
 export type PeerAvailableReactions = {
   type: ChatReactions['_'],
@@ -72,7 +73,9 @@ export type SendReactionOptions = {
   onlyReturn?: boolean,
   sendAsPeerId?: PeerId,
   count?: number,
-  reservationId?: string
+  reservationId?: string,
+  /** Picked among all the reactions, not tapped under the message: the server puts it into the recent ones */
+  addToRecent?: boolean
 };
 
 export type ReactionsContext = Pick<Message.message, 'peerId' | 'mid' | 'reactions'>;
@@ -170,10 +173,6 @@ export class AppReactionsManager extends AppManager {
     });
 
     setInterval(() => {
-      if(!this.savedReactionsTags.size) {
-        return;
-      }
-
       this.savedReactionsTags.clear();
       this.rootScope.dispatchEvent('saved_tags_clear');
     }, REFRESH_TAGS_INTERVAL);
@@ -366,8 +365,9 @@ export class AppReactionsManager extends AppManager {
       reactions = reactions.slice();
       forEachReverse(tags, (tag) => {
         const reaction = findAndSplice(reactions, (reaction) => reactionsEqual(reaction, tag.reaction));
-        if(reaction) {
-          reactions.unshift(reaction);
+        // * a tag of the user's own may be none of the default ones; without Premium only those can be put (desktop)
+        if(reaction || this.rootScope.premium) {
+          reactions.unshift(reaction ?? tag.reaction);
         }
       });
 
@@ -454,8 +454,12 @@ export class AppReactionsManager extends AppManager {
       this.getAvailableReactions()
     ], ([config, availableReactions]) => {
       const reaction = config.reactions_default;
-      if(reaction?._ === 'reactionEmoji') {
-        return availableReactions.find((availableReaction) => availableReaction.reaction === reaction.emoticon);
+      // * a custom one stays the setting once Premium is over, but cannot be put until it is back (iOS's `effectiveQuickReaction`)
+      const emoticon = reaction?._ === 'reactionCustomEmoji' && !this.rootScope.premium ?
+        DEFAULT_QUICK_REACTION :
+        (reaction as Reaction.reactionEmoji)?.emoticon;
+      if(emoticon) {
+        return availableReactions.find((availableReaction) => availableReaction.reaction === emoticon);
       }
 
       return reaction as Reaction.reactionCustomEmoji;
@@ -846,7 +850,8 @@ export class AppReactionsManager extends AppManager {
     onlyReturn,
     sendAsPeerId,
     count = 1,
-    reservationId
+    reservationId,
+    addToRecent
   }: SendReactionOptions): Promise<MessageReactions | undefined> {
     if(this.appMessagesManager.isEphemeralMessage(message)) {
       return message.reactions;
@@ -1082,11 +1087,17 @@ export class AppReactionsManager extends AppManager {
       }
     };
 
+    // * one taken off is not used anew
+    addToRecent &&= chosen.some((reaction) => reactionsEqual(reaction, resolvedReaction));
     this.apiManager.invokeApi('messages.sendReaction', {
       peer: this.appPeersManager.getInputPeerById(peerId),
       msg_id: msgId,
-      reaction: [...chosen].reverse()
+      reaction: [...chosen].reverse(),
+      add_to_recent: addToRecent || undefined
     }).then((updates) => {
+      // * the list had before it lacks the one just picked (TDLib's `add_recent_reaction`)
+      if(addToRecent) delete this.reactions.recent;
+
       // * the last one sent, answered with no other on its way: the message shows the reactions as the server has them.
       // * An earlier one's answer may come after it, older than it: the user's last sent are put over that one
       const done = sending.latest === request && sending.requests === 1;
@@ -1169,7 +1180,7 @@ export class AppReactionsManager extends AppManager {
       return cache;
     }
 
-    const promise = this.apiManager.invokeApi('messages.getSavedReactionTags', {
+    const promise: Promise<SavedReactionTag[]> = forgetFailedRequest(this.apiManager.invokeApi('messages.getSavedReactionTags', {
       peer: savedPeerId ? this.appPeersManager.getInputPeerById(savedPeerId) : undefined,
       hash: 0
     }).then((messagesSavedReactionTags) => {
@@ -1179,7 +1190,7 @@ export class AppReactionsManager extends AppManager {
       }
 
       return this.getSavedReactionTags(savedPeerId);
-    });
+    }), () => savedReactionsTags.get(savedPeerId), () => savedReactionsTags.delete(savedPeerId));
 
     savedReactionsTags.set(savedPeerId, promise);
     return promise;
@@ -1232,8 +1243,8 @@ export class AppReactionsManager extends AppManager {
       this.getAvailableEffects()
     ]);
 
-    const set = new Set(emojis);
-    return availableEffects.filter((availableEffect) => set.has(availableEffect.emoticon));
+    const set = new Set(emojis?.map(cleanEmoji));
+    return availableEffects.filter((availableEffect) => set.has(cleanEmoji(availableEffect.emoticon)));
   }
 
   public processMessageReactionsChanges({message, changedResults, removedResults, savedPeerId}: BroadcastEvents['messages_reactions'][0] & {savedPeerId?: PeerId}) {

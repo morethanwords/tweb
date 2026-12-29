@@ -357,6 +357,18 @@ describe('stickers by emoji from the user\'s own sets', () => {
     return {manager, stickerSets, addSet, search};
   }
 
+  it.each([
+    ['👍', '👍🏽'],
+    ['✌', '✌️'],
+    ['✌️', '✌🏿']
+  ])('suggests the stickers of %s for %s', async(packEmoticon, emoticon) => {
+    const {manager, stickerSets, addSet} = createSearch();
+    addSet('1');
+    addSet('2');
+    stickerSets['1'].packs[0].emoticon = packEmoticon;
+    expect(ids(await manager.getStickersByEmoticon({emoticon, includeOurStickers: true}))).toEqual(['doc1']);
+  });
+
   it('suggests the stickers of a set added since', async() => {
     const {manager, addSet, search} = createSearch();
     addSet('1');

@@ -280,6 +280,11 @@ export default class AppBotsManager extends AppManager {
 
     this.appUsersManager.saveApiUsers(res.users);
 
+    const {send_message: sendMessage} = res.result;
+    if(sendMessage._ === 'botInlineMessageRichMessage') {
+      sendMessage.rich_message = this.appMessagesManager.processRichMessage(sendMessage.rich_message);
+    }
+
     if(res.result._ === 'botInlineMediaResult') {
       if(res.result.document) {
         this.appDocsManager.saveDoc(res.result.document);

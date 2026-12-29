@@ -3,7 +3,7 @@ import {SliderSuperTab} from '@components/slider';
 import {i18n} from '@lib/langPack';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import Section from '@components/section';
-import {Message, MessageMedia} from '@layer';
+import {Message, MessageMedia, Poll} from '@layer';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import wrapTextWithEntities from '@lib/richTextProcessor/wrapTextWithEntities';
@@ -15,13 +15,15 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 
 export default class AppPollResultsTab extends SliderSuperTab {
+  public pollId: Poll['id'];
   private dispose: VoidFunction;
 
   public async init(message: Message.message) {
+    this.pollId = (message.media as MessageMedia.messageMediaPoll).poll.id;
     this.container.id = 'poll-results-container';
     this.container.classList.add('chatlist-container');
 
-    const poll = await this.managers.appPollsManager.getPoll((message.media as MessageMedia.messageMediaPoll).poll.id);
+    const poll = await this.managers.appPollsManager.getPoll(this.pollId);
 
     this.setTitle(poll.poll.pFlags.quiz ? 'PollResults.Title.Quiz' : 'PollResults.Title.Poll');
 

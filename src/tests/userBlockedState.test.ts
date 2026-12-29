@@ -1,6 +1,7 @@
 import '@helpers/peerIdPolyfill';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 import {AppUsersManager} from '@appManagers/appUsersManager';
+import type {PeerSettings} from '@layer';
 
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
@@ -46,6 +47,27 @@ const update = (userId: UserId, blocked: boolean) => ({
   _: 'updatePeerBlocked',
   peer_id: {_: 'peerUser', user_id: userId},
   pFlags: blocked ? {blocked: true} : {}
+});
+
+describe('the bar offering to block or add a person', () => {
+  function setup(settings?: PeerSettings) {
+    const manager = makeManager();
+    const refreshPeerSettings = vi.fn();
+    Object.assign(manager, {refreshPeerSettings, peerSettings: settings ? {[(2 as UserId).toPeerId(false)]: settings} : {}});
+    return {manager, refreshPeerSettings};
+  }
+
+  it.each([true, false])('is asked for anew when another device changes the block (blocked: %s)', (blocked) => {
+    const {manager, refreshPeerSettings} = setup({_: 'peerSettings', pFlags: {block_contact: true}});
+    manager.onUpdatePeerBlocked(update(2, blocked));
+    expect(refreshPeerSettings).toHaveBeenCalledExactlyOnceWith((2 as UserId).toPeerId(false));
+  });
+
+  it('is not asked for when it was not known', () => {
+    const {manager, refreshPeerSettings} = setup();
+    manager.onUpdatePeerBlocked(update(2, true));
+    expect(refreshPeerSettings).not.toHaveBeenCalled();
+  });
 });
 
 describe('whether a user is blocked', () => {

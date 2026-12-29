@@ -103,6 +103,12 @@ describe('what a poll lacks', () => {
   ])('%s', (_name, overrides, problem) => {
     expect(getPollProblem(makeStore(overrides), LIMITS)).toBe(problem);
   });
+
+  test('an option left empty between the others is not sent', () => {
+    const store = makeStore({pollOptions: makeOptions('One', '', 'Three', ' ')});
+    expect(getPollProblem(store, LIMITS)).toBeUndefined();
+    expect(getFinalPayload(makeContext(store, false)).pollOptions.map(({text}) => text)).toEqual(['One', 'Three']);
+  });
 });
 
 describe('poll restrictions', () => {
@@ -120,6 +126,23 @@ describe('poll restrictions', () => {
     )).toBe(false);
     expect(onError).toHaveBeenCalledOnce();
     expect(scrollIntoView).toHaveBeenCalledWith({behavior: 'smooth', block: 'center'});
+  });
+
+  test('sends the question and the options without the spaces around them', () => {
+    const payload = getFinalPayload(makeContext(makeStore({
+      question: ' Question ',
+      pollOptions: [
+        {text: '  One', entities: [{_: 'messageEntityCustomEmoji', offset: 2, length: 3, document_id: 1}]},
+        {text: 'Two ', entities: []}
+      ]
+    }), false));
+    const parsed = (new AppPollsManager() as any).parseAllPollMarkdown(payload);
+
+    expect(parsed.question.text).toBe('Question');
+    expect(parsed.pollOptions).toEqual([
+      {text: 'One', entities: [{_: 'messageEntityCustomEmoji', offset: 0, length: 3, document_id: 1}]},
+      {text: 'Two', entities: []}
+    ]);
   });
 
   test('serializes broadcast restrictions only while they are enabled and applicable', () => {
@@ -148,6 +171,12 @@ describe('poll restrictions', () => {
       limitByCountry: false,
       countriesIso2: []
     });
+  });
+
+  test('hides the results only until an end that is set', () => {
+    const store = makeStore({hideResults: true, durationLimited: true, timeLimit: {type: 'duration', duration: 3600}});
+    expect(getFinalPayload(makeContext(store, false)).hideResults).toBe(true);
+    expect(getFinalPayload(makeContext({...store, durationLimited: false}, false)).hideResults).toBe(false);
   });
 
   test.each<[string, Partial<CreatePollStore>, boolean]>([
@@ -194,7 +223,19 @@ describe('poll restrictions', () => {
       has_unread_votes: true
     });
     expect(poll.chosenIndexes).toEqual([0]);
-    expect(poll.correctIndexes).toEqual([1]);
+    expect(poll.correctIndexes).toEqual([1, 2]);
+  });
+
+  test('short results that come first name the answers by their options, and no vote of one\'s own', () => {
+    const manager = new AppPollsManager();
+    const poll = makePoll();
+    manager.saveResults(poll, {
+      ...makeResults({min: true}),
+      results: [makeAnswerResult((poll.answers[2] as PollAnswer.pollAnswer).option, 1, {correct: true, chosen: true})]
+    });
+
+    expect(poll.correctIndexes).toEqual([2]);
+    expect(poll.chosenIndexes).toEqual([]);
   });
 
   test('does not retain permission flags from an older full result', () => {

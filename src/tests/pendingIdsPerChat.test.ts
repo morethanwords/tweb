@@ -1,6 +1,7 @@
 import '@helpers/peerIdPolyfill';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {AppPollsManager} from '@appManagers/appPollsManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
@@ -326,4 +327,36 @@ test.each([['with', true], ['without', false]])('a message sent at once that the
   const names = dispatchEvent.mock.calls.map(([name]) => name);
   expect(names).not.toContain('message_sent');
   expect(names.includes('scheduled_new')).toBe(isLoaded);
+});
+
+test.each([
+  ['a poll forwarded is still known: it is the same poll', 'sent', ['sent']],
+  ['a new poll is known by the id the server gave it only', 'temp', ['sent']]
+])('once a copy is sent, %s', (_, pendingPollId, known) => {
+  const {manager, pend, handleReleasingMessage} = setup();
+  handleReleasingMessage.mockRestore();
+  for(const method of ['getMessageReferenceContext', 'releaseTemporaryMediaCache', 'invalidateRichMessage']) {
+    vi.spyOn(manager as any, method).mockImplementation(() => {});
+  }
+
+  const polls = new AppPollsManager();
+  for(const method of ['indexPollWebPages', 'unindexPollWebPages']) {
+    vi.spyOn(polls as any, method).mockImplementation(() => {});
+  }
+  Object.assign(manager as any, {appPollsManager: polls});
+
+  const withPoll = (message: Message.message, id: string) => {
+    const poll = polls.polls[id] ??= {_: 'poll', id, pFlags: {}, answers: []} as any;
+    polls.results[id] ??= {_: 'pollResults', pFlags: {}} as any;
+    message.media = {_: 'messageMediaPoll', poll, results: polls.results[id]};
+    polls.updatePollToMessage(message, true);
+    return message;
+  };
+
+  withPoll(pend(groupPeerId, '4'), pendingPollId);
+  const sent = withPoll(served(groupPeerId, 6), 'sent');
+  manager.finalizePendingMessageCallbacks(manager.getHistoryMessagesStorage(groupPeerId), TEMP_ID, sent);
+
+  expect(Object.keys(polls.polls)).toEqual(known);
+  expect(Object.keys(polls.results)).toEqual(known);
 });

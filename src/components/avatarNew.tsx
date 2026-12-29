@@ -42,7 +42,7 @@ import currencyStarIcon from '@components/currencyStarIcon';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import {getAccountManagers, getOtherAccountManagers} from '@lib/getProxiedManagers';
-import {appSettings} from '@stores/appSettings';
+import {appState} from '@stores/appState';
 import {createAutoDeleteIcon} from '@components/autoDeleteIcon';
 import {resolveElements} from '@solid-primitives/refs';
 import toArray from '@helpers/array/toArray';
@@ -122,6 +122,7 @@ hotListen(import.meta.hot, rootScope, 'peer_stories', ({peerId}) => {
 });
 hotListen(import.meta.hot, rootScope, 'stories_read', onAvatarStoriesUpdate);
 hotListen(import.meta.hot, rootScope, 'story_deleted', onAvatarStoriesUpdate);
+hotListen(import.meta.hot, rootScope, 'story_expired', onAvatarStoriesUpdate);
 hotListen(import.meta.hot, rootScope, 'story_new', onAvatarStoriesUpdate);
 
 const getStoriesSegments = async(peerId: PeerId, storyId?: number): Promise<AckedResult<StoriesSegmentsType | undefined>> => {
@@ -726,13 +727,13 @@ export const AvatarNew = (props: {
     if(peerId === myId && isDialog) {
       set({
         icon: props.meAsNotes ? 'mynotes' : 'saved_filled',
-        isForum: !props.meAsNotes && appSettings.savedAsForum
+        isForum: !props.meAsNotes && appState.savedAsForum
       });
 
       !props.meAsNotes && createRoot((dispose) => {
         createEffect(
           on(
-            () => appSettings.savedAsForum,
+            () => appState.savedAsForum,
             setIsForum,
             {defer: true}
           )

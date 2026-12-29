@@ -1,10 +1,11 @@
 import {describe, expect, test, vi} from 'vitest';
-import type {Message, MessagesMessages} from '@layer';
+import type {Message, MessageReplyHeader, MessagesMessages} from '@layer';
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager, HistoryStorage, HistoryType, MyMessage} from '@appManagers/appMessagesManager';
 import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
 import {SliceEnd} from '@helpers/slicedArray';
 import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
+import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
 
 const GROUP_ID = 1000000001 as ChatId;
 const GROUP_PEER_ID = GROUP_ID.toPeerId(true);
@@ -157,6 +158,129 @@ describe('the start of a discussion thread', () => {
     expect(manager.generateThreadServiceStartMessage).not.toHaveBeenCalled();
     expect(historyStorage.count).toBe(1);
     expect([...historyStorage.history.first]).toEqual([COMMENT]);
+  });
+});
+
+describe('a thread first opened without comments', () => {
+  const slices = (historyStorage: HistoryStorage) => historyStorage.history.slices.map((slice) => [...slice]);
+
+  async function openEmpty() {
+    const historyStorage = makeThreadStorage();
+    const manager = makeManager();
+    await fill(manager, historyStorage, counted([], 0), {});
+    expect(slices(historyStorage)).toEqual([[SERVICE, ROOT]]);
+
+    // getDiscussionMessage has heard of newer comments
+    historyStorage.history.first.unsetEnd(SliceEnd.Bottom);
+    return {historyStorage, manager};
+  }
+
+  test('shows the ones written since when it is opened again', async() => {
+    const {historyStorage, manager} = await openEmpty();
+    await fill(manager, historyStorage, counted([COMMENT], 1), {offsetId: ROOT, addOffset: -20, limit: 40});
+
+    expect(slices(historyStorage)).toEqual([[COMMENT, SERVICE, ROOT]]);
+  });
+
+  test('is one with its start when it is read from the newest comments up', async() => {
+    const {historyStorage, manager} = await openEmpty();
+    await fill(manager, historyStorage, counted([COMMENT + 5, COMMENT + 4], 3), {limit: 2});
+    expect(slices(historyStorage)).toEqual([[COMMENT + 5, COMMENT + 4], [SERVICE, ROOT]]);
+
+    await fill(manager, historyStorage, counted([COMMENT], 3), {offsetId: COMMENT + 4});
+    expect(slices(historyStorage)).toEqual([[COMMENT + 5, COMMENT + 4, COMMENT, SERVICE, ROOT]]);
+  });
+
+  test('is one with its start when the last page of the comments comes empty', async() => {
+    const {historyStorage, manager} = await openEmpty();
+    await fill(manager, historyStorage, counted([COMMENT + 5, COMMENT + 4], 3), {limit: 2});
+    await fill(manager, historyStorage, counted([], 2), {offsetId: COMMENT + 4});
+    expect(slices(historyStorage)).toEqual([[COMMENT + 5, COMMENT + 4, SERVICE, ROOT]]);
+  });
+});
+
+describe('a comment that came or went', () => {
+  const CHANNEL_ID = 1000000002 as ChatId;
+  const CHANNEL_PEER_ID = CHANNEL_ID.toPeerId(true);
+  const POST = 153;
+
+  const makeReplies = (replies: number) => ({_: 'messageReplies' as const, pFlags: {}, replies, replies_pts: 1});
+
+  function setup({linked, postLoaded = true}: {linked: boolean, postLoaded?: boolean}) {
+    const post = makeMessage(POST, {replies: makeReplies(0)});
+    const root = makeMessage(ROOT, {
+      replies: makeReplies(3),
+      fwd_from: {
+        _: 'messageFwdHeader', pFlags: {}, date: 0, channel_post: POST,
+        saved_from_peer: {_: 'peerChannel', channel_id: CHANNEL_ID}, saved_from_msg_id: POST
+      }
+    });
+    const manager = makeManager(root);
+    const dispatchEvent = vi.fn(), updateMessage = vi.fn();
+    Object.assign(manager, {
+      appPeersManager: {getPeerId: () => CHANNEL_PEER_ID},
+      getMessageByPeer: (peerId: PeerId, mid: number) => {
+        if(peerId === GROUP_PEER_ID && mid === ROOT) return root;
+        if(postLoaded && peerId === CHANNEL_PEER_ID && mid === POST) return post;
+      },
+      getThreadKey: () => GROUP_PEER_ID + '_' + ROOT,
+      threadsToReplies: linked ? {[GROUP_PEER_ID + '_' + ROOT]: CHANNEL_PEER_ID + '_' + POST} : {},
+      rootScope: {dispatchEvent},
+      updateMessage
+    });
+    stubModifyMessage(manager);
+    const change = (add: boolean, mid = COMMENT, replyTo: Partial<MessageReplyHeader.messageReplyHeader> = {}) => {
+      const comment = makeMessage(mid, {reply_to: {_: 'messageReplyHeader', pFlags: {}, reply_to_msg_id: ROOT, ...replyTo}});
+      manager.updateMessageRepliesIfNeeded(comment, add);
+    };
+    return {root, post, dispatchEvent, updateMessage, change};
+  }
+
+  test.each([
+    ['came', true, 4],
+    ['went', false, 2]
+  ])('%s: the post and its copy in the group both count it', (_, add, count) => {
+    const {root, dispatchEvent, updateMessage, change} = setup({linked: true});
+    change(add);
+    expect(root.replies!.replies).toBe(count);
+    expect(dispatchEvent).toHaveBeenCalledExactlyOnceWith('replies_short_update', root);
+    expect(updateMessage).toHaveBeenCalledExactlyOnceWith(CHANNEL_PEER_ID, POST, 'replies_updated');
+  });
+
+  test('the post counts it though the server has not linked the two', () => {
+    const {root, post, dispatchEvent, updateMessage, change} = setup({linked: false});
+    change(true);
+    expect(root.replies!.replies).toBe(4);
+    expect(post.replies!.replies).toBe(1);
+    expect(dispatchEvent).toHaveBeenCalledWith('replies_updated', post);
+    expect(updateMessage, 'the server is not asked at every comment').not.toHaveBeenCalled();
+  });
+
+  test('a post that is not loaded is not asked for', () => {
+    const {root, updateMessage, change} = setup({linked: false, postLoaded: false});
+    change(true);
+    expect(root.replies!.replies).toBe(4);
+    expect(updateMessage).not.toHaveBeenCalled();
+  });
+
+  test('a quote from another chat is no comment, unless it is written in the thread', () => {
+    const {root, post, change} = setup({linked: false});
+    const reply_to_peer_id = {_: 'peerChannel' as const, channel_id: CHANNEL_ID};
+    change(true, COMMENT, {reply_to_peer_id});
+    expect(root.replies!.replies).toBe(3);
+    expect(post.replies!.replies).toBe(0);
+
+    change(true, COMMENT, {reply_to_peer_id, reply_to_msg_id: 7, reply_to_top_id: ROOT});
+    expect(root.replies!.replies).toBe(4);
+    expect(post.replies!.replies).toBe(1);
+  });
+
+  test('a comment whose sending is cancelled was never counted, and takes nothing away', () => {
+    const {root, post, change} = setup({linked: false});
+    post.replies!.replies = 3;
+    change(false, COMMENT + 0.0001);
+    expect(root.replies!.replies).toBe(3);
+    expect(post.replies!.replies).toBe(3);
   });
 });
 

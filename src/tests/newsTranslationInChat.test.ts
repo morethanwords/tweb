@@ -8,13 +8,19 @@ vi.mock('@lib/tinyld/detect', () => ({default: vi.fn(async(text: string) => text
 vi.mock('@lib/langPack', () => ({default: {langCodeNormalized: () => 'ru'}}));
 vi.mock('@stores/premium', () => ({default: () => () => premium.value}));
 vi.mock('@stores/fullPeers', () => ({useFullPeer: () => () => ({_: 'channelFull', pFlags: {translations_disabled: fullPeer.hidden}})}));
-vi.mock('@stores/appState', () => ({
-  useAppState: () => [{appConfig: {translations_manual_enabled: 'enabled', translations_auto_enabled: 'enabled'}}]
-}));
+vi.mock('@stores/appState', async() => {
+  const {createStore} = await import('solid-js/store');
+  const [appState, setAppState] = createStore({
+    appConfig: {translations_manual_enabled: 'enabled', translations_auto_enabled: 'enabled'},
+    translationLanguages: {},
+    translatedPeers: {}
+  });
+  return {useAppState: () => [appState, setAppState]};
+});
 vi.mock('@stores/appSettings', async() => {
   const {createStore} = await import('solid-js/store');
   const [appSettings, setAppSettings] = createStore({
-    translations: {peers: {}, enabledPeers: {}, enabled: true, showInMenu: true, doNotTranslate: []},
+    translations: {enabled: true, showInMenu: true, doNotTranslate: []},
     news: {}
   });
   return {useAppSettings: () => [appSettings, setAppSettings]};
@@ -24,7 +30,7 @@ import {createRoot} from 'solid-js';
 import {createNewsTranslator} from '@components/news/translation';
 import usePeerTranslation from '@hooks/usePeerTranslation';
 import {assumePeerLanguage, processMessageForTranslation} from '@stores/peerLanguage';
-import {useAppSettings} from '@stores/appSettings';
+import {useAppState} from '@stores/appState';
 import {makeChannelPost, makeNewsPost, showTranslated} from '@/tests/helpers/newsPost';
 
 const translateTexts = vi.fn(async(items: {text: {text: string}}[], lang: string) => items.map(({text}) => ({
@@ -50,7 +56,7 @@ function openChat(channelId: number) {
   return createRoot((dispose) => ({chat: usePeerTranslation((channelId as ChatId).toPeerId(true)), dispose}));
 }
 
-const settings = () => useAppSettings()[0].translations;
+const state = () => useAppState()[0];
 
 describe('the channel of a post opened from News', () => {
   beforeEach(() => {
@@ -63,7 +69,7 @@ describe('the channel of a post opened from News', () => {
     expect(translated.chat.enabled()).toBe(true);
     expect(translated.chat.peerLanguage()).toBe('de');
     // the interface's language is the default one and is not pinned to the channel
-    expect(settings().peers).toEqual({});
+    expect(state().translationLanguages).toEqual({});
     translated.dispose();
 
     const original = await openPost(2);
@@ -120,7 +126,7 @@ describe('the channel of a post opened from News', () => {
     premium.value = false;
     const {chat, dispose} = await openPost(7, 'ru');
     expect(chat.enabled()).toBeFalsy();
-    expect(settings().enabledPeers).not.toHaveProperty(String((7 as ChatId).toPeerId(true)));
+    expect(state().translatedPeers).not.toHaveProperty(String((7 as ChatId).toPeerId(true)));
     dispose();
   });
 
@@ -142,8 +148,8 @@ describe('the channel of a post opened from News', () => {
   test('is not another channel\'s, whose post the same card holds', async() => {
     const other = (12 as ChatId).toPeerId(true);
     const {dispose} = await openPost(11, 'ru', other);
-    expect(settings().enabledPeers).not.toHaveProperty(String(other));
-    expect(settings().enabledPeers).not.toHaveProperty(String((11 as ChatId).toPeerId(true)));
+    expect(state().translatedPeers).not.toHaveProperty(String(other));
+    expect(state().translatedPeers).not.toHaveProperty(String((11 as ChatId).toPeerId(true)));
     dispose();
   });
 });

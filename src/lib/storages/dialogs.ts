@@ -1876,6 +1876,8 @@ export default class DialogsStorage extends AppManager {
 
     this.generateIndexForDialog(dialog);
 
+    // * the topic here takes the new one's fields in place, below
+    const wasTopicBefore = isTopic && wasDialogBefore ? {...wasDialogBefore as ForumTopic} : undefined;
     if(wasDialogBefore) {
       // * the server's dialog has the top message the hint stood for
       if(isDialog(wasDialogBefore) && wasDialogBefore.topMessageHint) {
@@ -1906,7 +1908,7 @@ export default class DialogsStorage extends AppManager {
     });
 
     if(isTopic) {
-      this.processTopicUpdate(dialog, wasDialogBefore as ForumTopic);
+      this.processTopicUpdate(dialog, wasTopicBefore);
     }
 
     return true;
@@ -1937,6 +1939,10 @@ export default class DialogsStorage extends AppManager {
 
     if(isChanged) {
       this.rootScope.dispatchEvent('peer_title_edit', {peerId, threadId});
+    }
+
+    if(!!topic.pFlags.closed !== !!oldTopic.pFlags.closed) {
+      this.rootScope.dispatchEvent('topic_closed', {peerId, threadId});
     }
   }
 

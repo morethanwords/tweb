@@ -10,6 +10,7 @@ import forEachReverse from '@helpers/array/forEachReverse';
 import findAndSplice from '@helpers/array/findAndSplice';
 import {AppManager} from '@appManagers/manager';
 import fixEmoji, {cleanEmoji} from '@lib/richTextProcessor/fixEmoji';
+import {removeEmojiTone} from '@vendor/emoji';
 import ctx from '@environment/ctx';
 import {getEnvironment} from '@environment/utils';
 import getDocumentInput from '@appManagers/utils/docs/getDocumentInput';
@@ -17,7 +18,7 @@ import getPhotoInput from '@appManagers/utils/photos/getPhotoInput';
 import getStickerEffectThumb from '@appManagers/utils/stickers/getStickerEffectThumb';
 import tsNow from '@helpers/tsNow';
 import SearchIndex from '@lib/searchIndex';
-import parseEntities from '@lib/richTextProcessor/parseEntities';
+import getEmojisInText from '@lib/richTextProcessor/getEmojisInText';
 import toArray from '@helpers/array/toArray';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import StickerType from '@config/stickerType';
@@ -456,7 +457,7 @@ export class AppStickersManager extends AppManager {
     });
 
     stickerSet.packs.forEach((pack) => {
-      const emoticon = fixEmoji(pack.emoticon);
+      const emoticon = cleanEmoji(pack.emoticon);
       pack.documents.forEach((docId) => {
         let array = map.get(docId);
         if(!array) {
@@ -927,7 +928,8 @@ export class AppStickersManager extends AppManager {
     excludePremiumEffectStickers?: boolean,
     overwrite?: boolean
   }) {
-    const emoticonArray = toArray(emoticon).map((emoji) => fixEmoji(emoji));
+    // a set is found by its emoji whatever the skin tone, as in tdlib
+    const emoticonArray = toArray(emoticon).map((emoji) => fixEmoji(removeEmojiTone(emoji))).filter(Boolean);
     emoticon = emoticonArray.join('');
     const cacheKey = (includeOurStickers ? OUR_STICKERS_SEARCH : '0') + (includeServerStickers ? '1' : '0') + emoticon;
     const cached = this.getStickersByEmoticonsPromises[cacheKey];
@@ -955,11 +957,12 @@ export class AppStickersManager extends AppManager {
         [];
       const cachedStickersAnimated: Document.document[] = [], cachedStickersStatic: Document.document[] = [];
 
+      const cleanEmoticons = emoticonArray.map(cleanEmoji);
       const iteratePacks = (packs: StickerPack.stickerPack[]) => {
-        for(const emoticon of emoticonArray) {
-          for(const pack of packs) {
-            const packEmoticon = fixEmoji(pack.emoticon);
-            if(packEmoticon.includes(emoticon)) {
+        const cleanPacks = packs.map(({emoticon, documents}) => ({emoticon: cleanEmoji(emoticon), documents}));
+        for(const emoticon of cleanEmoticons) {
+          for(const pack of cleanPacks) {
+            if(pack.emoticon.includes(emoticon)) {
               for(const docId of pack.documents) {
                 const doc = this.appDocsManager.getDoc(docId);
                 (doc.animated ? cachedStickersAnimated : cachedStickersStatic).push(doc);
@@ -1018,19 +1021,7 @@ export class AppStickersManager extends AppManager {
       return [];
     }
 
-    const entities = parseEntities(query);
-    const emojiEntities: string[] = [];
-    for(const entity of entities) {
-      if(
-        (entity._ === 'messageEntityEmoji' || entity._ === 'messageEntityCustomEmoji') &&
-        entity.offset !== undefined &&
-        entity.length !== undefined
-      ) {
-        emojiEntities.push(query.slice(entity.offset, entity.offset + entity.length));
-      }
-    }
-
-    let emojis: string[] = emojiEntities;
+    let emojis = getEmojisInText(query);
     if(!emojis.length) {
       emojis = (await this.appEmojiManager.prepareAndSearchEmojis({q: query, limit: 200, minChars: 1})).map(({emoji}) => emoji);
     }

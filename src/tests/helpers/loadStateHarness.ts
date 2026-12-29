@@ -5,7 +5,8 @@
 // * as stored (`harness.passcode`) and as the tab took it when it started, if that differs (`harness.tabPasscode`).
 // * Import it before the code under test; `load()` loads every account afresh, `resetLoadState()` empties what a test
 // * kept.
-import {clearStorage} from '@/tests/helpers/sessionStorageFake';
+import {clearStorage, storage} from '@/tests/helpers/sessionStorageFake';
+import {slotRecord} from '@/tests/fixtures/authKey';
 import {ACCOUNT_STORAGE_NAMES} from '@appManagers/utils/storages/createStorages';
 
 export {storage} from '@/tests/helpers/sessionStorageFake';
@@ -59,6 +60,14 @@ vi.mock('@lib/storage', () => ({
   }
 }));
 vi.mock('@lib/files/idb', () => ({IDB: {deleteDatabaseByName: async() => {}}}));
+
+/** The first and the second slot, of users 1 and 20 */
+export function signInTwoAccounts() {
+  [1, 20].forEach((userId, i) => {
+    storage.values['account' + (i + 1)] = slotRecord(userId);
+    states[i + 1] = {userId, authState: SIGNED_IN};
+  });
+}
 
 export async function load() {
   vi.resetModules();

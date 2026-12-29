@@ -6,7 +6,7 @@ import usePremium from '@stores/premium';
 import rootScope from '@lib/rootScope';
 import {getServerTime} from '@stores/serverTime';
 import {slowModeTimer} from '@components/chat/utils';
-import {onCleanup} from 'solid-js';
+import {createMemo, createSignal, onCleanup} from 'solid-js';
 import createFeatureDetailsIconSticker from '@components/featureDetailsIconSticker';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
@@ -20,6 +20,8 @@ export default async function showStoriesStealthModePopup(props: {
   const stealthMode = await rootScope.managers.appStoriesManager.getStealthMode();
   const getLeftCooldown = () => (stealthMode.cooldown_until_date || 0) - getServerTime();
 
+  const [cooldownEnded, setCooldownEnded] = createSignal(false);
+
   const getButton = (): FeatureDetailsButton => {
     if(!isPremium()) {
       return {
@@ -28,8 +30,8 @@ export default async function showStoriesStealthModePopup(props: {
           hotReloadGuard.showPremiumPopup({feature: 'stories'});
         }
       };
-    } else if(getLeftCooldown() > 0) {
-      const {element, dispose} = slowModeTimer(getLeftCooldown);
+    } else if(!cooldownEnded() && getLeftCooldown() > 0) {
+      const {element, dispose} = slowModeTimer(getLeftCooldown, () => setCooldownEnded(true));
       onCleanup(dispose);
       return {
         text: i18n('Stories.StealthMode.Cooldown', [element])
@@ -72,7 +74,12 @@ export default async function showStoriesStealthModePopup(props: {
     title: i18n('Stories.StealthMode.Title'),
     subtitle: i18n('Stories.StealthMode.Subtitle'),
     get buttons() {
-      return [getButton()];
+      // one object for the list: another would be another <button>, and a focused one would lose the focus
+      const button = createMemo(getButton);
+      return [{
+        get text() { return button().text; },
+        get onClick() { return button().onClick; }
+      }];
     },
     onClose: props.onClose
   });

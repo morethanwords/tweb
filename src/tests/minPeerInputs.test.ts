@@ -125,6 +125,18 @@ describe('paid messages price of a channel', () => {
     expect(chats.getStarsAmount(GROUP_ID)).toBeUndefined();
   });
 
+  it('is not asked of an admin of the channel answering its direct messages', () => {
+    const {chats, group} = setup();
+    const channelId = 900 as ChatId;
+    const channel = {_: 'channel', id: channelId, pFlags: {broadcast: true}} as Chat.channel;
+    (chats as any).chats[channelId] = channel;
+    Object.assign(group, {pFlags: {monoforum: true}, send_paid_messages_stars: 10, linked_monoforum_id: channelId});
+    expect(chats.getStarsAmount(GROUP_ID)).toBe(10);
+
+    channel.admin_rights = {_: 'chatAdminRights', pFlags: {manage_direct_messages: true}};
+    expect(chats.getStarsAmount(GROUP_ID)).toBeUndefined();
+  });
+
   it('keeps an exemption while the full channel is reloaded', () => {
     const {chats, group, profile} = setup();
     group.send_paid_messages_stars = 10;

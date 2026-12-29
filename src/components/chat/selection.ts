@@ -1225,6 +1225,8 @@ export default class ChatSelection extends AppSelection {
   protected onToggleSelection = async(forwards: boolean, animate: boolean) => {
     if(forwards) this.chat.themeChooser?.close();
     await this.chat.input.center(animate);
+    // * the end of a selection waits longer than the start of the next one, and would take its plate away
+    if(forwards !== this.isSelecting) return;
 
     SetTransition({
       element: this.input.chatInput,

@@ -853,6 +853,8 @@ export default class BubbleGroups {
   prepareForGrouping(bubble: HTMLElement, message: MyMessage | AdminLog, reverse: boolean) {
     const foundItem = this.getItemByBubble(bubble);
     if(foundItem) { // should happen only on edit
+      foundItem.message = message;
+      foundItem.group?.updateAvatarClassNames(); // the avatar stands above the bot's buttons
       return;
     }
 

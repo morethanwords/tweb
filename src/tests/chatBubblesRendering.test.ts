@@ -1,17 +1,19 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
+import {constructChatBubbles, constructListeningChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
 import pause from '@helpers/schedulers/pause';
+import positionElementByIndex from '@helpers/dom/positionElementByIndex';
+import whichChild from '@helpers/dom/whichChild';
 import SuperIntersectionObserver from '@helpers/dom/superIntersectionObserver';
 import {getMiddleware} from '@helpers/middleware';
 import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import {ChatType} from '@components/chat/chatType';
 import {BubbleTimelineKey, compareBubbleTimelineKeys, makeBubbleTimelineKey} from '@components/chat/bubbleTimelineOrder';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
+import {getSolidMessageBodyStructure} from '@components/chat/bubbleParts/solidMessageShell';
 import {createPendingWidgetEditHandler} from '@components/chat/bubbleParts/widgetEdit';
 import {removeSpoiler} from '@components/wrappers/mediaSpoiler';
-import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
-import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {logger, LogTypes} from '@lib/logger';
@@ -510,6 +512,15 @@ describe('bubble groups order', () => {
       remove(name: string) {
         bubbleGroups.removeAndUnmountBubble(bubbles.get(name)!);
       },
+      // as `destroyBubble` leaves it for the time the deleted bubble fades
+      removeLeavingPlaceholder(name: string) {
+        const bubble = bubbles.get(name)!;
+        const group = bubble.parentElement!, day = group.parentElement!;
+        const groupIndex = whichChild(group), index = whichChild(bubble);
+        this.remove(name);
+        const [parent, position] = group.parentElement ? [group, index] : [day, groupIndex];
+        positionElementByIndex(document.createElement('div'), parent, position, -1);
+      },
       order() {
         return Array.from(root.querySelectorAll<HTMLElement>('.bubble')).map((bubble) => bubble.dataset.name);
       },
@@ -531,6 +542,58 @@ describe('bubble groups order', () => {
       }
     };
   }
+
+  describe('messages that come between the ones on the screen', () => {
+    test('take their places in a group that another\'s message splits at the same time', () => {
+      const chat = makeChat();
+      chat.render(outgoing('1', 101, T), outgoing('2', 102, T), outgoing('5', 105, T), outgoing('8', 108, T));
+      chat.render(incoming('3', 103, T), outgoing('6', 106, T), outgoing('7', 107, T));
+
+      expect(chat.order()).toEqual(['1', '2', '3', '5', '6', '7', '8']);
+      chat.expectConsistent();
+    });
+
+    test('take their places in a group split twice', () => {
+      const chat = makeChat();
+      chat.render(outgoing('1', 101, T), outgoing('4', 104, T), outgoing('7', 107, T), outgoing('10', 110, T));
+      chat.render(incoming('2', 102, T), outgoing('5', 105, T), incoming('6', 106, T), outgoing('8', 108, T), outgoing('9', 109, T));
+
+      expect(chat.order()).toEqual(['1', '2', '4', '5', '6', '7', '8', '9', '10']);
+      chat.expectConsistent();
+    });
+  });
+
+  describe('messages that come while a deleted one fades', () => {
+    test('stand below the older groups when the deleted one was a group of its own', () => {
+      const chat = makeChat();
+      chat.render(incoming('1', 101, T), outgoing('2', 102, T), incoming('3', 103, T));
+      chat.removeLeavingPlaceholder('1');
+      chat.render(outgoing('4', 104, T));
+
+      expect(chat.order()).toEqual(['2', '3', '4']);
+      chat.expectConsistent();
+    });
+
+    test('stand below the older ones of the group the deleted one was in', () => {
+      const chat = makeChat();
+      chat.render(outgoing('1', 101, T), outgoing('2', 102, T), outgoing('3', 103, T));
+      chat.removeLeavingPlaceholder('2');
+      chat.render(outgoing('4', 104, T));
+
+      expect(chat.order()).toEqual(['1', '3', '4']);
+      chat.expectConsistent();
+    });
+
+    test('stand above everything when they are the oldest', () => {
+      const chat = makeChat();
+      chat.render(incoming('5', 105, T), outgoing('6', 106, T), incoming('7', 107, T));
+      chat.removeLeavingPlaceholder('5');
+      chat.render(incoming('4', 104, T));
+
+      expect(chat.order()).toEqual(['4', '6', '7']);
+      chat.expectConsistent();
+    });
+  });
 
   describe('forwards from accounts that hide themselves', () => {
     function hidden(name: string, mid: number, date: number, fromName: string): TestMessage {
@@ -1154,12 +1217,20 @@ describe('bubble updates', () => {
       const updateLocalOnEdit = new Map<HTMLElement, () => void | false>();
       if(local) updateLocalOnEdit.set(bubble, vi.fn(local));
       const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+        contexts: new Map(),
         updateLocalOnEdit,
         updateSolidMessageBody: vi.fn(() => bodyTakes)
       });
 
       return {harness, bubble};
     }
+
+    test('a message withheld by the edit is rendered anew, whatever could take it', () => {
+      const {harness, bubble} = makeHarness(() => {}, true);
+      const reason = {_: 'restrictionReason', platform: 'all', reason: 'terms', text: 'Not available here'};
+      expect(harness.editInPlace(bubble, {...message, restriction_reason: [reason]})).toBe(false);
+      expect(harness.editInPlace(bubble, message)).toBe(true);
+    });
 
     test('a part that cannot take the edit has the bubble rendered anew, though the body would take it', () => {
       const {harness, bubble} = makeHarness(() => false, true);
@@ -1183,6 +1254,21 @@ describe('bubble updates', () => {
       const {harness, bubble} = makeHarness(undefined, false);
       expect(harness.editInPlace(bubble, message)).toBe(false);
       expect(harness.editInPlace(bubble, {...message, _: 'messageService'})).toBe(false);
+    });
+
+    test.each([
+      ['a scheduled message put off to another day is made anew, to stand under that day', ChatType.Scheduled, 86400, false],
+      ['a scheduled message with another text only takes it in place', ChatType.Scheduled, 0, true],
+      ['a sent message takes it in place whatever its date', ChatType.Chat, 86400, true]
+    ])('%s', (_name, type, later, inPlace) => {
+      const rendered: any = {...message, date: 1000};
+      const edited: any = {...rendered, message: 'edited', date: 1000 + later};
+      const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+        chat: {type, isOurMessage: () => false},
+        getSolidMessageBody: () => ({message: rendered, structure: getSolidMessageBodyStructure(rendered), revision: 0}),
+        modifyBubble: () => {}
+      });
+      expect(harness.updateSolidMessageBody(document.createElement('div'), edited)).toBe(inPlace);
     });
 
     test('a widget\'s bubble whose widget does not run (still loading, or failed to load) is made anew for new HTML, though its caption\'s body would take it', () => {
@@ -1786,6 +1872,56 @@ describe('chat extended media poll', () => {
   });
 });
 
+describe('an edit that changes the bot\'s buttons', () => {
+  const PEER_ID = -100;
+  const chat: Record<string, any> = {
+    type: ChatType.Chat,
+    peerId: PEER_ID,
+    messagesStorageKey: 'storage',
+    isMonoforum: false,
+    container: document.createElement('div'),
+    log: logger('test', LogTypes.None)
+  };
+  let onEdit: (event: {storageKey: string, message: any}) => void;
+  let bubbles: any;
+
+  beforeAll(() => {
+    const addEventListener = vi.mocked(rootScope.addEventListener);
+    addEventListener.mockReset();
+    bubbles = constructChatBubbles(ChatBubbles, chat);
+    [, onEdit] = (addEventListener.mock.calls as any[]).find(([name]) => name === 'message_edit');
+  });
+
+  const makeRows = (text: string) => [{
+    _: 'keyboardInlineButtonRow',
+    buttons: [{_: 'keyboardInlineButton', text, type: {_: 'inlineButtonTypeUrl', url: 'https://example.com'}}]
+  }];
+
+  const edit = (bubble: HTMLElement, text?: string) => {
+    const safeRenderMessage = vi.fn();
+    Object.assign(bubbles, {getBubble: () => bubble, safeRenderMessage});
+    bubbles.contexts.set(bubble, {inlineButtonRows: makeRows('Before')});
+    onEdit({
+      storageKey: chat.messagesStorageKey,
+      message: {
+        _: 'message', peerId: PEER_ID, mid: 5, pFlags: {}, message: '',
+        ...(text && {reply_markup: {_: 'replyInlineMarkup', pFlags: {}, rows: makeRows(text)}})
+      }
+    });
+    return safeRenderMessage;
+  };
+
+  test.each(['a poll', 'a place'])('under %s has the bubble drawn anew, any other does not', (kind) => {
+    const bubble = document.createElement('div');
+    if(kind === 'a place') bubble.innerHTML = '<a class="geo-container"></a>';
+    else bubbles.updateLocalOnEdit.set(bubble, () => {});
+
+    expect(edit(bubble, 'Before')).not.toHaveBeenCalled();
+    expect(edit(bubble, 'After')).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({bubble}));
+    expect(edit(bubble)).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({bubble}));
+  });
+});
+
 describe('chat grouped edit store', () => {
   const PEER_ID = -100;
 
@@ -1796,17 +1932,12 @@ describe('chat grouped edit store', () => {
     container: document.createElement('div'),
     log: logger('test', LogTypes.None)
   };
-  const listeners: Record<string, (...args: any[]) => any> = {};
+  let listeners: Record<string, (...args: any[]) => any>;
   let bubbles: any;
   const bubble = document.createElement('div');
 
   beforeAll(() => {
-    const addEventListener = vi.mocked(rootScope.addEventListener);
-    addEventListener.mockReset();
-    bubbles = constructChatBubbles(ChatBubbles, chat);
-    for(const [name, callback] of addEventListener.mock.calls as [string, any][]) {
-      listeners[name] = callback;
-    }
+    ({bubbles, listeners} = constructListeningChatBubbles(ChatBubbles, chat));
   });
 
   beforeEach(() => {
@@ -1875,6 +2006,57 @@ describe('chat grouped edit store', () => {
       mid: message.mid,
       message
     })).not.toThrow();
+  });
+
+  test.each([
+    ['tells what a stake came to once the dice has stopped, and not before', {_: 'messages.emojiGameOutcome', stake_ton_amount: '100000000', ton_amount: '0'}, 1],
+    ['leaves an ordinary dice as it was drawn', undefined, 0]
+  ])('a thrown dice %s', (_, game_outcome, times) => {
+    const media = {_: 'messageMediaDice', emoticon: '🎲', value: 3, game_outcome};
+    const message = {_: 'message', peerId: PEER_ID, mid: 7, id: 7, pFlags: {out: true}, media};
+    const tempMessage = {...message, mid: 1, id: 1, pending: true, media: {...media, value: 0, game_outcome: undefined as any}};
+    const releaseDice = vi.fn();
+    const dice = document.createElement('div');
+    Object.assign(bubbles, {
+      getBubble: (fullMid: string) => [1, 7].some((mid) => makeFullMid(PEER_ID, mid) === fullMid) ? dice : undefined,
+      updateSolidMessageBodyIdentity: vi.fn(),
+      safeRenderMessage: vi.fn()
+    });
+    bubbles.contexts.set(dice, {releaseDice});
+    vi.mocked(apiManagerProxy.getMessageFromStorage).mockReturnValue(message as any);
+
+    listeners.message_sent({storageKey: chat.messagesStorageKey, tempId: 1, tempMessage, mid: 7, message});
+    expect(releaseDice.mock.calls[0][0]).toBe(3);
+    expect(bubbles.safeRenderMessage).not.toHaveBeenCalled();
+
+    releaseDice.mock.calls[0][1]?.();
+    expect(bubbles.safeRenderMessage).toHaveBeenCalledTimes(times);
+    if(times) expect(bubbles.safeRenderMessage).toHaveBeenCalledWith({message, reverse: true, bubble: dice});
+  });
+});
+
+describe('the date plates of a chat left open over midnight', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('call the day before by its date', () => {
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date(2026, 10, 10, 22, 0));
+    const bubbles: any = constructChatBubbles(ChatBubbles, {
+      type: ChatType.Chat,
+      container: document.createElement('div'),
+      log: logger('test', LogTypes.None)
+    });
+    bubbles.dateMessages = {};
+    const {container} = bubbles.getDateContainerByTimestamp(Date.now() / 1000);
+    const labels = () => Array.from(container.querySelectorAll('.service-msg') as NodeListOf<HTMLElement>, (label) => label.textContent);
+    expect(labels()).toEqual([expect.not.stringContaining('10'), expect.not.stringContaining('10')]);
+
+    vi.setSystemTime(new Date(2026, 10, 11, 9, 0));
+    window.dispatchEvent(new Event('focus'));
+    expect(labels()).toEqual([expect.stringContaining('10'), expect.stringContaining('10')]);
+    bubbles.disposeDayChange();
   });
 });
 
@@ -2107,6 +2289,26 @@ describe('a non-autoplay video without a thumbnail', () => {
 
     expect(openMedia).toHaveBeenCalledOnce();
     expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message}));
+  });
+
+  test('opens from the play button over a picture too', async() => {
+    const {attachment, message, click} = await makePreview();
+    attachment.classList.remove('video-no-thumbnail');
+    attachment.prepend(document.createElement('img'));
+
+    expect(click(attachment.querySelector('.video-play')!)).toBe(true);
+    expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message}));
+  });
+
+  test.each([true, false])('the play button of a video under a spoiler does not open it (with a picture: %s)', async(hasPicture) => {
+    const {attachment, click} = await makePreview();
+    attachment.classList.toggle('video-no-thumbnail', !hasPicture);
+    const spoiler = document.createElement('div');
+    spoiler.className = MEDIA_SPOILER_CLASS;
+    attachment.append(spoiler);
+
+    click(attachment.querySelector('.video-play')!);
+    expect(openMedia).not.toHaveBeenCalled();
   });
 
   test.each([0, 14])('opens at the timestamp %s of a timecode link, which has no event', async(timestamp) => {

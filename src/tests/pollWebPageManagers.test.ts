@@ -558,3 +558,24 @@ describe('AppWebPagesManager preview cache', () => {
     });
   });
 });
+
+test.each([
+  ['the same page', 10, true],
+  ['another page', 20, false],
+  ['no page', undefined, false]
+])('a message edited while the preview of its link is being made, with %s now: it goes on waiting: %s, %s', (_name, webPageId, expected) => {
+  const message = (id?: number) => ({
+    _: 'message', id: 42, mid: 42, peerId: 1, pFlags: {}, date: 0, message: 'https://example.com',
+    media: id && {_: 'messageMediaWebPage', pFlags: {}, webpage: {_: 'webPagePending', id, date: 0}}
+  } as any as Message.message);
+  const manager: any = new AppMessagesManager();
+  const appWebPagesManager: any = new AppWebPagesManager();
+  Object.assign(manager, {appWebPagesManager, appTranslationsManager: {hasTriedToTranslateMessage: () => false}});
+  vi.spyOn(manager, 'invalidateRichMessage').mockImplementation(() => {});
+  const key = appWebPagesManager.getMessageKeyForPendingWebPage(1, 42, false);
+  appWebPagesManager.pendingWebPages = {10: new Set([key])};
+
+  manager.handleEditedMessage(message(10), message(webPageId), new Map(), false);
+
+  expect(!!appWebPagesManager.pendingWebPages[10]?.has(key)).toBe(expected);
+});

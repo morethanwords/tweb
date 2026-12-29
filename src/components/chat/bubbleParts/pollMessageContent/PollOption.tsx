@@ -7,6 +7,7 @@ import VideoTsx from '@components/wrappers/videoTsx';
 import Modes from '@config/modes';
 import {animateValue} from '@helpers/animateValue';
 import {keepMe} from '@helpers/keepMe';
+import liteMode from '@helpers/liteMode';
 import clamp from '@helpers/number/clamp';
 import formatNumber from '@helpers/number/formatNumber';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
@@ -108,6 +109,8 @@ export const PollOption = (props: {
 
   createEffect(() => {
     if(isShowingResult()) {
+      // * no dot travels then, whose end shows the percentage
+      if(!liteMode.isAvailable('motion')) setCanShowPercentage(true);
       onCleanup(() => {
         setCanShowPercentage(false);
       });

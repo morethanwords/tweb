@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import AppTranslationsManager from '@appManagers/appTranslationsManager';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
-import {InputPeer, Message, RichMessage} from '@layer';
+import {InputPeer, Message, RichMessage, TextWithEntities} from '@layer';
 
 const peerId = 10 as PeerId;
 const inputPeer: InputPeer.inputPeerUser = {
@@ -34,7 +34,8 @@ function makeManager(results: RichMessage[]) {
     appDocsManager: {saveDoc},
     appPhotosManager: {savePhoto},
     referencesStorage: {deleteContext: vi.fn()},
-    thumbsStorage: {deleteCacheContext: vi.fn()}
+    thumbsStorage: {deleteCacheContext: vi.fn()},
+    getMessageByPeer: vi.fn()
   });
 
   Object.assign(manager as any, {
@@ -45,7 +46,7 @@ function makeManager(results: RichMessage[]) {
     appPhotosManager: {savePhoto}
   });
 
-  return {invokeApi, manager, saveDoc, savePhoto};
+  return {appMessagesManager, invokeApi, manager, saveDoc, savePhoto};
 }
 
 describe('rich message translation manager', () => {
@@ -162,5 +163,38 @@ describe('rich message translation manager', () => {
     );
 
     expect(resetMessageTranslations).toHaveBeenCalledWith(peerId, 42);
+  });
+
+  test.each(['plain', 'rich'])('long %s posts go in several requests, a post longer than the limit alone', async(kind) => {
+    const isRich = kind === 'rich';
+    const {appMessagesManager, invokeApi, manager} = makeManager([]);
+    const lengths: Record<number, number> = {1: 30000, 2: 10000, 3: 10000, 4: 10000};
+    vi.mocked(appMessagesManager.getMessageByPeer).mockImplementation((_peerId, mid) => {
+      const text = 'a'.repeat(lengths[mid]);
+      return {_: 'message', message: isRich ? '' : text, rich_message: isRich ? translated(text) : undefined} as Message.message;
+    });
+    invokeApi.mockImplementation(async(_method: string, {id}: {id: number[]}) => ({
+      result: id.map((id) => isRich ? translated('translated ' + id) : {_: 'textWithEntities', text: 'translated ' + id, entities: []})
+    }));
+
+    const promises = [1, 2, 3, 4].map((mid) => isRich ?
+      manager.translateRichMessage({peerId, mid, lang: 'de'}) :
+      manager.translateText({peerId, mid, lang: 'de'}));
+    await vi.runAllTimersAsync();
+    await Promise.all(promises);
+
+    expect(invokeApi.mock.calls.map(([, params]) => params.id)).toEqual([[1], [2, 3], [4]]);
+  });
+
+  test('long texts that belong to no message go in several requests too', async() => {
+    const {invokeApi, manager} = makeManager([]);
+    invokeApi.mockImplementation(async(_method: string, {text}: {text: TextWithEntities[]}) => ({result: text}));
+    const promises = ['a', 'b', 'c'].map((letter) => manager.translateText({
+      text: {_: 'textWithEntities', text: letter.repeat(10000), entities: []},
+      lang: 'de'
+    }));
+    await vi.runAllTimersAsync();
+    await Promise.all(promises);
+    expect(invokeApi.mock.calls.map(([, params]) => params.text.length)).toEqual([2, 1]);
   });
 });

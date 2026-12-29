@@ -68,6 +68,8 @@ function harness(limit: number, results: ReactionCount[]) {
     take,
     update,
     read: () => manager.readReactions(message),
+    manager,
+    pick: (reaction: Reaction) => manager.sendReaction({message, reaction, addToRecent: true}),
     tap: (reaction: Reaction, count?: number) => manager.sendReaction({message, reaction, count}),
     serverSays: (results: ReactionCount[], min?: true) => take(update(reactions(results, min))),
     answer: (index: number, results: ReactionCount[]) => calls[index].deferred.resolve({
@@ -288,4 +290,39 @@ test('a tap taking one off sends no more than the limit lets be chosen, of those
   await h.tap(fire);
 
   expect(h.calls[0].params.reaction).toEqual([like]);
+});
+
+describe('the recent reactions', () => {
+  test('take what is picked among all of them, not what is tapped or taken off', async() => {
+    const h = harness(3, []);
+    await h.pick(like);
+    await h.tap(fire);
+    await h.pick(like);
+    expect(h.calls.map(({params}) => !!params.add_to_recent)).toEqual([true, false, false]);
+  });
+
+  test('are read anew once the server took a picked one', async() => {
+    const h = harness(1, []);
+    h.manager.reactions = {recent: [heart]};
+    await h.pick(like);
+    expect(h.manager.reactions.recent).toEqual([heart]);
+
+    h.answer(0, [chosenCount(like, 1, 0)]);
+    await h.settled();
+    expect(h.manager.reactions.recent).toBeUndefined();
+  });
+});
+
+test.each([
+  ['with Premium begin with the user\'s own, default ones or not', true, [fire, heart, like]],
+  ['without Premium are the default ones alone', false, [heart, like]]
+])('the tags to choose from in Saved Messages %s', async(_, premium, expected) => {
+  const {manager} = harness(1, []);
+  manager.rootScope = {premium};
+  manager.reactions = {tags: [like, heart]};
+  manager.getSavedReactionTags = () => [
+    {_: 'savedReactionTag', pFlags: {}, reaction: fire, count: 5},
+    {_: 'savedReactionTag', pFlags: {}, reaction: heart, count: 2}
+  ];
+  expect(await manager.getTagReactions()).toEqual(expected);
 });

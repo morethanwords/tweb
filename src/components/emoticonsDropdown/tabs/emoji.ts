@@ -286,11 +286,16 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     onReady?: EmojiTab['onReady'],
     searchFetcher?: EmojiTab['searchFetcher'],
     groupFetcher?: EmojiTab['groupFetcher'],
+    /** Leaves out of what the default search and the categories find the emoji that cannot be picked here. With `noRegularEmoji` they are the standard ones */
+    emojiFilter?: (emoji: AppEmoji) => boolean,
     canUsePremiumEmojiAlways?: boolean,
     packsWithoutPremium?: EmojiTab['packsWithoutPremium'],
     showLocks?: boolean,
     styles?: EmojiTab['styles']
   }) {
+    const emojiFilter = options.emojiFilter ?? (options.noRegularEmoji ? ({docId}: AppEmoji) => !!docId : undefined);
+    const filterEmojis = (emojis: AppEmoji[]) => emojiFilter ? emojis.filter(emojiFilter) : emojis;
+
     super({
       managers: options.managers,
       noMenu: options.noPacks,
@@ -302,7 +307,8 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
           return options.searchFetcher(value);
         }
 
-        return {emojis: await this.managers.appEmojiManager.prepareAndSearchEmojis({q: value, limit: Infinity, minChars: 1, addCustom: true})};
+        const emojis = await this.managers.appEmojiManager.prepareAndSearchEmojis({q: value, limit: Infinity, minChars: 1, addCustom: true});
+        return {emojis: filterEmojis(emojis)};
       },
       groupFetcher: options.noSearchGroups ? undefined : options.groupFetcher ? options.groupFetcher : async(group) => {
         if(group?._ !== 'emojiGroup') return {emojis: []};
@@ -318,7 +324,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
           ...group.emoticons.map((emoji) => ({emoji}))
         ];
 
-        return {emojis};
+        return {emojis: filterEmojis(emojis)};
       },
       processSearchResult: async({data, searching, grouping}) => {
         const emojis = data?.emojis;

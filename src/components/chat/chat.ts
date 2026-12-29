@@ -1820,6 +1820,14 @@ export default class Chat extends EventListenerBase<{
   public async sendReaction(options: SendReactionOptions) {
     const isPaidReaction = options.reaction._ === 'reactionPaid';
     const count = options.count ?? 1;
+    const {peerId} = this;
+    if(isPaidReaction && +this.stars() < count) {
+      // * the presses made meanwhile would each offer to buy stars
+      if(this.isRefreshingStars) return;
+      this.isRefreshingStars = true;
+      await refreshStars().finally(() => this.isRefreshingStars = false);
+    }
+
     if(isPaidReaction) {
       const key = getPendingPaidReactionKey(options.message as Message.message);
       let pending = PENDING_PAID_REACTIONS.get(key);
@@ -1837,8 +1845,8 @@ export default class Chat extends EventListenerBase<{
             this.sendReaction(options);
           },
           purpose: 'reaction',
-          peerId: this.peerId,
-          spendPurposePeerId: this.peerId
+          peerId,
+          spendPurposePeerId: peerId
         });
 
         return;

@@ -3,13 +3,13 @@ import ButtonIcon from '@components/buttonIcon';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import I18n, {i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
-import {appSettings, setAppSettings} from '@stores/appSettings';
+import {appState, setAppState} from '@stores/appState';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const hiddenKey = (isEmoji?: boolean) => isEmoji ? 'hiddenGroupEmojiSets' as const : 'hiddenGroupSets' as const;
 
 export function isGroupSetHidden(chatId: ChatId, set: StickerSet.stickerSet, isEmoji?: boolean) {
-  return appSettings.stickers[hiddenKey(isEmoji)]?.['' + chatId] === '' + set.id;
+  return appState[hiddenKey(isEmoji)]['' + chatId] === '' + set.id;
 }
 
 export function setGroupSetHidden(
@@ -18,11 +18,7 @@ export function setGroupSetHidden(
   isEmoji: boolean,
   hidden: boolean
 ) {
-  // the store merges objects rather than replacing them, so un-hiding has to write the key
-  // as undefined — handing it a smaller object would leave the old entry in place
-  setAppSettings('stickers', hiddenKey(isEmoji), {
-    ['' + chatId]: hidden ? '' + set.id : undefined
-  });
+  setAppState(hiddenKey(isEmoji), '' + chatId, hidden ? '' + set.id : undefined);
 }
 
 export function getGroupSetTitle(set: StickerSet.stickerSet | undefined, isEmoji?: boolean) {

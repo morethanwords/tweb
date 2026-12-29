@@ -74,6 +74,18 @@ describe('cached search and the messages a request brought into it', () => {
     expect(Array.from(storage.history.first)).toEqual([26205, 26204, 26203, 26202, 25701]);
   });
 
+  it('keeps a found message when a scheduled one with the same number changes', () => {
+    const manager = createManager();
+    const storage = loadSearch(manager, [26205, 26204, 26203]);
+
+    const scheduled = photoMessage(26204);
+    delete scheduled.media;
+    scheduled.pFlags.is_scheduled = true;
+    manager.updateMessageContext(scheduled);
+
+    expect(Array.from(storage.history.first)).toEqual([26205, 26204, 26203]);
+  });
+
   it('drops a message that no longer matches the filter', () => {
     const manager = createManager();
     const storage = loadSearch(manager, [26205, 26204, 26203]);

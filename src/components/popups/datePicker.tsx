@@ -219,6 +219,8 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions | DateP
         });
         runningOffset += height;
         cursor.setMonth(cursor.getMonth() + 1);
+        // * a day whose midnight the clocks skip starts at 01:00, and every one after it would too
+        cursor.setHours(0, 0, 0, 0);
       }
 
       return list;
@@ -246,6 +248,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions | DateP
           disabled: dayCursor < minDate || dayCursor > maxDate
         });
         dayCursor.setDate(dayCursor.getDate() + 1);
+        dayCursor.setHours(0, 0, 0, 0);
       } while(dayCursor.getDate() !== 1);
 
       const remainder = cells.length % 7;
@@ -402,6 +405,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions | DateP
       return new I18n.IntlDateElement({
         date,
         options: {
+          calendar: 'gregory',
           year: 'numeric',
           month: opts.withTime && mediaSizes.isMobile ? 'short' : 'long'
         }
@@ -453,7 +457,8 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions | DateP
         key = opts.sendTodayLangKey ?? 'Schedule.SendToday';
       } else {
         key = opts.sendDateLangKey ?? 'Schedule.SendDate';
-        const dateOptions: Intl.DateTimeFormatOptions = {month: 'short', day: 'numeric'};
+        // * in the calendar of the grid, which is Gregorian in every language
+        const dateOptions: Intl.DateTimeFormatOptions = {calendar: 'gregory', month: 'short', day: 'numeric'};
         if(sendDate.getFullYear() !== today.getFullYear()) {
           dateOptions.year = 'numeric';
         }
@@ -711,7 +716,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions | DateP
                 <div class="date-picker-month-label">
                   {new I18n.IntlDateElement({
                     date: section.date,
-                    options: {year: 'numeric', month: 'long'}
+                    options: {calendar: 'gregory', year: 'numeric', month: 'long'}
                   }).element}
                 </div>
                 <div class="date-picker-weekdays">

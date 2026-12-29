@@ -46,3 +46,16 @@ describe('AppReactionsManager.getAvailableReactionsForPeer', () => {
     expect(channel.reactions).toEqual([fire, heart]);
   });
 });
+
+test.each([
+  ['a custom emoji with Premium', {_: 'reactionCustomEmoji', document_id: '5'}, true, {_: 'reactionCustomEmoji', document_id: '5'}],
+  ['👍 in place of a custom emoji without Premium', {_: 'reactionCustomEmoji', document_id: '5'}, false, {_: 'availableReaction', reaction: '👍'}],
+  ['an ordinary emoji without Premium', fire, false, {_: 'availableReaction', reaction: '🔥'}]
+])('the quick reaction is %s', async(_, chosen, premium, expected) => {
+  const manager = Object.assign(Object.create(AppReactionsManager.prototype), {
+    rootScope: {premium},
+    apiManager: {getConfig: () => ({reactions_default: chosen})},
+    getAvailableReactions: () => ['❤', '👍', '🔥'].map((reaction) => ({_: 'availableReaction', reaction}))
+  }) as AppReactionsManager;
+  expect(await manager.getQuickReaction()).toEqual(expected);
+});

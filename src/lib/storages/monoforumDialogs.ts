@@ -33,6 +33,7 @@ namespace MonoforumDialogsStorage {
   export type ProcessGetDialogsResultArgs = {
     parentPeerId: PeerId;
     result: MessagesSavedDialogs;
+    byId?: boolean;
   };
 
   export type SaveDialogsArgs = {
@@ -213,11 +214,12 @@ class MonoforumDialogsStorage extends AppManager {
     {parentPeerId, limit, offsetDialog}: MonoforumDialogsStorage.FetchDialogsArgs,
     overwrite = false,
     cutoffAttempt = 0
-  ): Promise<{count: number, dialogs: MonoforumDialog[]} | undefined> {
+  ): Promise<void> {
     const parentPeer = this.appPeersManager.getInputPeerById(parentPeerId);
 
     const offsetPeer = this.appPeersManager.getInputPeerById(offsetDialog?.peerId);
-    const offsetDate = (offsetDialog ? this.appMessagesManager.getMessageByPeer(parentPeerId, offsetDialog.top_message)?.date : 0) ?? 0;
+    const offsetMessage = offsetDialog && this.appMessagesManager.getMessageByPeer(parentPeerId, offsetDialog.top_message);
+    const offsetDate = offsetMessage ? this.timeManager.toServerTime(offsetMessage.date) : 0;
     const offsetId = offsetDialog ? (getServerMessageId(offsetDialog.top_message) ?? 0) : 0;
 
     const p: MessagesGetSavedDialogs = {
@@ -251,7 +253,6 @@ class MonoforumDialogsStorage extends AppManager {
         collection.stable = collection.stable.filter(dialog => !newStableIds.has(dialog.peerId));
         collection.stable.push(...dialogs);
         collection.stable.sort(this.sortStableDialogsComparator);
-        return processedResult;
       }
     });
   }
@@ -262,10 +263,10 @@ class MonoforumDialogsStorage extends AppManager {
     cutoffAttempt = 0
   ): Promise<void> {
     const collection = this.getDialogCollection(parentPeerId);
-    const isCollectionEmpty = !collection.count;
 
     const parentPeer = this.appPeersManager.getInputPeerById(parentPeerId);
-    const ensureCountPromise = isCollectionEmpty && this.fetchAndSaveDialogs({parentPeerId, limit: 1});
+    // * one not in the list is either new or old and not loaded yet: only the server knows how many there are then
+    const ensureCountPromise = ids.some((id) => !collection.map.has(id)) && this.fetchAndSaveDialogs({parentPeerId, limit: 1});
     const cutoffGeneration = this.appMessagesManager.getChannelAvailableMinIdGeneration(parentPeerId);
     return this.apiManager.invokeApiSingleProcess({
       method: 'messages.getSavedDialogsByID',
@@ -285,7 +286,7 @@ class MonoforumDialogsStorage extends AppManager {
 
         if(DEBUG) MTProtoMessagePort.getInstance<false>().invoke('log', {m: '[my-debug] by id', parentPeerId, ids, result});
 
-        const processedResult = this.processGetDialogsResult({parentPeerId, result});
+        const processedResult = this.processGetDialogsResult({parentPeerId, result, byId: true});
         if(!processedResult) return;
         const {dialogs} = processedResult;
         const lastStableDialogIndex = lastItem(collection.stable)?.stableIndex || Infinity;
@@ -301,24 +302,18 @@ class MonoforumDialogsStorage extends AppManager {
     });
   };
 
-  private processGetDialogsResult({parentPeerId, result}: MonoforumDialogsStorage.ProcessGetDialogsResultArgs) {
+  private processGetDialogsResult({parentPeerId, result, byId}: MonoforumDialogsStorage.ProcessGetDialogsResultArgs) {
     if(result._ === 'messages.savedDialogsNotModified') return;
-
-    let count = 0;
-
-    if(result._ === 'messages.savedDialogsSlice') count = result.count;
-    else count = result.dialogs.length;
 
     this.appMessagesManager.saveApiResult(result);
 
-    const monoforumDialogs = result.dialogs.filter(dialog => dialog._ === 'monoForumDialog');
+    const dialogs = result.dialogs.filter(dialog => dialog._ === 'monoForumDialog');
 
-    this.saveDialogs({parentPeerId, dialogs: monoforumDialogs, count});
+    // threads asked for by id tell nothing of how many there are in all
+    const count = byId ? undefined : result._ === 'messages.savedDialogsSlice' ? result.count : result.dialogs.length;
+    this.saveDialogs({parentPeerId, dialogs, count});
 
-    return {
-      count,
-      dialogs: monoforumDialogs
-    };
+    return {dialogs};
   }
 
   private saveDialogs({dialogs, parentPeerId, count}: MonoforumDialogsStorage.SaveDialogsArgs) {
@@ -334,7 +329,7 @@ class MonoforumDialogsStorage extends AppManager {
     collection.items.sort(this.sortDialogsComparator);
     dialogs.forEach(dialog => collection.map.set(dialog.peerId!, dialog));
 
-    collection.count = Math.max(count || 0, collection.count, collection.items.length);
+    collection.count = Math.max(count ?? collection.count, collection.items.length);
   }
 
   private sortDialogsComparator = (a: MonoforumDialog, b: MonoforumDialog) => ((this.getDialogIndex(b) ?? 0) - (this.getDialogIndex(a) ?? 0)) || 0;
@@ -356,11 +351,9 @@ class MonoforumDialogsStorage extends AppManager {
     const {parentPeerId} = dialog;
     const message = parentPeerId !== undefined ? this.appMessagesManager.getMessageByPeer(parentPeerId, dialog.top_message) : undefined;
 
-    let sortDate: number | undefined;
+    let sortDate = message?.date;
     if(dialog.draft?._ !== 'draftMessageEmpty' && dialog.draft?.date) {
-      sortDate = dialog.draft.date;
-    } else {
-      sortDate = message?.date;
+      sortDate = Math.max(dialog.draft.date - this.timeManager.getServerTimeOffset(), sortDate || 0); // the server's, unlike a kept message's
     }
 
     // a second does not tell threads apart: two of one second on one index made a page ending on one skip the other (`getPositionForOffsetIndex`). The top message's id breaks the tie, as the server orders them; its low 21 bits fit a double beside the date, so the order turns only when top messages stand across a multiple of 2^21 (as `generateDialogIndex`'s 16-bit counter)
@@ -422,14 +415,14 @@ class MonoforumDialogsStorage extends AppManager {
   public dropDeletedDialogs(parentPeerId: PeerId, ids: PeerId[]) {
     const deletedSet = new Set(ids);
     const collection = this.getDialogCollection(parentPeerId);
-    const wasCollectionComplete = collection.items.length === collection.count;
+    const wasLength = collection.items.length;
 
     collection.items = collection.items.filter(dialog => dialog.peerId === undefined || !deletedSet.has(dialog.peerId));
     collection.stable = collection.stable.filter(dialog => dialog.peerId === undefined || !deletedSet.has(dialog.peerId));
 
     ids.forEach(id => collection.map.delete(id));
 
-    if(wasCollectionComplete) collection.count = collection.items.length;
+    collection.count -= wasLength - collection.items.length;
 
     this.rootScope.dispatchEvent('monoforum_dialogs_drop', {parentPeerId, ids});
   }

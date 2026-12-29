@@ -124,6 +124,7 @@ import copy from '@helpers/object/copy';
 import getEmojiEntityFromEmoji from '@lib/richTextProcessor/getEmojiEntityFromEmoji';
 import mergeEntities from '@lib/richTextProcessor/mergeEntities';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
+import getEmojisInText from '@lib/richTextProcessor/getEmojisInText';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import preventInlineBotQuery from '@lib/richTextProcessor/preventInlineBotQuery';
 import trimRichText from '@lib/richTextProcessor/trimRichText';
@@ -954,7 +955,7 @@ export default class ChatInput {
       text: 'ShowMessage',
       onClick: () => {
         this.onHelperClick();
-        this.replyHover.toggle(false);
+        this.replyHover?.toggle(false);
       }
     }, this.replyElements.replyInAnother = {
       icon: 'replace_circles',
@@ -968,7 +969,7 @@ export default class ChatInput {
     }, this.replyElements.doNotQuote = {
       icon: 'delete',
       text: 'DoNotQuote',
-      onClick: this.onHelperCancelByUser,
+      onClick: () => this.removeReplyQuote(),
       danger: true
     }];
     const btnMenu = this.replyElements.menuContainer = ButtonMenuSync({
@@ -1146,10 +1147,25 @@ export default class ChatInput {
     btn.append(badge);
     this.inputContainer.append(btn);
 
+    let visited: {middleware: Middleware, mid: number} | undefined;
     attachClickEvent(btn, (e) => {
       cancelEvent(e);
       const middleware = this.getMiddleware();
+      // lives until another chat or topic is opened: the one above is over with a jump far away too
+      const chatMiddleware = this.chat.middlewareHelper.get();
       const peerId = this.chat.peerId;
+      // * seeing a voice or video message does not read its mention: pressing again at it does, as in tdesktop, or the button leads to it until it is played
+      const visitedMessage = !isReaction && !isPollVote && visited?.middleware() && this.chat.getMessageByPeer(peerId, visited.mid);
+      const visitedBubble = visitedMessage && this.chat.bubbles.getBubble(peerId, visitedMessage.mid!);
+      visited = undefined;
+      // on the screen: the scroll to it may be still on its way, and its sender would be told it was listened to
+      if(
+        visitedMessage && isMentionUnread(visitedMessage) && !isMentionReadOnSight(visitedMessage) &&
+        visitedBubble && getVisibleRect(visitedBubble, this.chat.bubbles.container)
+      ) {
+        this.managers.appMessagesManager.readMessages(peerId, [visitedMessage.mid!]);
+      }
+
       this.managers.appMessagesManager.goToNextMention({...getChatTarget(this.chat), isReaction, isPollVote}).then(async(mid) => {
         if(!middleware() || !mid) {
           return;
@@ -1160,13 +1176,15 @@ export default class ChatInput {
         const result = await this.chat.setMessageId({lastMsgId: mid});
         // setMessageId resolves before scrolling finishes. The promise in its result waits for the target to be positioned.
         await result?.promise?.catch(() => {});
+        if(chatMiddleware()) {
+          visited = {middleware: chatMiddleware, mid};
+        }
+
         if(!middleware()) {
           return;
         }
 
-        if(!isPollVote) {
-          this.chat.bubbles.reobserveUnreadContent(peerId, mid);
-        }
+        this.chat.bubbles.reobserveUnreadContent(peerId, mid);
       });
     }, {listenerSetter: this.listenerSetter});
 
@@ -2667,7 +2685,9 @@ export default class ChatInput {
     // `finishPeerChange` and the control plate flickers on chat switch.
     // Captured before the await so it reflects the moment `center` was called.
     const animated = animate && !this.peerChanging;
-    return this._center(await this.getNeededFakeContainer(), animated);
+    const neededFakeContainer = await this.getNeededFakeContainer();
+    // * a selection can begin while it is asked what stands there
+    return this._center(this.chat.selection?.isSelecting ? this.fakeSelectionWrapper : neededFakeContainer, animated);
   }
 
   public setStartParam(startParam?: string) {
@@ -5158,16 +5178,12 @@ export default class ChatInput {
         }
       } else if(!foundHelpers.size && this.chat.appSettings.emoji.suggest) {
         query = query.replace(/^\s*/, '');
-        const hasEmojiEntityAtEnd = entities.some((e) =>
-          (e._ === 'messageEntityEmoji' || e._ === 'messageEntityCustomEmoji') &&
-          e.offset !== undefined &&
-          e.length !== undefined &&
-          (e.offset + e.length) === value.length
-        );
+        // * an emoji is found by itself: searched for, one in a sentence would be suggested all along it
+        const hasEmoji = !!getEmojisInText(query).length;
         // * gate the SharedWorker emoji search: an explicit `:foo` query always searches, but a
         // * bare-word query (typing prose) is only searched once it can match the keyword index
         // * (minChars=2) — a 1-char bare token can never yield a result, so skip the round-trip.
-        if(!hasEmojiEntityAtEnd && !value.match(/^\s*:(.+):\s*$/) && !value.match(/:[;!@#$%^&*()\-=|]/) && isPlausibleEmojiQuery(query, firstChar)) {
+        if(!hasEmoji && !value.match(/^\s*:(.+):\s*$/) && !value.match(/:[;!@#$%^&*()\-=|]/) && isPlausibleEmojiQuery(query, firstChar)) {
           foundHelpers.add(this.emojiHelper);
           this.emojiHelper.checkQuery(query, firstChar);
         }
@@ -5579,14 +5595,22 @@ export default class ChatInput {
     let possibleBtnMenuContainer: HTMLElement | undefined;
     if(this.helperType === 'forward') {
       possibleBtnMenuContainer = this.forwardElements?.container;
-    } else if(this.helperType === 'reply') {
-      this.chat.setMessageId({lastMsgId: this.replyToMsgId, pollOption: this.replyToPollOption});
+    } else if(this.helperType === 'reply' && !this.willSendWebPage) {
+      if(this.chat.isReplyElsewhere(this.replyToPeerId)) {
+        // * a tap opens the menu below, which would stay over the other chat: its "Show Message" goes there
+        if(!e || !IS_TOUCH_SUPPORTED) {
+          this.chat.appImManager.open({peerId: this.replyToPeerId!, lastMsgId: this.replyToMsgId, pollOption: this.replyToPollOption}, this.chat.getScreenMiddleware());
+        }
+      } else {
+        this.chat.setMessageId({lastMsgId: this.replyToMsgId, pollOption: this.replyToPollOption});
+      }
+
       possibleBtnMenuContainer = this.replyElements?.menuContainer;
     } else if(this.helperType === 'edit') {
       this.chat.setMessageId({lastMsgId: this.editMsgId});
     } else if(this.helperType === 'suggested') {
       this.openSuggestPostPopup(this.suggestedPost);
-    } else if(!this.helperType) {
+    } else {
       possibleBtnMenuContainer = this.webPageElements?.container;
     }
 

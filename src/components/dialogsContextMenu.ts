@@ -3,7 +3,7 @@ import type {ForumTopic} from '@layer';
 import type {AnyDialog} from '@lib/storages/dialogs';
 import {findDialogListElement} from '@components/dialogElement';
 import rootScope from '@lib/rootScope';
-import {useAppSettings} from '@stores/appSettings';
+import {useAppState} from '@stores/appState';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import showDeleteDialogPopup from '@components/popups/deleteDialog';
 import {i18n, LangPackKey, _i18n} from '@lib/langPack';
@@ -172,7 +172,7 @@ export default class DialogsContextMenu {
       return this.buttons;
     }
 
-    const [appSettings] = useAppSettings();
+    const [appState] = useAppState();
     this.buttons = [{
       icon: 'newtab',
       text: 'OpenInNewTab',
@@ -223,7 +223,7 @@ export default class DialogsContextMenu {
         if(!this.peerId) return;
         hotReloadGuard.appImManager.toggleViewAsMessages(this.peerId, false);
       },
-      verify: () => this.peerId === rootScope.myId && !appSettings.savedAsForum && !this.threadId
+      verify: () => this.peerId === rootScope.myId && !appState.savedAsForum && !this.threadId
     }, {
       icon: 'message',
       text: 'SavedViewAsMessages',
@@ -231,7 +231,7 @@ export default class DialogsContextMenu {
         if(!this.peerId) return;
         hotReloadGuard.appImManager.toggleViewAsMessages(this.peerId, true);
       },
-      verify: () => this.peerId === rootScope.myId && appSettings.savedAsForum && !this.threadId
+      verify: () => this.peerId === rootScope.myId && appState.savedAsForum && !this.threadId
     }, {
       icon: 'select',
       text: 'Message.Context.Select',

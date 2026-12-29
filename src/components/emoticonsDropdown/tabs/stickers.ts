@@ -556,7 +556,8 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       return;
     }
 
-    rootScope.dispatchEvent('choosing_sticker', !cancel);
+    // * another tab would tell it to the chat it shows itself
+    rootScope.dispatchEventSingle('choosing_sticker', !cancel);
   };
 
   public onClosed() {

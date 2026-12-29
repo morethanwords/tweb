@@ -71,3 +71,32 @@ describe('a comment link', () => {
     expect(toastNew).toHaveBeenCalledWith({langPackKey: 'MessageNotFound'});
   });
 });
+
+describe('a message opened in a forum, whose topic is asked for first', () => {
+  test.each([
+    ['opens in its topic', true, 1],
+    ['does not open over a chat chosen meanwhile', false, 0]
+  ])('%s', async(_name, isStillWanted, opened) => {
+    const forum = {...channel, pFlags: {forum: true}};
+    const host = {
+      managers: {
+        appChatsManager: {isForum: async() => true},
+        appMessagesIdsManager: {generateMessageId: (id: number) => id},
+        appMessagesManager: {
+          reloadMessage: async() => ({
+            _: 'message', peerId: CHANNEL_PEER_ID, mid: 9, pFlags: {},
+            reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: 7}
+          })
+        },
+        dialogsStorage: {getForumTopicOrReload: async() => ({})}
+      },
+      chat: {peerId: 0 as PeerId},
+      openThread: prototype.openThread,
+      peersAskedFor: 0,
+      askForPeer: prototype.askForPeer,
+      setInnerPeer: vi.fn()
+    };
+    await prototype.op.call(host, {peer: forum, lastMsgId: 9}, () => isStillWanted);
+    expect(host.setInnerPeer).toHaveBeenCalledTimes(opened);
+  });
+});

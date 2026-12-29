@@ -649,3 +649,48 @@ describe('scheduled send failures and cancellations', () => {
     });
   });
 });
+
+test('a scheduled reply loads the message it answers, not the one its namesake in the chat answers, and is told when that is gone', async() => {
+  const peerId = (100 as ChatId).toPeerId(true);
+  const manager = new AppMessagesManager();
+  const reply = (replyTo: number, pFlags = {}) => ({
+    _: 'message', id: 10, mid: 10, peerId, pFlags, date: 0, message: '',
+    reply_to: {_: 'messageReplyHeader', pFlags: {}, reply_to_msg_id: replyTo}, reply_to_mid: replyTo
+  } as any as Message.message);
+  const scheduled = reply(3, {is_scheduled: true});
+  const namesake = reply(4);
+  Object.assign(manager as any, {scheduledMessagesStorage: {}});
+  manager.getScheduledMessagesStorage(peerId).set(10, scheduled);
+  vi.spyOn(manager, 'getMessageByPeerOrFromLogs').mockReturnValue(namesake);
+  vi.spyOn(manager as any, 'getReplyToPeerId').mockReturnValue(peerId);
+  vi.spyOn(manager as any, 'isMessageIdUnavailableByChannelCutoff').mockReturnValue(false);
+  const modified: Message.message[] = [];
+  vi.spyOn(manager as any, 'modifyMessage').mockImplementation((message: any, change: any) => {
+    modified.push(message);
+    change(message);
+  });
+  vi.spyOn(manager, 'getHistoryMessagesStorage').mockReturnValue(new Map() as any);
+  const reloadMessage = vi.spyOn(manager, 'reloadMessage').mockResolvedValue(undefined as any);
+
+  await manager.fetchMessageReplyTo(scheduled);
+
+  expect(reloadMessage).toHaveBeenCalledWith(peerId, 3);
+  expect(modified).toEqual([scheduled]);
+  expect((namesake.reply_to as any).reply_to_msg_deleted).toBeUndefined();
+
+  // * one that answers another scheduled message finds it among them, not in the history
+  (scheduled.reply_to as any).pFlags.reply_to_scheduled = true;
+  const original = {...reply(1, {is_scheduled: true}), id: 3, mid: 3} as Message.message;
+  manager.getScheduledMessagesStorage(peerId).set(3, original);
+  reloadMessage.mockClear();
+  expect(await manager.fetchMessageReplyTo(scheduled)).toBe(original);
+
+  // * and is told when it is not among them any more
+  const dispatchMessageEditEvent = vi.spyOn(manager, 'dispatchMessageEditEvent').mockImplementation(() => {});
+  delete (scheduled.reply_to as any).reply_to_msg_deleted;
+  manager.getScheduledMessagesStorage(peerId).delete(3);
+  expect(await manager.fetchMessageReplyTo(scheduled)).toBeUndefined();
+  expect((scheduled.reply_to as any).reply_to_msg_deleted).toBe(true);
+  expect(dispatchMessageEditEvent).toHaveBeenCalledExactlyOnceWith(scheduled, manager.getScheduledMessagesStorage(peerId).key);
+  expect(reloadMessage).not.toHaveBeenCalled();
+});

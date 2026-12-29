@@ -37,7 +37,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {flattenRichMessageSummary} from '@lib/richMessage';
 import I18n, {i18n} from '@lib/langPack';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-import {useAppSettings} from '@stores/appSettings';
+import {useAppState} from '@stores/appState';
 import {animateIslandIn, animateIslandOut, ENHANCE_MOTION, type IslandMotion} from '@components/chat/dictation/exitTiming';
 import noop from '@helpers/noop';
 
@@ -222,9 +222,9 @@ export default function createEnhanceControl(target: EnhanceTarget): EnhanceCont
   };
 
   const getTranslateRow = (applied?: EnhanceStyle) => {
-    const [appSettings] = useAppSettings();
+    const [appState] = useAppState();
     const current = translateLang ||
-      appSettings.translations?.peers?.[peerId] ||
+      appState.translationLanguages?.[peerId] ||
       I18n.langCodeNormalized() ||
       'en';
     const appliedLang = applied?.kind === 'translate' ? applied.lang : undefined;

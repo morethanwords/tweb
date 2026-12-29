@@ -41,7 +41,7 @@ export default class StickersHelper extends AutocompleteHelper {
         this.scrollable.scrollPosition = 0;
       }, 0);
 
-      rootScope.dispatchEvent('choosing_sticker', true);
+      rootScope.dispatchEventSingle('choosing_sticker', true);
     });
 
     this.addEventListener('hidden', () => {
@@ -53,7 +53,7 @@ export default class StickersHelper extends AutocompleteHelper {
         this.listenerSetter = undefined;
       }
 
-      rootScope.dispatchEvent('choosing_sticker', false);
+      rootScope.dispatchEventSingle('choosing_sticker', false);
     });
   }
 

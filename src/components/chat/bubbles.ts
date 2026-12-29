@@ -2,7 +2,7 @@ import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import toastError from '@components/toastError';
 import makeMediaPreviewsAccessible from '@helpers/dom/mediaPreviewAccessibility';
 import type {AppImManager, ChatSavedPosition, ChatSetInnerPeerOptions, ChatSetPeerOptions} from '@lib/appImManager';
-import type {HistoryResult, MyEphemeralMessage, MyMessage} from '@appManagers/appMessagesManager';
+import type {HistoryResult, MyEphemeralMessage, MyMessage, RequestHistoryOptions} from '@appManagers/appMessagesManager';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type Chat from '@components/chat/chat';
@@ -297,6 +297,7 @@ import onQuoteClick from '@helpers/dom/onQuoteClick';
 import showBoostPopup from '@components/popups/boost';
 import {NoForwardsRequestContent, NoForwardsRequestReplyMarkup} from '@components/chat/bubbles/noForwardsRequest';
 import tsNow from '@helpers/tsNow';
+import {getServerTimeOffset} from '@stores/serverTime';
 import wrapMessageForReply from '@components/wrappers/messageForReply';
 import canSeeMessageMedia from '@lib/appManagers/utils/messages/canSeeMessageMedia';
 import {PollMessageContentProps, PollMessageContentControls} from './bubbleParts/pollMessageContent';
@@ -761,6 +762,12 @@ if(import.meta.hot) {
 function getMainMidForGrouped(mids: number[]) {
   return Math.min(...mids);
 }
+
+// * only an ad's video is watched here: a press on its picture or its advertiser's photo follows the ad's link, as anywhere on its box
+const isAdPicture = (bubble: Element | null) => {
+  const message = (bubble as any)?.message as Message.message | undefined;
+  return !!message?.sponsoredMessage && (getMediaFromMessage(message, true) as MyDocument)?.type !== 'video';
+};
 
 const getSponsoredPhoto = (sponsoredMessage: SponsoredMessage) => {
   return sponsoredMessage.photo;
@@ -2530,7 +2537,7 @@ export default class ChatBubbles {
       inputLayout();
     };
 
-    this.listenerSetter.add(rootScope)('user_full_update', async(userId) => {
+    const onContactRequirements = async(userId: UserId) => {
       const peerId = userId.toPeerId(false);
       if(peerId !== this.peerId) {
         return;
@@ -2555,6 +2562,8 @@ export default class ChatBubbles {
       let refreshing = false;
       if(wasUserBlocked === undefined ? isUserBlocked : wasUserBlocked !== isUserBlocked) {
         this.chat.isUserBlocked = isUserBlocked;
+        // * unblocked otherwise than by RESTART: the link's code must not be sent by a later jump in this chat
+        if(wasUserBlocked) this.chat.input.startParam = undefined;
         refreshing = true;
       }
 
@@ -2577,6 +2586,12 @@ export default class ChatBubbles {
       if(refreshing) {
         refreshInput();
       }
+    };
+
+    this.listenerSetter.add(rootScope)('user_full_update', onContactRequirements);
+    this.listenerSetter.add(rootScope)('premium_toggle', () => {
+      const {peerId} = this;
+      if(peerId && peerId.isUser()) onContactRequirements(peerId.toUserId());
     });
 
     this.listenerSetter.add(rootScope)('chat_participant_rank', ({chatId, userId, rank}) => this.onRankChange(chatId, () => {
@@ -3158,7 +3173,7 @@ export default class ChatBubbles {
 
   // a translation shown in place of the text is not the text the model measures: such a chat counts by the lowest a bubble can be
   private isTextTranslated() {
-    return !!this.chat.appSettings.translations.enabledPeers[this.peerId];
+    return !!(this.chat.appState.translatedPeers[this.peerId] || this.chat.peerTranslation.enabled());
   }
 
   private getLayoutKey(width: number) {
@@ -4298,12 +4313,15 @@ export default class ChatBubbles {
         }
       } else {
         const message1 = bubbleFullMid ? this.chat.getMessage(bubbleFullMid) : undefined;
-        if(!message1) return;
+        if(!message1 || isLocalMessage(message1)) return;
+        const middleware = this.chat.getScreenMiddleware();
+        // * of two posts pressed in a row the last one's comments open, as in tdesktop
+        const isStillWanted = this.chat.appImManager.askForPeer();
         const message = await this.managers.appMessagesManager.getMessageWithReplies(message1 as Message.message);
         const replies = message.replies;
         if(replies?.channel_id) {
           this.managers.appMessagesManager.getDiscussionMessage(message.peerId!, message.mid!).then((message) => {
-            if(!message) return;
+            if(!message || !middleware() || !isStillWanted()) return;
             this.chat.appImManager.setInnerPeer({
               ...additionalSetPeerProps,
               peerId: replies.channel_id!.toPeerId(true),
@@ -4441,7 +4459,7 @@ export default class ChatBubbles {
         return;
       }
 
-      if(findUpClassName(target, 'webpage-preview-resizer')) {
+      if(findUpClassName(target, 'webpage-preview-resizer') && !isAdPicture(bubble)) {
         e.preventDefault();
         return;
       }
@@ -4465,7 +4483,7 @@ export default class ChatBubbles {
         return;
       } else if(target.classList.contains('forward')) {
         const message = bubbleFullMid ? this.chat.getMessage(bubbleFullMid) : undefined;
-        if(!message) return;
+        if(!message || isLocalMessage(message)) return;
         hotReloadGuard.showForwardPopup({
           [message.peerId!]: await this.managers.appMessagesManager.getMidsByMessage(message)
         }, undefined, undefined, undefined, undefined, undefined, undefined, () => {
@@ -4530,8 +4548,15 @@ export default class ChatBubbles {
           return;
         }
 
-        if(this.chat.type === ChatType.Discussion && !this.chat.isForum) {
+        const isElsewhere = !!replyTo.reply_to_peer_id &&
+          this.chat.type !== ChatType.Logs &&
+          this.chat.type !== ChatType.News &&
+          this.chat.isReplyElsewhere(replyToPeerId);
+
+        const middleware = this.chat.getScreenMiddleware();
+        if(this.chat.type === ChatType.Discussion && !this.chat.isForum && !isElsewhere) {
           ({peerId: replyToPeerId, mid: replyToMid} = await this.getDiscussionReplyTarget(replyToPeerId, replyToMid));
+          if(!middleware()) return;
         }
 
         if(bubbleFullMid) this.followStack.push(bubbleFullMid);
@@ -4544,6 +4569,7 @@ export default class ChatBubbles {
             existingMessage = await this.managers.appMessagesManager.reloadMessage(replyToPeerId, replyToMid);
           } catch{}
 
+          if(!middleware()) return;
           if(!existingMessage) {
             const existingLogBubble = this.logsBubbleByMid.get(replyToMid);
             if(!existingLogBubble) return;
@@ -4555,7 +4581,7 @@ export default class ChatBubbles {
 
         const replyQuote = replyTo.pFlags.quote && getReplyQuote(replyTo);
         const isOtherChat = this.chat.type === ChatType.News || this.chat.isOtherChatsSearch;
-        this.chat.appImManager.setInnerPeer({
+        const options: ChatSetInnerPeerOptions = {
           ...additionalSetPeerProps,
           peerId: replyToPeerId,
           lastMsgId: replyToMid,
@@ -4565,7 +4591,16 @@ export default class ChatBubbles {
             text: replyQuote.text,
             offset: replyQuote.offset,
             source: replyQuote.rich && getRichQuoteFlatText(replyQuote.rich)
-          } : undefined,
+          } : undefined
+        };
+
+        if(isElsewhere) {
+          this.chat.appImManager.open(options, middleware);
+          return;
+        }
+
+        this.chat.appImManager.setInnerPeer({
+          ...options,
           type: isConversationChatType(this.chat.type) ? this.chat.type : undefined,
           threadId: isOtherChat ? undefined : this.chat.threadId,
           monoforumThreadId: isOtherChat ? undefined : this.chat.monoforumThreadId
@@ -4673,6 +4708,12 @@ export default class ChatBubbles {
       return;
     }
 
+    // * Enter on the play button is a click on the button itself, a pointer goes through it to the picture or its spoiler
+    const playButton = target.closest('.video-play');
+    if(playButton && hasMediaSpoiler(playButton.parentElement!)) {
+      return;
+    }
+
     if(
       (target.tagName === 'IMG' && !target.classList.contains('emoji') && !target.classList.contains('document-thumb')) ||
       target.classList.contains('album-item') ||
@@ -4680,8 +4721,11 @@ export default class ChatBubbles {
       (target.tagName === 'VIDEO' && !bubble.classList.contains('round')) ||
       (documentDiv && !documentDiv.querySelector('.preloader-container')) ||
       target.closest('.video-no-thumbnail') ||
+      playButton ||
       target.classList.contains('canvas-thumbnail')
     ) {
+      if(isAdPicture(bubble)) return;
+
       const groupedItem = findUpClassName(target, 'album-item') || findUpClassName(target, 'document-container');
       const preloader = (groupedItem || bubble).querySelector<HTMLElement>('.preloader-container');
       if(preloader && e && (preloader.contains(target) || !target.closest('.media-video-mini'))) {
@@ -8197,7 +8241,7 @@ export default class ChatBubbles {
     }
 
     if(target?.closest('.webpage-name-tip')) return false;
-    if(target?.closest('.webpage-preview-resizer')) {
+    if(target?.closest('.webpage-preview-resizer') && !isAdPicture(webPageContainer.closest('.bubble'))) {
       event.preventDefault();
       cancelWebPageLink(event);
       return false;
@@ -8421,6 +8465,10 @@ export default class ChatBubbles {
       const promise = originalPromise.then((r) => {
         if(!r || !realMiddleware()) return;
         makeMediaPreviewsAccessible(renderedBubble);
+        if(isAdPicture(renderedBubble)) {
+          renderedBubble.querySelector('.webpage-preview .media-photo')?.setAttribute('aria-label', (message as Message.message).sponsoredMessage!.button_text);
+        }
+
         return {...r, updatePosition, canAnimateLadder} as NonNullable<typeof result>;
       });
 
@@ -8779,10 +8827,14 @@ export default class ChatBubbles {
   }
 
   private editInPlace(bubble: HTMLElement, message: Message.message | Message.messageService) {
+    if(isMessageRestricted(message as Message.message)) return false;
+    // the bot's buttons are drawn with the whole bubble only, whatever part of it takes the edit
+    const context = this.contexts.get(bubble);
+    if(context && !deepEqual(context.inlineButtonRows, getInlineButtonRows(message))) return false;
     const updateLocalOnEdit = this.updateLocalOnEdit.get(bubble);
     if(updateLocalOnEdit?.(message as Message.message) === false) return false;
     const updatedBody = message._ === 'message' && this.updateSolidMessageBody(bubble, message);
-    return !!updateLocalOnEdit || updatedBody;
+    return !!updateLocalOnEdit || updatedBody || !!bubble.querySelector('.geo-container');
   }
 
   private updateSolidMessageBody(bubble: HTMLElement, message: Message.message) {
@@ -8792,6 +8844,11 @@ export default class ChatBubbles {
     const streaming = !!message.pFlags.currentlyTyping;
     const nextStructure = getSolidMessageBodyStructure(message);
     if(!streaming && !deepEqual(entry.structure, nextStructure)) {
+      return false;
+    }
+
+    // * put off to another time: its place in the list, and maybe its day, are others
+    if(this.chat.type === ChatType.Scheduled && entry.message.date !== message.date) {
       return false;
     }
 
@@ -9283,7 +9340,8 @@ export default class ChatBubbles {
       bubbleContainer,
       bubbles: this,
       middleware,
-      loadPromises
+      loadPromises,
+      inlineButtonRows: getInlineButtonRows(message)
     } as any;
 
     const chatPeerId = this.chat.type === ChatType.News ? message.peerId! : this.peerId;
@@ -10170,7 +10228,7 @@ export default class ChatBubbles {
       bubble.dataset.replyToMid = '' + message.reply_to_mid;
 
       if(maxMediaTimestamp === undefined) {
-        const originalMessage = message.reply_to_mid !== undefined ? apiManagerProxy.getMessageByPeer(replyToPeerId, message.reply_to_mid) : undefined;
+        const originalMessage = message.reply_to_mid !== undefined ? apiManagerProxy.getMessageByPeerOrScheduled(replyToPeerId, message.reply_to_mid, replyTo.pFlags.reply_to_scheduled) : undefined;
         if(originalMessage) {
           maxMediaTimestamp = getMediaDurationFromMessage(originalMessage as Message.message);
         } else {
@@ -10947,8 +11005,11 @@ export default class ChatBubbles {
               };
 
               boxRefs.push((box) => {
-                this.webPageClickCallbacks.set(box, () => {
-                  this.chat.appImManager.onSponsoredBoxClick(message as Message.message);
+                this.webPageClickCallbacks.set(box, (e) => {
+                  this.chat.appImManager.onSponsoredBoxClick(
+                    message as Message.message,
+                    !!sponsoredMessage.media && !!findUpClassName(e.target as HTMLElement, 'webpage-preview')
+                  );
                 });
               });
             } else {
@@ -11645,7 +11706,8 @@ export default class ChatBubbles {
               loadPromises,
               controls: context.pollMessageContentControls = {},
               uploadingFileNames: message.pFlags.is_outgoing ? await this.managers.appPollsManager.getUploadingFileNamesForPoll(context.messageMedia.poll.id) : undefined,
-              selection: this.chat.selection
+              selection: this.chat.selection,
+              onUnreadVotes: previewOnly ? undefined : () => this.watchUnreadPollVotes(bubble)
             });
 
             renderComponent({
@@ -11813,7 +11875,7 @@ export default class ChatBubbles {
               wrapAlbum({
                 media: innerMedia as (Photo.photo | Document.document)[],
                 attachmentDiv: context.attachmentDiv,
-                middleware: this.getMiddleware(),
+                middleware,
                 isOut: our,
                 lazyLoadQueue: this.lazyLoadQueue,
                 chat: this.chat,
@@ -13518,22 +13580,40 @@ export default class ChatBubbles {
   }
 
   public onDatePick = (timestamp: number) => {
-    const peerId = this.peerId;
-    this.managers.appMessagesManager.requestHistory({
-      ...this.chat.requestHistoryOptionsPart,
-      offsetId: 0,
-      limit: 2,
-      addOffset: -1,
-      offsetDate: timestamp
-    }).then((history) => {
-      if(!history?.messages?.length) {
+    const {peerId, managers} = this;
+    const {requestHistoryOptionsPart} = this.chat;
+    const request = async(options: RequestHistoryOptions) => {
+      const history = await managers.appMessagesManager.requestHistory({
+        ...options,
+        offsetId: 0,
+        limit: 2,
+        addOffset: -1,
+        // * the day is this device's; the server counts from the message at or before the date, the one after is wanted
+        offsetDate: timestamp + getServerTimeOffset() - 1
+      });
+      return history?.messages?.[0] as MyMessage | undefined;
+    };
+
+    const find = async() => {
+      // * the messages of the group this supergroup was made of are in the same list (desktop's resolveJumpToHistoryTime)
+      const legacyPeerId = this.chat.type === ChatType.Chat && !this.chat.threadId ?
+        (await managers.appMessagesManager.getMigration(peerId))?.prev :
+        undefined;
+      const legacyMessage = legacyPeerId ?
+        await request({...requestHistoryOptionsPart, peerId: legacyPeerId}).catch((): undefined => undefined) :
+        undefined;
+      return legacyMessage && legacyMessage.date >= timestamp ? legacyMessage : request(requestHistoryOptionsPart);
+    };
+
+    find().then((message) => {
+      if(!message) {
         this.log.error('no history!');
         return;
       } else if(this.peerId !== peerId) {
         return;
       }
 
-      this.chat.setMessageId({lastMsgId: (history.messages[0] as MyMessage).mid});
+      this.chat.setMessageId({lastMsgId: message.mid, lastMsgPeerId: message.peerId});
     });
   };
 

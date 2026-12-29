@@ -1736,6 +1736,11 @@ export class AppImManager extends EventListenerBase<{
     };
 
     const onSponsoredAnchorClick = (element: HTMLAnchorElement) => {
+      // the ad's box reports its press itself (onSponsoredBoxClick)
+      if(element.classList.contains('webpage')) {
+        return;
+      }
+
       const bubble = findUpClassName(element, 'bubble');
       if(!bubble) {
         return;
@@ -2283,10 +2288,10 @@ export class AppImManager extends EventListenerBase<{
     }
   };
 
-  public onSponsoredBoxClick = (message: Message.message) => {
+  public onSponsoredBoxClick = (message: Message.message, media?: boolean) => {
     const sponsoredMessage = message.sponsoredMessage;
     if(!sponsoredMessage) return;
-    this.onSponsoredMessageClick(sponsoredMessage);
+    this.onSponsoredMessageClick(sponsoredMessage, media);
   };
 
   public onSponsoredMessageClick = (message: SponsoredMessage, media?: boolean) => {
@@ -2300,7 +2305,8 @@ export class AppImManager extends EventListenerBase<{
     }
   }
 
-  public async open(options: Omit<Parameters<AppImManager['op']>[0], 'peer'> & {peerId: PeerId}) {
+  /** `isStillWanted` is asked once the place is found, which may take requests: by then the person may have gone elsewhere */
+  public async open(options: Omit<Parameters<AppImManager['op']>[0], 'peer'> & {peerId: PeerId}, isStillWanted?: () => boolean) {
     const community = !options.peerId.isUser() ?
       apiManagerProxy.getChat(options.peerId.toChatId()) :
       undefined;
@@ -2309,12 +2315,12 @@ export class AppImManager extends EventListenerBase<{
       peer: community ||
         apiManagerProxy.getPeer(options.peerId) ||
         await this.managers.appPeersManager.getPeer(options.peerId)
-    });
+    }, isStillWanted);
   }
 
   public async op(options: {
     peer?: User.user | MTChat
-  } & Omit<ChatSetPeerOptions, 'peerId'>) {
+  } & Omit<ChatSetPeerOptions, 'peerId'>, isStillWanted?: () => boolean) {
     const managers = bindManagersToSession(this.managers);
     if(!options.peer) {
       return;
@@ -2404,9 +2410,10 @@ export class AppImManager extends EventListenerBase<{
       return this.openThread({
         ...(options as any as Parameters<AppImManager['openThread']>[0]),
         peerId
-      });
+      }, isStillWanted);
     }
 
+    if(isStillWanted && !isStillWanted()) return;
     return this.setInnerPeer({
       ...options,
       peerId
@@ -2438,18 +2445,18 @@ export class AppImManager extends EventListenerBase<{
     peerId: PeerId,
     lastMsgId?: number,
     threadId: number
-  } & Pick<ChatSetPeerOptions, 'stack' | 'wholeAlbum'>) {
+  } & Pick<ChatSetPeerOptions, 'stack' | 'wholeAlbum'>, isStillWanted?: () => boolean) {
     const managers = bindManagersToSession(this.managers);
     // * a chat picked while the thread is on its way stays: a reload opens the one in the address too
     const isAskedFor = this.askForPeer();
     if(await managers.appChatsManager.isForum(options.peerId.toChatId()) || await managers.appPeersManager.isBotforum(options.peerId)) {
       await managers.dialogsStorage.getForumTopicOrReload(options.peerId, options.threadId);
-      if(!isAskedFor()) return;
+      if(!isAskedFor() || isStillWanted && !isStillWanted()) return;
       return this.setInnerPeer(options);
     }
 
     return managers.appMessagesManager.reloadMessage(options.peerId, options.threadId).then(async(message) => {
-      if(!isAskedFor()) return;
+      if(!isAskedFor() || isStillWanted && !isStillWanted()) return;
       if(!message) {
         options.lastMsgId = undefined;
       }
@@ -4454,7 +4461,7 @@ export class AppImManager extends EventListenerBase<{
 
   public async toggleViewAsMessages(peerId: PeerId, enabled: boolean) {
     if(peerId === rootScope.myId) {
-      setAppState('settings', 'savedAsForum', !enabled);
+      setAppState('savedAsForum', !enabled);
     } else {
       await this.managers.appChatsManager.toggleViewForumAsMessages(peerId.toChatId(), enabled);
     }

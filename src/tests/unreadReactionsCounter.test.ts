@@ -147,6 +147,15 @@ describe('unread reactions counter', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  test('an unread reaction kept through a min update comes off the badge once read', () => {
+    const {manager, message, dialog, update} = makeHarness(1);
+    const {results} = makeReactions(true);
+    manager.onUpdateMessageReactions(update({_: 'messageReactions', pFlags: {min: true}, results}));
+    expect(dialog.unread_reactions_count).toBe(1);
+    manager.onUpdateMessageReactions(update(manager.appReactionsManager.readReactions(message).reactions));
+    expect(dialog.unread_reactions_count).toBe(0);
+  });
+
   test('a min update without the unread reaction, though with another, takes the badge off', () => {
     const {manager, dialog, update} = makeHarness(1);
     const results: any[] = [{_: 'reactionCount', count: 1, reaction: fire}];
@@ -1112,3 +1121,4 @@ describe('reaction notifications', () => {
     expect(h.routeNotification).not.toHaveBeenCalled();
   });
 });
+

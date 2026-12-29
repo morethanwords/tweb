@@ -9,12 +9,16 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {makeQuietSidebarSlider} from '@/tests/helpers/sidebarSlider';
 
 const mocks = vi.hoisted(() => {
+  const attachPinnedReorder = vi.fn();
   class FakeList {
     public sortedList: unknown;
     public requestItemForIdx = () => {};
     public onListShrinked = () => {};
     public bindScrollable() {}
-    public attachPinnedReorder() {}
+    public attachPinnedReorder(...args: unknown[]) {
+      attachPinnedReorder(...args);
+    }
+    public fullReset() {}
     public destroy() {}
   }
 
@@ -24,6 +28,7 @@ const mocks = vi.hoisted(() => {
   }
 
   return {
+    attachPinnedReorder,
     getChat: vi.fn(),
     getUser: vi.fn(),
     FakeList,
@@ -62,6 +67,67 @@ async function setup(getTabClass: () => Promise<ForumTabClass> = async() => (awa
 
   return {tab, slider, onCloseTab, requestClose, expectClosedOnce};
 }
+
+describe('forum tab: a gap too long to catch up on', () => {
+  const PEER_ID = (5 as ChatId).toPeerId(true), BOT_ID = (7 as UserId).toPeerId(false);
+  test.each([
+    ['a group\'s topics', async() => (await import('@components/forumTab/groupForumTab')).GroupForumTab, PEER_ID, false, true],
+    ['a bot\'s topics', async() => (await import('@components/forumTab/botforumTab')).BotforumTab, BOT_ID, true, true],
+    ['a channel\'s direct messages', async() => (await import('@components/forumTab/monoforumTab')).MonoforumTab, PEER_ID, true, false]
+  ])('%s are read anew, the row of the whole chat stays', async(_, getTabClass, peerId, hasAllChatsRow, isResetOnReload) => {
+    // the language pack asks the server for its own changes then
+    const {handleStateCleared} = await import('@lib/langPack');
+    rootScope.removeEventListener('state_cleared', handleStateCleared);
+
+    const {tab} = await setup(getTabClass as () => Promise<ForumTabClass>);
+    const reloadConversation = vi.fn(async() => {});
+    Object.assign(tab, {peerId, managers: {appMessagesManager: {reloadConversation}}});
+    (tab as any).syncInit();
+    const fullReset = vi.spyOn(tab.xd!, 'fullReset');
+    const addPinned = vi.spyOn(tab.xd!.sortedList, 'addPinned');
+
+    const expectResets = async(count: number) => {
+      await pause(0);
+      expect(fullReset).toHaveBeenCalledTimes(count);
+      expect(addPinned.mock.calls).toEqual(hasAllChatsRow ? Array.from({length: count}, () => [peerId]) : []);
+    };
+
+    rootScope.dispatchEventSingle('state_cleared');
+    await expectResets(1);
+    expect(reloadConversation).toHaveBeenCalledTimes(hasAllChatsRow ? 1 : 0);
+    reloadConversation.mockClear();
+    rootScope.dispatchEventSingle('history_reload', peerId);
+    await expectResets(isResetOnReload ? 2 : 1);
+    rootScope.dispatchEventSingle('history_reload', (6 as ChatId).toPeerId(true));
+    await expectResets(isResetOnReload ? 2 : 1);
+    expect(reloadConversation).not.toHaveBeenCalled();
+    tab.listenerSetter.removeAll();
+  });
+}, 60e3);
+
+describe('the pinned topics of a group', () => {
+  test.each([
+    ['a member', {}, false],
+    ['an admin who may not manage topics', {admin_rights: {_: 'chatAdminRights', pFlags: {}}}, false],
+    ['an admin who may manage topics', {admin_rights: {_: 'chatAdminRights', pFlags: {manage_topics: true}}}, true],
+    ['the owner', {pFlags: {creator: true, megagroup: true, forum: true}}, true]
+  ])('are put in order by %s: %s', async(_, chat, expected) => {
+    const {tab} = await setup(async() => (await import('@components/forumTab/groupForumTab')).GroupForumTab as unknown as ForumTabClass);
+    mocks.getChat.mockReturnValue({
+      _: 'channel',
+      pFlags: {megagroup: true, forum: true},
+      default_banned_rights: {_: 'chatBannedRights', pFlags: {}, until_date: 0},
+      ...chat
+    });
+    mocks.attachPinnedReorder.mockClear();
+    Object.assign(tab, {peerId: (5 as ChatId).toPeerId(true)});
+    (tab as any).syncInit();
+
+    const [, isAllowed] = mocks.attachPinnedReorder.mock.calls[0];
+    expect(isAllowed?.()).toBe(expected);
+    tab.listenerSetter.removeAll();
+  });
+}, 60e3);
 
 describe('forum tab in the left column: closing itself', () => {
   test('closes while it is in the column, and not again once it is not', async() => {

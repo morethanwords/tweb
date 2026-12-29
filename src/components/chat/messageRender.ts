@@ -376,7 +376,7 @@ export namespace MessageRender {
     let title = getFullDate(new Date(message.date * 1000));
     if(isMessage) {
       title += (message.edit_date && !message.pFlags.edit_hide ? `\nEdited: ${getFullDate(new Date(message.edit_date * 1000))}` : '') +
-        (fwdFrom ? `\nOriginal: ${getFullDate(new Date(fwdFrom.saved_date || fwdFrom.date * 1000))}` : '');
+        (fwdFrom ? `\nOriginal: ${getFullDate(new Date(fwdFrom.date * 1000))}` : '');
       if(fwdFrom?.pFlags?.imported) {
         title = I18n.format('ImportedInfo', true) + '\n\n' + title;
       }
@@ -385,7 +385,7 @@ export namespace MessageRender {
       if(messageMedia?._ === 'messageMediaDice' && messageMedia.game_outcome) {
         const span = document.createElement('span');
         span.classList.add('time-dice');
-        span.textContent = formatNanoton(messageMedia.game_outcome.stake_ton_amount);
+        span.textContent = formatNanoton(messageMedia.game_outcome.stake_ton_amount, NANOTON_DECIMALS);
 
         const icon = Icon('gram_filled', 'time-icon', 'time-part');
 
@@ -580,7 +580,7 @@ export namespace MessageRender {
       );
 
     const originalMessage = !isStoryReply && message.reply_to_mid !== undefined ?
-      apiManagerProxy.getMessageByPeer(replyToPeerId, message.reply_to_mid) :
+      apiManagerProxy.getMessageByPeerOrScheduled(replyToPeerId, message.reply_to_mid, replyTo.pFlags.reply_to_scheduled) :
       undefined;
     const groupedId = (originalMessage as Message.message)?.grouped_id;
     const source: ReplySource = {

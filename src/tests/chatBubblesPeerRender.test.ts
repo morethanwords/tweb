@@ -1,11 +1,13 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeHiddenLinksRefreshHarness, makeMessageBubble, makeRenderMessageHarness} from '@/tests/helpers/chatBubbles';
+import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeHiddenLinksRefreshHarness, makeMessageBubble, makeRenderMessageHarness} from '@/tests/helpers/chatBubbles';
 import {getMiddleware} from '@helpers/middleware';
+import {logger, LogTypes} from '@lib/logger';
 import {ChatType} from '@components/chat/chatType';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import EventListenerBase from '@helpers/eventListenerBase';
 import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
+import pause from '@helpers/schedulers/pause';
 import pollStyles from '@components/chat/bubbleParts/pollMessageContent/styles.module.scss';
 import checkboxStyles from '@components/staticCheckbox.module.scss';
 import '@helpers/peerIdPolyfill';
@@ -14,6 +16,14 @@ import type {Message, PeerSettings} from '@layer';
 const peerTitle = vi.hoisted(() => ({
   impl: (async() => '') as (options: {peerId: PeerId}) => Promise<string>
 }));
+const salutes = vi.hoisted(() => ({count: 0}));
+// * each ends at once, so that another could start
+vi.mock('@components/confetti', () => ({ConfettiContainer: (props: any): null => {
+  ++salutes.count;
+  props.ref?.({create: () => {}});
+  queueMicrotask(() => props.onEnd?.());
+  return null;
+}}));
 vi.mock('@components/wrappers/getPeerTitle', () => ({
   default: (options: {peerId: PeerId}) => peerTitle.impl(options)
 }));
@@ -53,7 +63,7 @@ describe('bubble sender name ready', () => {
     pendingTitles.clear();
   });
 
-  function makeHarness() {
+  function makeHarness(fields: Record<string, any> = {}) {
     const chat: any = {
       type: ChatType.Chat,
       peerId: PEER_ID,
@@ -71,7 +81,7 @@ describe('bubble sender name ready', () => {
       getMessage: (): undefined => undefined
     };
 
-    return makeRenderMessageHarness(ChatBubbles, chat, {onSolidMessageBodyLayout: () => {}});
+    return makeRenderMessageHarness(ChatBubbles, chat, {onSolidMessageBodyLayout: () => {}, ...fields});
   }
 
   function settled(promise: Promise<unknown>) {
@@ -83,7 +93,7 @@ describe('bubble sender name ready', () => {
     };
   }
 
-  async function renderGroupMessage(changes: Partial<Message.message> = {}) {
+  async function renderGroupMessage(changes: Partial<Message.message> = {}, fields?: Record<string, any>, originalMessage?: Message.message) {
     const message = {
       _: 'message',
       mid: 1,
@@ -98,8 +108,9 @@ describe('bubble sender name ready', () => {
     } as any as Message.message;
 
     const bubble = makeMessageBubble(PEER_ID, message.mid!);
-    const result = await makeHarness().renderMessage({
+    const result = await makeHarness(fields).renderMessage({
       message,
+      originalMessage,
       bubble,
       middleware: getMiddleware().get()
     });
@@ -118,6 +129,59 @@ describe('bubble sender name ready', () => {
     pendingTitles.get(SENDER_ID)!.resolve('Alice');
     expect(await loads()).toBe('fulfilled');
     expect(bubble.querySelector('.name')!.textContent).toContain('Alice');
+  });
+
+  test('a message of an anonymous admin has their title beside the group\'s name', async() => {
+    const {bubble} = await renderGroupMessage({
+      fromId: PEER_ID,
+      from_id: undefined,
+      post_author: 'Head of news'
+    }, {canShowRanks: true, ranks: new Map()});
+
+    expect(bubble.querySelector('.bubble-name-rank')?.textContent).toBe('Head of news');
+  });
+
+  test.each([
+    ['all', 'terms', 'Not available here'],
+    ['ios', 'terms', 'hello'],
+    ['all', 'sensitive', 'hello']
+  ])('a message withheld for %s with the reason %s reads: %s', async(platform, reason, shown) => {
+    const {bubble} = await renderGroupMessage({
+      restriction_reason: [{_: 'restrictionReason', platform, reason, text: 'Not available here'}],
+      reply_markup: {_: 'replyInlineMarkup', pFlags: {}, rows: [{_: 'keyboardInlineButtonRow', buttons: [
+        {_: 'keyboardInlineButton', text: 'Open', type: {_: 'inlineButtonTypeUrl', url: 'https://telegram.org'}}
+      ]}]}
+    } as any);
+    const withheld = shown !== 'hello';
+    const text = bubble.querySelector('.message')!.textContent;
+    expect(text).toContain(shown);
+    expect(text!.includes('hello')).toBe(!withheld);
+    expect(bubble.classList.contains('with-reply-markup')).toBe(!withheld);
+  });
+
+  test('a withheld message this client cannot show keeps its time and sender', async() => {
+    const {bubble} = await renderGroupMessage({
+      media: {_: 'messageMediaUnsupported'},
+      restriction_reason: [{_: 'restrictionReason', platform: 'all', reason: 'terms', text: 'Not available here'}]
+    } as any);
+    expect(bubble.querySelector('.message')!.textContent).toContain('Not available here');
+    expect(bubble.querySelector('.time')).not.toBeNull();
+    expect(bubble.classList.contains('hide-name')).toBe(false);
+  });
+
+  test.each([
+    ['its text was changed', 'hello', true],
+    ['its text was taken away', '', true],
+    ['its text is large emoji now', '\u{1F600}', true],
+    ['its text is the same', 'Before', false]
+  ])('an edit in the recent actions shows the text it had: %s', async(_name, message, shown) => {
+    const {bubble} = await renderGroupMessage({
+      message,
+      totalEntities: message === '\u{1F600}' ? [{_: 'messageEntityEmoji', offset: 0, length: 2, unicode: '1f600'}] : []
+    } as any, undefined, {_: 'message', pFlags: {}, message: 'Before'} as any);
+    const previous = bubble.querySelector('.message .reply');
+    expect(!!previous).toBe(shown);
+    if(shown) await vi.waitFor(() => expect(previous!.textContent).toContain('Before'));
   });
 
   test('a name that fails to render does not end the wait for the bubble\'s other loads', async() => {
@@ -215,6 +279,100 @@ describe('bubbleless broadcast unread', () => {
   });
 });
 
+describe('the forward button beside a channel post', () => {
+  const PEER_ID = -100 as PeerId;
+
+  beforeEach(() => {
+    peerTitle.impl = async() => 'Channel';
+  });
+
+  const makePost = (changes: Partial<Message.message> = {}) => ({
+    _: 'message',
+    mid: 7,
+    id: 7,
+    peerId: PEER_ID,
+    fromId: PEER_ID,
+    peer_id: {_: 'peerChannel', channel_id: PEER_ID.toChatId()},
+    date: 0,
+    views: 1,
+    message: 'a post',
+    ...changes,
+    pFlags: {post: true, out: true, ...changes.pFlags}
+  } as any as Message.message);
+
+  const SENDING = {pFlags: {is_outgoing: true}} as Partial<Message.message>;
+  const FAILED = {...SENDING, error: {type: 'UNKNOWN'}} as Partial<Message.message>;
+
+  async function renderPost(changes?: Partial<Message.message>, type = ChatType.Chat) {
+    const message = makePost(changes);
+    const bubble = makeMessageBubble(PEER_ID, message.mid!);
+    const chat: any = {
+      type,
+      peerId: PEER_ID,
+      isBroadcast: true,
+      isOurMessage: () => false,
+      isOutMessage: () => false,
+      isForwardOfForward: () => false,
+      fullPeer: (): undefined => undefined,
+      canSend: () => false,
+      canChooseTheme: () => false,
+      getPostAuthor: (): undefined => undefined,
+      getMessageByPeer: (): undefined => undefined,
+      appImManager: {customEmojiSize: undefined},
+      getMessage: (): undefined => undefined
+    };
+    await makeRenderMessageHarness(ChatBubbles, chat, {onSolidMessageBodyLayout: () => {}})
+    .renderMessage({message, bubble, middleware: getMiddleware().get()});
+    return bubble;
+  }
+
+  test('a scheduled post and one that failed to send have none, one being sent has it for later', async() => {
+    expect((await renderPost()).querySelector('.forward')).not.toBeNull();
+    expect((await renderPost(FAILED)).querySelector('.forward')).toBeNull();
+    expect((await renderPost(undefined, ChatType.Scheduled)).querySelector('.forward')).toBeNull();
+
+    const sending = await renderPost(SENDING);
+    expect(sending.querySelector('.forward')).not.toBeNull();
+    expect(sending.classList.contains('is-outgoing')).toBe(true);
+  });
+
+  test.each([
+    ['a sent post', undefined, 1],
+    ['a post being sent', SENDING, 0],
+    ['a post that failed to send', FAILED, 0]
+  ])('a press on it, %s, opens the forward window only when the server has the post', async(_, changes, times) => {
+    const message = makePost(changes);
+    const showForwardPopup = vi.fn();
+    registerHotReloadGuard({showForwardPopup});
+    const bubbles = constructChatBubbles(ChatBubbles, {
+      type: ChatType.Chat,
+      peerId: PEER_ID,
+      isPreview: false,
+      selection: {isSelecting: false},
+      container: document.createElement('div'),
+      log: logger('test', LogTypes.None),
+      getMessage: () => message
+    });
+    bubbles.managers = {appMessagesManager: {getMidsByMessage: async() => [message.mid]}} as any;
+
+    const bubble = makeMessageBubble(PEER_ID, message.mid!);
+    const button = document.createElement('div');
+    button.classList.add('bubble-beside-button', 'forward');
+    bubble.append(button);
+    document.body.append(bubble);
+    const event = new MouseEvent('click', {bubbles: true, cancelable: true});
+    button.dispatchEvent(event);
+
+    try {
+      await bubbles.onBubblesClick(event);
+      expect(showForwardPopup).toHaveBeenCalledTimes(times);
+      if(times) expect(showForwardPopup.mock.calls[0][0]).toEqual({[PEER_ID]: [message.mid]});
+    } finally {
+      delete (hotReloadGuard as any).showForwardPopup;
+    }
+  });
+});
+
 describe('hidden links game card', () => {
   const PEER_ID = 5 as PeerId;
 
@@ -240,7 +398,8 @@ describe('hidden links game card', () => {
     };
 
     const harness = makeRenderMessageHarness(ChatBubbles, chat, {
-      messageLinkPolicyState: {peerId: PEER_ID, peerSettings, forceHide: false, callbacks: new Set()}
+      messageLinkPolicyState: {peerId: PEER_ID, peerSettings, forceHide: false, callbacks: new Set()},
+      onSolidMessageBodyLayout: () => {}
     });
 
     return {harness, playGame};
@@ -274,7 +433,7 @@ describe('hidden links game card', () => {
 
     const card = bubble.querySelector<HTMLElement>('.webpage')!;
     const press = () => harness.dispatchWebPageClick(card, new MouseEvent('click', {bubbles: true, cancelable: true}));
-    return {bubble, card, press, playGame, message};
+    return {bubble, card, press, playGame, message, harness};
   }
 
   const knownSender = {_: 'peerSettings', pFlags: {}} as PeerSettings;
@@ -312,6 +471,21 @@ describe('hidden links game card', () => {
 
     press();
     expect(playGame).toHaveBeenCalledOnce();
+  });
+
+  test('a drawn bubble knows its buttons: an edit that changes them is not taken in place', async() => {
+    const makeMarkup = (text: string) => ({
+      _: 'replyInlineMarkup',
+      pFlags: {},
+      rows: [{_: 'keyboardInlineButtonRow', buttons: [{_: 'keyboardInlineButton', text, type: {_: 'inlineButtonTypeUrl', url: 'https://example.com'}}]}]
+    }) as any;
+    const {bubble, message, harness} = await renderGame(unknownSender, {reply_markup: makeMarkup('Before')});
+    // a part of the bubble that takes edits itself, as a poll does
+    harness.updateLocalOnEdit.set(bubble, () => {});
+    harness.updateSolidMessageBody = () => false;
+
+    expect(harness.editInPlace(bubble, {...message, reply_markup: makeMarkup('Before')})).toBe(true);
+    expect(harness.editInPlace(bubble, {...message, reply_markup: makeMarkup('After')})).toBe(false);
   });
 
   test('a game with a text of its own is drawn again once its sender turns out unknown', () => {
@@ -371,7 +545,7 @@ describe('poll chosen options', () => {
 
   const SINGLE_POLL: typeof POLL = {...POLL, pFlags: {...POLL.pFlags, multiple_choice: undefined}};
 
-  const messageWith = (poll: typeof POLL) => ({
+  const messageWith = (poll: typeof POLL, results: any = {_: 'pollResults', pFlags: {}}) => ({
     _: 'message',
     id: 5,
     pFlags: {},
@@ -379,7 +553,7 @@ describe('poll chosen options', () => {
     peer_id: GROUP,
     date: 1790000000,
     message: '',
-    media: {_: 'messageMediaPoll', pFlags: {}, poll, results: {_: 'pollResults', pFlags: {}}}
+    media: {_: 'messageMediaPoll', pFlags: {}, poll, results}
   });
 
   const pollWithAnswers = (answers: any[], poll = POLL) => ({
@@ -406,9 +580,11 @@ describe('poll chosen options', () => {
   afterEach(() => {
     delete (hotReloadGuard as any).rootScope;
     delete (hotReloadGuard as any).TranslatableMessageTsx;
+    delete (hotReloadGuard as any).AppPollResultsTab;
+    delete (hotReloadGuard as any).appSidebarRight;
   });
 
-  async function openPoll(poll = POLL, pFlags = {}) {
+  async function openPoll(poll = POLL, pFlags = {}, results?: any, fields?: Partial<Message.message>) {
     const requests: {method: string, params: any}[] = [];
     const tabEvents: any = new EventListenerBase();
     const updateHandlers: Record<string, (update: any) => void> = {};
@@ -436,7 +612,7 @@ describe('poll chosen options', () => {
     const managers = new Proxy({}, {get: (_, name) => name === 'appPollsManager' ? pollsManagerFromTab : silentManager});
     registerHotReloadGuard({rootScope: Object.assign(tabEvents, {managers, myId: MY_USER_ID}), TranslatableMessageTsx});
 
-    const message: any = structuredClone({...messageWith(poll), pFlags});
+    const message: any = structuredClone({...messageWith(poll, results), pFlags, ...fields});
     message.mid = message.id;
     message.peerId = message.peer_id.chat_id.toPeerId(true);
     message.fromId = message.from_id.user_id.toPeerId(false);
@@ -477,8 +653,94 @@ describe('poll chosen options', () => {
     };
 
     const votes = () => requests.filter(({method}) => method === 'messages.sendVote').map(({params}) => params.options.map(labelOfBytes));
-    return {bubble, receiveUpdate, tick, vote, votes};
+    return {bubble, bubbles, receiveUpdate, tick, vote, votes};
   }
+
+  test('a quiz answered right is saluted once, not with every vote of others', async() => {
+    const quiz = {...SINGLE_POLL, pFlags: {...SINGLE_POLL.pFlags, quiz: true}};
+    const {bubble, receiveUpdate, tick} = await openPoll(quiz as any);
+    const update = (voters: number, pFlags: any = {}) => receiveUpdate({
+      ...pollWithAnswers(quiz.answers, quiz as any),
+      results: {
+        _: 'pollResults',
+        pFlags,
+        total_voters: voters,
+        results: quiz.answers.map(({option}, idx) => ({_: 'pollAnswerVoters', pFlags: idx === 0 ? {chosen: true, correct: true} : {}, option, voters: idx === 0 ? voters : 0}))
+      }
+    });
+
+    salutes.count = 0;
+    tick('Nobody');
+    update(1);
+    await vi.waitFor(() => expect(salutes.count).toBe(1));
+
+    update(2);
+    update(3);
+    await pause(20);
+    expect(salutes.count).toBe(1);
+    expect(shown(bubble).length).toBe(quiz.answers.length);
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test('a vote that comes to an own poll on the screen is watched to be read', async() => {
+    const {bubble, bubbles, receiveUpdate} = await openPoll(POLL, {out: true});
+    const reobserve = bubbles.observer.reobserve = vi.fn();
+    expect(bubbles.unreadedContent.has(bubble)).toBe(false);
+
+    receiveUpdate({...pollWithAnswers(POLL.answers), results: {_: 'pollResults', pFlags: {has_unread_votes: true}}});
+    await vi.waitFor(() => expect(bubbles.unreadedContent.get(bubble)).toBe(5));
+    expect(reobserve).toHaveBeenCalledWith(bubble);
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test('a vote that comes to a poll is not watched on its forwarded copy', async() => {
+    const {bubble, bubbles, receiveUpdate} = await openPoll(POLL, {out: true}, undefined, {fwd_from: {_: 'messageFwdHeader', pFlags: {}, date: 1}});
+    const reobserve = bubbles.observer.reobserve = vi.fn();
+
+    receiveUpdate({...pollWithAnswers([...POLL.answers, addedAnswer('New', 6)]), results: {_: 'pollResults', pFlags: {has_unread_votes: true}}});
+    await vi.waitFor(() => expect(shown(bubble)).toContain('New'));
+    expect(reobserve).not.toHaveBeenCalled();
+    expect(bubbles.unreadedContent.has(bubble)).toBe(false);
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test('shows the voters of the poll pressed, over those of another one, and opens no second list of the same', async() => {
+    const tabs: any[] = [];
+    class ResultsTab {
+      pollId?: string;
+      async open(message: any) {
+        this.pollId = message.media.poll.id;
+        tabs.push(this);
+      }
+    }
+    const reveal = vi.fn();
+    registerHotReloadGuard({
+      AppPollResultsTab: ResultsTab as any,
+      appSidebarRight: {
+        getHistory: () => tabs,
+        createTab: () => new ResultsTab(),
+        reveal
+      } as any
+    });
+
+    const press = async(id: string) => {
+      const poll = {...POLL, id, pFlags: {...POLL.pFlags, public_voters: true, closed: true}};
+      const {bubble} = await openPoll(poll as any, {}, {
+        _: 'pollResults',
+        pFlags: {},
+        total_voters: 3,
+        results: [{_: 'pollAnswerVoters', pFlags: {}, option: POLL.answers[0].option, voters: 3}]
+      });
+      const footer = bubble.querySelector('.' + pollStyles.footerButton)!;
+      expect(footer.textContent).toContain('3');
+      const revealed = reveal.mock.calls.length;
+      click(footer);
+      await vi.waitFor(() => expect(reveal.mock.calls.length).toBe(revealed + 1));
+    };
+
+    await press('1');
+    await press('2');
+    expect(tabs.map(({pollId}) => pollId)).toEqual(['1', '2']);
+    await press('2');
+    expect(tabs).toHaveLength(2);
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
   test.each([
     ['above', 'First'],

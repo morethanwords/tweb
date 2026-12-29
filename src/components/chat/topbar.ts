@@ -573,7 +573,7 @@ export default class ChatTopbar {
       onClick: () => {
         this.chat.appImManager.toggleViewAsMessages(this.peerId, false);
       },
-      verify: () => this.peerId === rootScope.myId && !this.chat.threadId && !this.chat.appSettings.savedAsForum
+      verify: () => this.peerId === rootScope.myId && !this.chat.threadId && !this.chat.appState.savedAsForum
     }, {
       icon: 'message',
       text: 'ChannelDirectMessages.ViewChats',

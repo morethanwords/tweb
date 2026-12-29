@@ -6,13 +6,13 @@ import pause from '@helpers/schedulers/pause';
 import type {Message, MessageReplyHeader} from '@layer';
 import type {MessageRender as MessageRenderType} from '@components/chat/messageRender';
 
-const mirror = vi.hoisted(() => ({original: undefined as any, album: [] as any[]}));
+const mirror = vi.hoisted(() => ({original: undefined as any, scheduled: undefined as any, album: [] as any[]}));
 const quotes = vi.hoisted(() => ({made: [] as {container: HTMLElement, options: any}[], hold: undefined as Promise<void> | undefined}));
 
 vi.mock('@lib/apiManagerProxy', () => ({default: {
   addEventListener: () => {},
   getState: () => Promise.resolve({}),
-  getMessageByPeer: () => mirror.original,
+  getMessageByPeerOrScheduled: (_peerId: PeerId, _mid: number, isScheduled?: boolean) => isScheduled ? mirror.scheduled : mirror.original,
   getMessagesByGroupedId: () => mirror.album
 }}));
 const titles = vi.hoisted(() => ({hold: undefined as Promise<void> | undefined}));
@@ -94,13 +94,13 @@ const common = {
   isOut: false
 };
 
-async function render(bubble: HTMLElement) {
+async function render(bubble: HTMLElement, message = makeReply()) {
   const content = bubble.querySelector<HTMLElement>('.bubble-content')!;
   return MessageRender.setReply({
     ...common,
     bubble,
     bubbleContainer: content,
-    message: makeReply(),
+    message,
     needUpdate: [],
     appendCallback: (container) => content.prepend(container)
   });
@@ -109,6 +109,16 @@ async function render(bubble: HTMLElement) {
 function refresh(bubble: HTMLElement, swap: (callback: () => void) => void) {
   return MessageRender.setReply({...common, bubble, message: makeReply(), needUpdate: [], fromUpdate: true, swap});
 }
+
+test('a scheduled message that answers another scheduled one quotes it, not its namesake in the history', async() => {
+  quotes.made.length = 0;
+  mirror.original = makeOriginal();
+  mirror.scheduled = makeOriginal({message: 'Scheduled'});
+  const message = makeReply();
+  (message.reply_to as MessageReplyHeader.messageReplyHeader).pFlags.reply_to_scheduled = true;
+  await render(makeBubble(), message);
+  expect(quotes.made.map(({options}) => options.message)).toEqual([mirror.scheduled]);
+});
 
 describe('a reply quote refreshed', () => {
   beforeEach(() => {

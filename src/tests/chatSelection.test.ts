@@ -153,6 +153,8 @@ const createInteractionHarness = (type?: ChatType) => {
     text,
     thirdItem,
     selection,
+    input,
+    root,
     drag
   };
 };
@@ -403,6 +405,24 @@ describe('an album with withheld parts, which have no element', () => {
     selection.toggleByElement(album);
     expect(selection.getSelectedMids()).toEqual([]);
     await flushPromises();
+  });
+});
+
+describe('a selection begun right after another', () => {
+  it('keeps its plate when the end of the previous one comes later', async() => {
+    const {text, root, input, selection} = createInteractionHarness();
+    selection.toggleByElement(text);
+    await flushPromises();
+
+    let endPrevious!: () => void;
+    input.center.mockReturnValueOnce(new Promise<void>((resolve) => endPrevious = resolve));
+    selection.enterReportSelection({option: new Uint8Array([1])});
+    await flushPromises();
+    endPrevious();
+    await flushPromises();
+
+    expect(root.classList.contains('is-selecting')).toBe(true);
+    expect(input.chatInput.classList.contains('is-selecting')).toBe(true);
   });
 });
 

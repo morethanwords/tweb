@@ -397,6 +397,15 @@ export class ChatReactionsMenu {
     return recentReactionsPromise ? [topReactionsSlicedPromise, recentReactionsPromise] : [topReactionsSlicedPromise];
   };
 
+  private canReactWith = ({docId, emoji}: AppEmoji) => {
+    if(docId) {
+      return true;
+    }
+
+    const emoticon = cleanEmoji(emoji);
+    return !!this.availableReactions?.some(({reaction, pFlags}) => reaction === emoticon && !pFlags.inactive);
+  };
+
   private onMoreClick = (e: MouseEvent) => {
     cancelEvent(e);
 
@@ -448,22 +457,8 @@ export class ChatReactionsMenu {
       searchFetcher: this.isEffects ? async(q) => {
         const availableEffects = await this.managers.appReactionsManager.searchAvailableEffects({q});
         return this.splitAvailableEffects(availableEffects);
-      } : async(q) => {
-        const emojis = await this.managers.appEmojiManager.prepareAndSearchEmojis({q, limit: Infinity, minChars: 1, addCustom: true});
-        return {
-          emojis: emojis.filter((emoji) => {
-            if(!emoji.docId) {
-              if(this.availableReactions) {
-                return this.availableReactions.some((availableReaction) => availableReaction.reaction === emoji.emoji);
-              }
-
-              return false;
-            }
-
-            return true;
-          })
-        };
-      },
+      } : undefined,
+      emojiFilter: this.isEffects ? undefined : this.canReactWith,
       groupFetcher: this.isEffects ? async(emojiGroup) => {
         const availableEffects = await this.managers.appReactionsManager.searchAvailableEffects({emoticon: (emojiGroup as EmojiGroup.emojiGroup).emoticons});
         return this.splitAvailableEffects(availableEffects);

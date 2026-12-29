@@ -45,7 +45,8 @@ export function getWeekDays() {
 }
 
 export function getMonths() {
-  const dateTimeFormat = I18n.getDateTimeFormat({month: 'long'});
+  // * the names go with Gregorian numbers, while Persian dates are in the solar Hijri calendar by default
+  const dateTimeFormat = I18n.getDateTimeFormat({month: 'long', calendar: 'gregory'});
   // The middle of each month in local time, as the formatter reads it: a UTC midnight on
   // January 1st is still December west of Greenwich, and stepping that 31st skipped February.
   const out: string[] = [];
@@ -170,15 +171,14 @@ export function formatFullSentTimeRaw(timestamp: number, options: FormatFullSent
 
   const date = new Date();
   const time = new Date(timestamp * 1000);
-  const now = date.getTime() / 1000 | 0;
-  const diff = now - timestamp;
+  const yesterday = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
 
   const timeEl = options.combined ? undefined : formatTime(time);
 
   let dateEl: HTMLElement;
-  if(!options.noToday && diff < ONE_DAY && date.getDate() === time.getDate()) {
+  if(!options.noToday && isSameDay(date, time)) {
     dateEl = i18n(options.capitalize ? 'Date.Today' : 'Peer.Status.Today');
-  } else if(!options.noToday && diff > 0 && diff < (ONE_DAY * 2) && new Date(date.getTime() - ONE_DAY * 1000).getDate() === time.getDate()) {
+  } else if(!options.noToday && isSameDay(yesterday, time)) {
     dateEl = i18n(options.capitalize ? 'Yesterday' : 'Peer.Status.Yesterday');
 
     if(options.capitalize) {
@@ -298,14 +298,14 @@ export function fillTipDates(query: string, dates: DateData[]) {
     const year = date.getFullYear();
     const month = date.getMonth();
     const day = date.getDate();
+    date.setFullYear(year, month, day - 1);
+    date.setHours(0, 0, 0);
+
+    const minDate = date.getTime();
     date.setFullYear(year, month, day);
     date.setHours(0, 0, 0);
 
-    const minDate = date.getTime() - 86400000;
-    date.setFullYear(year, month, day + 1);
-    date.setHours(0, 0, 0);
-
-    const maxDate = date.getTime() - 86400001;
+    const maxDate = date.getTime() - 1;
     dates.push({
       title: capitalizeFirstLetter(I18n.format('Yesterday', true)),
       minDate,
@@ -322,7 +322,7 @@ export function fillTipDates(query: string, dates: DateData[]) {
     const distance = dayOfWeek - currentDay;
     date.setDate(date.getDate() + distance);
     if(date.getTime() > now) {
-      date.setTime(date.getTime() - 604800000);
+      date.setDate(date.getDate() - 7);
     }
     const year = date.getFullYear()
     const month = date.getMonth();
@@ -577,7 +577,7 @@ function formatterYearMax(timestamp: number) {
 
 function formatWeekLong(timestamp: number) {
   const date = new Date(timestamp);
-  return daysLocalized[date.getDay()];
+  return daysLocalized[(date.getDay() + 6) % 7];
 }
 
 function validDateForMonth(day: number, month: number) {

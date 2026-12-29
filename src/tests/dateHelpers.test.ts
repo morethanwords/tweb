@@ -1,4 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
+const mocks = vi.hoisted(() => ({locale: 'en'}));
 // A fresh formatter per call, so each one picks up the timezone the test sets.
 vi.mock('@lib/langPack', async(importOriginal) => {
   const actual = await importOriginal<typeof import('@lib/langPack')>();
@@ -6,12 +7,44 @@ vi.mock('@lib/langPack', async(importOriginal) => {
     ...actual,
     default: {
       ...actual.default,
-      getDateTimeFormat: (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', options)
+      getDateTimeFormat: (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(mocks.locale, options)
     }
   };
 });
 
-import {DateData, earliestSelectableMinuteMs, fillTipDates, getMonths, getWeekDays, getWeekNumber, MILLIS_IN_MINUTE} from '@helpers/date';
+import {DateData, earliestSelectableMinuteMs, fillLocalizedDates, fillTipDates, formatDateAccordingToTodayNew, formatFullSentTimeRaw, getMonths, getWeekDays, getWeekNumber, MILLIS_IN_MINUTE} from '@helpers/date';
+import restoreTimeZone from '@/tests/helpers/timeZone';
+
+describe('today', () => {
+  const seconds = (date: Date) => date.getTime() / 1000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 10, 14, 0));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test.each([
+    ['later today', new Date(2026, 10, 10, 23, 0), true],
+    ['earlier today', new Date(2026, 10, 10, 0, 5), true],
+    ['the same day of the next month', new Date(2026, 11, 10, 14, 0), false],
+    ['the same day of the last month', new Date(2026, 9, 10, 14, 0), false]
+  ])('%s', (_, date, isToday) => {
+    const {dateEl} = formatFullSentTimeRaw(seconds(date));
+    expect(dateEl.textContent!.includes('10')).toBe(!isToday);
+    expect(formatDateAccordingToTodayNew(date).textContent!.includes(':')).toBe(isToday);
+  });
+
+  test('yesterday is the whole day before, and no other', () => {
+    const dayText = (date: Date) => formatFullSentTimeRaw(seconds(date)).dateEl.textContent;
+    const isYesterday = (date: Date) => dayText(date) === dayText(new Date(2026, 10, 9, 14));
+    expect(isYesterday(new Date(2026, 10, 9, 0, 0))).toBe(true);
+    expect(isYesterday(new Date(2026, 10, 8, 23, 59))).toBe(false);
+    expect(isYesterday(new Date(2026, 9, 9, 14))).toBe(false);
+  });
+});
 
 describe('earliestSelectableMinuteMs', () => {
   const t = (m: number, s = 0) => (m * 60 + s) * 1000;
@@ -111,10 +144,7 @@ describe('getWeekNumber', () => {
 describe('localized date names', () => {
   const ZONES = ['America/Los_Angeles', 'UTC', 'Asia/Tokyo'];
 
-  const tz = process.env.TZ;
-  afterEach(() => {
-    process.env.TZ = tz;
-  });
+  restoreTimeZone();
 
   describe('getWeekDays', () => {
     // OpeningHours.getDaysHours expects Monday at index zero in every time zone.
@@ -133,5 +163,46 @@ describe('localized date names', () => {
         'July', 'August', 'September', 'October', 'November', 'December'
       ]);
     });
+  });
+});
+
+test('the months of a Persian reader are those of the Gregorian numbers they stand at', () => {
+  mocks.locale = 'fa';
+  try {
+    expect([getMonths()[0], getMonths()[11]]).toEqual(['ژانویه', 'دسامبر']);
+  } finally {
+    mocks.locale = 'en';
+  }
+});
+
+describe('a day looked for by its name', () => {
+  restoreTimeZone();
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('is a week before though the clocks went forward in it', () => {
+    process.env.TZ = 'America/New_York';
+    vi.useFakeTimers({now: new Date(2026, 2, 9, 0, 30)});
+    fillLocalizedDates();
+    const dates: DateData[] = [];
+    fillTipDates('tuesday', dates);
+    const from = new Date(dates[0].minDate);
+    expect([from.getMonth(), from.getDate()]).toEqual([2, 3]);
+  });
+
+  test.each([
+    ['monday', 21],
+    ['thursday', 24],
+    ['sunday', 20]
+  ])('%s is the last one there was', (name, day) => {
+    vi.useFakeTimers({now: new Date(2026, 11, 24, 15)});
+    fillLocalizedDates();
+    const dates: DateData[] = [];
+    fillTipDates(name, dates);
+    expect(dates).toHaveLength(1);
+    expect(dates[0].title.toLowerCase()).toBe(name);
+    const from = new Date(dates[0].minDate);
+    expect([from.getMonth(), from.getDate()]).toEqual([11, day]);
   });
 });

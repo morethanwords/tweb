@@ -5,7 +5,6 @@ import Sortable, {DRAG_SLACK, PRESSABLE_DRAG_THRESHOLD} from '@helpers/dom/sorta
 import {Middleware} from '@helpers/middleware';
 import {ReadingManagers} from '@lib/managers';
 import {logger} from '@lib/logger';
-import toastError from '@components/toastError';
 import movePinnedKey, {PinnedKey} from '@appManagers/utils/dialogs/movePinnedKey';
 
 /** A press on a row opens the chat (or toggles it in selection), so a drag starts only after the pointer travels; on touch a long press drags a pinned chat in selection mode. */
@@ -17,7 +16,7 @@ export const REORDERABLE_LIST_CLASS_NAME = 'is-reorderable';
 
 const log = logger('PINNED-REORDER');
 
-export default function attachPinnedDialogsReorder({list, scrollable, middleware, sortedList, managers, getFilterId, getDialogKey, canReorder}: {
+export default function attachPinnedDialogsReorder({list, scrollable, middleware, sortedList, managers, getFilterId, getDialogKey, canReorder, isAllowed}: {
   list: HTMLElement,
   scrollable: ScrollableBase,
   middleware: Middleware,
@@ -25,7 +24,9 @@ export default function attachPinnedDialogsReorder({list, scrollable, middleware
   managers: ReadingManagers,
   getFilterId: () => number,
   getDialogKey: (element: HTMLElement) => PinnedKey,
-  canReorder?: () => boolean
+  canReorder?: () => boolean,
+  // a right to it, which leaves the rows as they look: `canReorder` puts a handle in place of their time and counter
+  isAllowed?: () => boolean
 }) {
   list.classList.toggle(REORDERABLE_LIST_CLASS_NAME, !!canReorder?.());
 
@@ -36,7 +37,7 @@ export default function attachPinnedDialogsReorder({list, scrollable, middleware
     threshold: PRESSABLE_DRAG_THRESHOLD,
     moveInDom: false,
     sortableClassName: PINNED_DIALOG_CLASS_NAME,
-    enabled: canReorder,
+    enabled: () => isAllowed?.() !== false && canReorder?.() !== false,
     onSort: (prevIdx, newIdx, {items, from, to}) => {
       const filterId = getFilterId();
       const keys = items.map(getDialogKey);
@@ -51,8 +52,11 @@ export default function attachPinnedDialogsReorder({list, scrollable, middleware
 
       pinnedOrderAfterDrag({managers, filterId, key: keys[from], reordered, to}).then(
         (order) => managers.appMessagesManager.reorderPinnedDialogs({filterId, order})
-        // the managers own the state now; a refused request is theirs to reconcile
-        .catch((err) => log.error('the pinned order was not saved', err)),
+        .catch((err) => {
+          // * a folder whose pins have changed meanwhile refuses the order before it touches anything: no event puts the rows back
+          revert?.();
+          log.error('the pinned order was not saved', err);
+        }),
         (err) => {
           log.warn('not reordering the pinned dialogs:', err);
           revert?.();

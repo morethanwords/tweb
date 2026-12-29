@@ -1157,7 +1157,11 @@ export default function TopbarSearch(props: {
         if(!props.onDatePick) return;
         showDatePickerPopup({
           initDate: new Date(),
-          onPick: props.onDatePick
+          onPick: (timestamp) => {
+            // on a phone the list covers the chat that jumps
+            setShowingSmallResults(false);
+            props.onDatePick?.(timestamp);
+          }
         });
       }}
     />

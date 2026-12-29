@@ -59,6 +59,19 @@ describe('a text that replies to a message of another chat', () => {
     expect(header._).toBe('messageReplyHeader');
     expect(header.quote_text).toBeUndefined();
   });
+
+  test.each([[50], [MID]])('is in the topic of the chat it goes to: topic %s', (topicId) => {
+    const {manager} = makeReplyingManager();
+    (manager as any).appPeersManager.isForum = (id: PeerId) => id === peerId;
+    const header = (manager as any).generateReplyHeader(peerId, {
+      _: 'inputReplyToMessage',
+      reply_to_msg_id: MID,
+      reply_to_peer_id: inputPeer,
+      top_msg_id: topicId
+    });
+    expect(header.pFlags.forum_topic).toBe(true);
+    expect(header.reply_to_top_id).toBe(topicId);
+  });
 });
 
 describe('the reply being typed', () => {

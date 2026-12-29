@@ -960,7 +960,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return this.loadDialogsDeferred;
   }
 
-  public attachPinnedReorder(canReorder?: () => boolean) {
+  public attachPinnedReorder(canReorder?: () => boolean, isAllowed?: () => boolean) {
     return attachPinnedDialogsReorder({
       list: this.sortedList.list,
       scrollable: this.scrollable,
@@ -969,7 +969,8 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       managers: this.managers,
       getFilterId: () => this.getFilterId(),
       getDialogKey: (element) => this.getDialogKeyFromElement(element),
-      canReorder
+      canReorder,
+      isAllowed
     });
   }
 

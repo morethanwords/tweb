@@ -165,8 +165,9 @@ export default function showStickersPopup(
       return {container, headerRow, updateAdded: setUpdateAdded, itemsContainer};
     };
 
-    const onStickersClick = async(e: MouseEvent) => {
-      if(!chatInput?.chat.peerId) return;
+    const onStickersClick = wrapAsyncClickHandler(async(e: MouseEvent) => {
+      // the popup still takes presses while it fades out: the second of a double click would send again
+      if(!show() || !chatInput?.chat.peerId) return;
 
       const target = findUpClassName(e.target, 'sticker-set-sticker') || findUpClassName(e.target, 'custom-emoji');
       if(!target) return;
@@ -183,7 +184,7 @@ export default function showStickersPopup(
         shouldHide = await chatInput.sendMessageWithDocument({document: docId, target});
       }
       if(shouldHide) handle.hide();
-    };
+    });
 
     const loadStickerSet = async() => {
       const inputs = toArray(stickerSetInput);

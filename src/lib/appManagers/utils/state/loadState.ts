@@ -522,6 +522,44 @@ function moveAiSendStylesToAccounts(loaded: LoadStateResult[]) {
   }
 }
 
+// These say nothing of whose they are: every account signed in takes what it showed so far. All of them at once, so with one unreadable they wait for the next start
+function moveChatSettingsToAccounts(loaded: LoadStateResult[]) {
+  const accounts = loaded.filter(({userId}) => userId);
+  if(accounts.some(({unreadable}) => unreadable)) {
+    return;
+  }
+
+  const {savedAsForum, translations, stickers} = loaded[0].common.settings;
+  const kept = {
+    translationLanguages: translations.peers,
+    translatedPeers: translations.enabledPeers,
+    hiddenGroupSets: stickers.hiddenGroupSets,
+    hiddenGroupEmojiSets: stickers.hiddenGroupEmojiSets
+  };
+
+  for(const {state, pushedKeys} of accounts) {
+    if(savedAsForum) {
+      state.savedAsForum = true;
+      pushedKeys.add('savedAsForum');
+    }
+
+    for(const key of Object.keys(kept) as (keyof typeof kept)[]) {
+      if(Object.keys(kept[key]).length) {
+        Object.assign(state[key], {...kept[key], ...state[key]});
+        pushedKeys.add(key);
+      }
+    }
+  }
+
+  for(const {common: {settings}} of loaded) {
+    settings.savedAsForum = false;
+    settings.translations.peers = {};
+    settings.translations.enabledPeers = {};
+    settings.stickers.hiddenGroupSets = {};
+    settings.stickers.hiddenGroupEmojiSets = {};
+  }
+}
+
 function deleteOldDatabase() {
   return IDB.deleteDatabaseByName(getOldDatabaseState().name);
 }
@@ -587,6 +625,7 @@ async function loadStateForAllAccounts() {
   const [...rest] = await restPromise;
 
   moveAiSendStylesToAccounts([stateForFirstAccount, ...rest]);
+  moveChatSettingsToAccounts([stateForFirstAccount, ...rest]);
   // * settings that could not be read are not written over with the defaults they were taken for
   stateForFirstAccount.settingsChange = commonStateStorage.isAvailable() ? {
     keys: changedDeepPaths(settingsRead, stateForFirstAccount.common.settings),

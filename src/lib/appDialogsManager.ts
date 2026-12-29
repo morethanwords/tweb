@@ -61,6 +61,7 @@ import getMessageForReplyContent from '@components/wrappers/messageForReplyConte
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import isMessageRestricted, {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
 import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
+import getGroupedText from '@appManagers/utils/messages/getGroupedText';
 import getMessageSenderPeerIdOrName from '@appManagers/utils/messages/getMessageSenderPeerIdOrName';
 import wrapStickerEmoji from '@components/wrappers/stickerEmoji';
 import getProxiedManagers from '@lib/getProxiedManagers';
@@ -2410,6 +2411,8 @@ export class AppDialogsManager {
     const media = lastMessage && getMediaFromMessage(lastMessage, true);
     const messageMedia = message?.media as MessageMedia.messageMediaPhoto | MessageMedia.messageMediaDocument;
     const draftContent = draftMessage && getMessageForReplyContent(draftMessage);
+    // * the row shows the album's caption, which is not always the last message's
+    const captioned = message?.grouped_id ? getGroupedText(apiManagerProxy.getMessagesByGroupedId(message.grouped_id)) : undefined;
 
     return [
       options.peerId,
@@ -2432,6 +2435,8 @@ export class AppDialogsManager {
       lastMessage?.date,
       // * a hint's preview is the post without its album
       message?.grouped_id,
+      captioned?.message,
+      captioned?.edit_date,
       message?.edit_date,
       message?.fromId,
       message?.fwdFromId,

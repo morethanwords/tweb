@@ -2,6 +2,7 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import makeError from '@helpers/makeError';
 import pause from '@helpers/schedulers/pause';
 import {
+  Message,
   MessageEntity,
   MessagesTranslatedRichMessage,
   MessagesTranslatedText,
@@ -12,9 +13,12 @@ import {
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import type {ReferenceContext} from '@lib/storages/references';
+import {flattenRichMessageContent} from '@lib/richMessage';
 import type {InvokeApiOptions} from '@types';
 
+// tdesktop's kRequestCountLimit and kRequestLengthLimit
 const MAX_MESSAGES_PER_REQUEST = 20;
+const MAX_LENGTH_PER_REQUEST = 24 * 1024;
 
 export default class AppTranslationsManager extends AppManager {
   private translateTextBatch: {
@@ -214,16 +218,24 @@ export default class AppTranslationsManager extends AppManager {
     map: Map<T, MaybeDeferredPromise<V>>,
     request: (keys: T[]) => Promise<V[]>,
     processValue?: (value: V, key: T) => V,
-    noCaching?: boolean
+    noCaching?: boolean,
+    getLength?: (key: T) => number
   ) {
     if(!map || ![...map.values()].some((value) => value instanceof Promise)) {
       return;
     }
 
     return pause(0).then(async() => {
-      const doingEntries = [...map.entries()]
-      .filter(([, value]) => value instanceof Promise)
-      .slice(0, MAX_MESSAGES_PER_REQUEST);
+      const doingEntries: [T, MaybeDeferredPromise<V>][] = [];
+      let length = 0;
+      for(const entry of map) {
+        if(!(entry[1] instanceof Promise)) continue;
+        length += getLength?.(entry[0]) ?? 0;
+        if(doingEntries.length && length > MAX_LENGTH_PER_REQUEST) break;
+        doingEntries.push(entry);
+        if(doingEntries.length === MAX_MESSAGES_PER_REQUEST) break;
+      }
+
       if(!doingEntries.length) {
         return;
       }
@@ -284,9 +296,15 @@ export default class AppTranslationsManager extends AppManager {
     lang: string,
     map: Map<any, MaybeDeferredPromise<TextWithEntities>>,
     getParams: (keys: T[]) => Partial<MessagesTranslateText>,
-    noCaching?: boolean
+    noCaching?: boolean,
+    getLength?: (key: T) => number
   ) {
-    return this.batchValues(map, (keys) => this.invokeTranslateText(getParams(keys), lang), this.processTextWithEntities, noCaching);
+    return this.batchValues(map, (keys) => this.invokeTranslateText(getParams(keys), lang), this.processTextWithEntities, noCaching, getLength);
+  }
+
+  private getMessageLength(peerId: PeerId, mid: number) {
+    const message = this.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message | undefined;
+    return (message?.rich_message ? flattenRichMessageContent(message.rich_message).text : message?.message ?? '').length;
   }
 
   private invokeTranslateText(params: Partial<MessagesTranslateText>, lang: string, options?: InvokeApiOptions) {
@@ -341,7 +359,7 @@ export default class AppTranslationsManager extends AppManager {
     const promise = this.batchTranslation<number>(lang, map, (mids) => ({
       peer: this.appPeersManager.getInputPeerById(peerId),
       id: mids.map((mid) => getServerMessageId(mid) ?? 0)
-    }));
+    }), undefined, (mid) => this.getMessageLength(peerId, mid));
     promise && batch.messagesPromises.set(peerId, promise);
     const release = () => {
       this.releaseMessageBatch(batch, peerId, promise);
@@ -359,7 +377,7 @@ export default class AppTranslationsManager extends AppManager {
     const map = batch.text;
     const promise = this.batchTranslation<string>(lang, map, (keys) => ({
       text: keys.map((key) => ({entities: [], ...JSON.parse(key)}))
-    }), true);
+    }), true, (key) => JSON.parse(key).text.length);
     promise && (batch.textPromise = promise);
     const release = () => {
       if(batch.textPromise === promise) {
@@ -391,7 +409,7 @@ export default class AppTranslationsManager extends AppManager {
     }, (richMessage, mid) => this.appMessagesManager.processRichMessage(
       richMessage,
       this.getRichMessageTranslationReferenceContext(peerId, mid, lang)
-    ));
+    ), undefined, (mid) => this.getMessageLength(peerId, mid));
     promise && batch.messagesPromises.set(peerId, promise);
     const release = () => {
       this.releaseMessageBatch(batch, peerId, promise);

@@ -64,7 +64,10 @@ export class GroupForumTab extends ForumTab {
     this.scrollable.append(list);
     autonomousList.bindScrollable();
 
-    autonomousList.attachPinnedReorder();
+    autonomousList.attachPinnedReorder(undefined, () => {
+      const chat = apiManagerProxy.getChat(this.peerId.toChatId());
+      return !!chat && hasOwnAdminRight(chat, 'manage_topics');
+    });
 
     const getMembershipAction = () => {
       return getGroupForumMembershipAction(

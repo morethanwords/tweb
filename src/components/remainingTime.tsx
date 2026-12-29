@@ -1,3 +1,4 @@
+import eachTimeout from '@helpers/eachTimeout';
 import formatDuration from '@helpers/formatDuration';
 import toHHMMSS from '@helpers/string/toHHMMSS';
 import {Accessor, createEffect, createMemo, createSignal, JSX, onCleanup} from 'solid-js';
@@ -6,6 +7,7 @@ import {wrapFormattedDuration} from './wrappers/wrapDuration';
 
 const hourInSeconds = 60 * 60;
 const minuteInSeconds = 60;
+// a minute more than the hour: above it the time is looked at once a minute
 const updateTimerFrom = hourInSeconds + minuteInSeconds;
 
 type Props = {
@@ -14,16 +16,16 @@ type Props = {
 };
 
 export const RemainingTime = (props: Props) => {
-  const [shouldUpdateTimer, setShouldUpdateTimer] = createSignal(false);
+  const [updateStep, setUpdateStep] = createSignal(0);
 
-  const nowMillis = useNowMillis(shouldUpdateTimer);
+  const nowMillis = useNowMillis(updateStep);
   const nowSeconds = createMemo(() => Math.floor(nowMillis() / 1000));
 
   const finishesAtSeconds = createMemo(() => props.finishTimestamp);
   const remainingSeconds = createMemo(() => Math.max(0, finishesAtSeconds() - nowSeconds()) || 0);
 
   createEffect(() => {
-    setShouldUpdateTimer(0 < remainingSeconds() && remainingSeconds() < updateTimerFrom);
+    setUpdateStep(!remainingSeconds() ? 0 : (remainingSeconds() < updateTimerFrom ? 1 : minuteInSeconds) * 1000);
   });
 
   const formattedTime = createMemo(() => {
@@ -36,30 +38,16 @@ export const RemainingTime = (props: Props) => {
   return props.children(formattedTime);
 };
 
-function useNowMillis(shouldUpdate: Accessor<boolean>) {
+function useNowMillis(updateStep: Accessor<number>) {
   const [now, setNow] = createSignal(Date.now());
 
   createEffect(() => {
-    if(!shouldUpdate()) {
+    const step = updateStep();
+    if(!step) {
       return;
     }
 
-    let timeout: number;
-
-    function scheduleNext() {
-      const now = Date.now();
-      const msPart = now % 1000;
-      const left = 1000 - msPart;
-
-      setNow(now);
-      timeout = self.setTimeout(scheduleNext, left);
-    }
-
-    scheduleNext();
-
-    onCleanup(() => {
-      self.clearTimeout(timeout);
-    });
+    onCleanup(eachTimeout(() => setNow(Date.now()), () => step - Date.now() % step));
   });
 
   return now;

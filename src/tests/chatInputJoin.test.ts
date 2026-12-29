@@ -59,6 +59,71 @@ test('restores the composer after joining a forum topic and offers Join after le
   expect(await input.getNeededFakeContainer()).toBe(controlContainer);
 });
 
+describe('a message being edited', () => {
+  const blockedBot = () => {
+    const made = setup({peerId: (100).toPeerId(), threadId: 0});
+    Object.assign(made.chat, {isForum: false, isUserBlocked: true, isStartButtonNeeded: async() => true});
+    return made;
+  };
+
+  test.each([
+    ['Join', () => setup()],
+    ['Unblock and Start of a blocked bot', blockedBot]
+  ] as const)('has the field in place of %s, which is back after', async(_, make) => {
+    const {input, controlContainer} = make();
+    input.canSendPlain = () => true;
+    input.editMsgId = 5;
+    expect(await input.getNeededFakeContainer()).toBeUndefined();
+    // * a double click on another message would take the typed edit away
+    expect(input.canTypePlain()).toBe(true);
+    expect(input.canReplyByGesture()).toBe(false);
+    expect(input.isEditInPlaceOfButton).toBe(true);
+    input.editMsgId = undefined;
+    expect(input.isEditInPlaceOfButton).toBe(false);
+    expect(await input.getNeededFakeContainer()).toBe(controlContainer);
+  });
+
+  test('can give way to a reply where the field is there without it', async() => {
+    const {input} = setup({flags: {forum: undefined}});
+    input.canSendPlain = () => true;
+    input.editMsgId = 5;
+    await input.getNeededFakeContainer();
+    expect(input.canReplyByGesture()).toBe(true);
+    expect(input.isEditInPlaceOfButton).toBe(false);
+  });
+
+  test('has it too when the edit begins while what stands there is being asked', async() => {
+    const {input} = setup();
+    const needed = input.getNeededFakeContainer();
+    input.editMsgId = 5;
+    expect(await needed).toBeUndefined();
+  });
+
+  test.each([
+    ['the list of pinned messages', {type: ChatType.Pinned}],
+    ['another chat\'s messages in Saved Messages', {type: ChatType.Saved}],
+    ['a chat that takes messages from Premium users only', {peerId: (100).toPeerId(), isPremiumRequired: true}]
+  ])('has no field in %s', async(_, fields) => {
+    const {input, chat, controlContainer} = setup();
+    Object.assign(chat, fields);
+    input.editMsgId = 5;
+    expect(await input.getNeededFakeContainer()).toBe(controlContainer);
+  });
+});
+
+test('a selection begun while the plate is being asked for keeps its own', async() => {
+  const {input, chat} = setup();
+  const fakeSelectionWrapper = document.createElement('div');
+  const _center = vi.fn();
+  Object.assign(input, {fakeSelectionWrapper, _center});
+
+  const centered = input.center();
+  Object.assign(chat, {selection: {isSelecting: true}});
+  await centered;
+
+  expect(_center).toHaveBeenCalledWith(fakeSelectionWrapper, false);
+});
+
 test('keeps the join request action in a forum topic', async() => {
   const {input, controlContainer} = setup({flags: {join_request: true}});
   expect(input.getJoinButtonType()).toBe('request');
@@ -75,8 +140,8 @@ test.each([true, false])('keeps Join at the group root (forum: %s)', (forum) => 
   expect(input.getJoinButtonType()).toBe('join');
 });
 
-test('keeps the composer for channel comments that allow non-members to send', async() => {
-  const {input} = setup({flags: {forum: undefined}});
+test.each([undefined, true] as const)('keeps the composer for channel comments that allow non-members to send (join by request: %s)', async(join_request) => {
+  const {input} = setup({flags: {forum: undefined, join_request}});
   expect(input.getJoinButtonType()).toBeUndefined();
   expect(await input.getNeededFakeContainer()).toBeUndefined();
 });

@@ -150,9 +150,9 @@ const PollOptionFullField = (props: {
   const value = () => props.mappedItem.option.text;
 
   const isDuplicate = createMemo(() => {
-    const text = value();
+    const text = value().trim();
     if(!text) return false;
-    return store.pollOptions.filter((option) => option.text === text).length > 1;
+    return store.pollOptions.filter((option) => option.text.trim() === text).length > 1;
   });
 
   const noIcon = createMemo(() => store.pollOptions.length === 2 && !props.mappedItem.option.text && props.index === 0);

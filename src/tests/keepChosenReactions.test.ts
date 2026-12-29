@@ -1,6 +1,6 @@
 import keepChosenReactions from '@appManagers/utils/reactions/keepChosenReactions';
 import {chosenCount, count, fire, heart, like, reactionsOf} from '@/tests/helpers/reactions';
-import type {ReactionCount} from '@layer';
+import type {MessagePeerReaction, Reaction, ReactionCount} from '@layer';
 
 const reactions = (results: ReactionCount[], min?: true) => reactionsOf({results, pFlags: min ? {min} : {}});
 
@@ -23,4 +23,16 @@ test('one no longer on the message is gone, and a new one is not the user\'s', (
 test('reactions sent for the user say which are theirs themselves', () => {
   const next = reactions([count(like, 2)]);
   expect(keepChosenReactions(previous, next)).toBe(next);
+});
+
+test('an unread reaction stays unread while it is on the message, and nobody is listed twice', () => {
+  const recent = (user_id: number, reaction: Reaction, unread?: true): MessagePeerReaction => ({
+    _: 'messagePeerReaction', pFlags: unread ? {unread} : {}, peer_id: {_: 'peerUser', user_id}, date: 1, reaction
+  });
+  const was = reactionsOf({results: [count(like, 1)], recent_reactions: [recent(1, like, true)]});
+  const take = (results: ReactionCount[], recent_reactions?: MessagePeerReaction[]) =>
+    keepChosenReactions(was, reactionsOf({pFlags: {min: true}, results, recent_reactions})).recent_reactions;
+  expect(take([count(like, 2)])).toEqual([recent(1, like, true)]);
+  expect(take([count(like, 2)], [recent(2, like), recent(1, like)])).toEqual([recent(1, like, true), recent(2, like)]);
+  expect(take([count(heart, 1)])).toBeUndefined();
 });

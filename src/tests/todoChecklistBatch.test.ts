@@ -1,6 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
-import {Message, MessageEntity, MessageMedia, TodoCompletion} from '@layer';
+import {Message, MessageEntity, MessageMedia, TodoCompletion, TodoItem} from '@layer';
 import createDeferredCalls, {DeferredCall} from '@/tests/helpers/deferredCalls';
 
 const peerId = (42 as UserId).toPeerId(false);
@@ -120,6 +120,18 @@ describe('checklist ticks batching', () => {
     expect(calls).toHaveLength(2);
   });
 
+  test('a list still being sent is not ticked: its temporary id names the message before it', async() => {
+    const message = makeMessage(7.0001);
+    message.pFlags.is_outgoing = true;
+    const {manager, calls} = setup([message]);
+
+    await toggle(manager, 7.0001, 1);
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(calls).toHaveLength(0);
+    expect(completionsOf(message)).toEqual([]);
+  });
+
   test('ticks made within the delay still go as one request', async() => {
     const {manager, calls} = setup([makeMessage(7)]);
 
@@ -208,5 +220,32 @@ describe('checklist ticks batching', () => {
     refuse(calls[2]);
     await vi.advanceTimersByTimeAsync(0);
     expect(completionsOf(message)).toEqual([]);
+  });
+});
+
+describe('adding tasks to a checklist', () => {
+  const task = (id: number): TodoItem => ({_: 'todoItem', id, title: {_: 'textWithEntities', text: '' + id, entities: []}});
+  const idsOf = (message: Message.message) => (message.media as MessageMedia.messageMediaToDo).todo.list.map(({id}) => id);
+
+  function setupAppend() {
+    const message = makeMessage(7);
+    const {manager} = setup([message]);
+    const invokeApiSingleProcess = vi.fn();
+    Object.assign((manager as any).apiManager, {invokeApiSingleProcess});
+    return {manager, message, invokeApiSingleProcess};
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('refused tasks are not in the message, so that trying again does not double them', async() => {
+    const {manager, message, invokeApiSingleProcess} = setupAppend();
+    const error = {type: 'TODO_ITEMS_TOO_MUCH'};
+    invokeApiSingleProcess.mockRejectedValue(error);
+
+    await expect(manager.appendTodo({peerId, mid: 7, tasks: [task(4)]})).rejects.toBe(error);
+    expect(invokeApiSingleProcess).toHaveBeenCalledOnce();
+    expect(idsOf(message)).toEqual([1, 2, 3]);
   });
 });

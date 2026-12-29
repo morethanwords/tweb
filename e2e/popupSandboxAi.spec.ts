@@ -403,3 +403,39 @@ for(const direction of ['ltr', 'rtl'] as const) test(`styles that do not all fit
     await page.evaluate(() => window.popupSandbox.setDirection('ltr'));
   }
 });
+
+test('"Another example" goes away with the last one, the pointer still over it', async({page}) => {
+  const {pageErrors: errors} = trackBrowserErrors(page);
+  await preparePopupSandbox(page);
+  await page.evaluate(async() => {
+    const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+    const {default: showViewTonePopup} = await window.e2eImport('/src/components/popups/aiEditorPopup/viewTonePopup/index.tsx');
+    const {default: HotReloadGuard} = await window.e2eImport('/src/lib/solidjs/hotReloadGuardProvider.tsx');
+    const text = (text: string) => ({_: 'textWithEntities' as const, text, entities: [] as []});
+    const example = (num: number) => ({_: 'aiComposeToneExample' as const, from: text(`before ${num}`), to: text(`after ${num}`)});
+    getMockManagers().override({aiTonesManager: {fetchExample: async(_tone: unknown, num: number) => example(num)}});
+    showViewTonePopup({
+      HotReloadGuard,
+      isSaved: true,
+      savedTones: 1,
+      tone: {
+        _: 'aiComposeTone', pFlags: {}, id: '1', access_hash: '1', slug: 'style', title: 'Style', prompt: '', author_id: 1,
+        example_english: example(0)
+      }
+    });
+  });
+
+  const popup = page.locator('.popup.active').last();
+  const another = popup.locator('[class*="anotherExampleButton"]');
+  await expect(popup.getByText('after 0')).toBeVisible();
+  // the pointer stays where it pressed; how many examples there are is for the client's config to say
+  for(let i = 0; i < 5 && await another.evaluateAll((els) => els.some((el) => !el.classList.contains('fade-2-exit-active'))); ++i) {
+    const shown = await popup.getByText(/^after \d+$/).textContent();
+    await another.click();
+    await expect(popup.getByText(shown!, {exact: true})).toHaveCount(0);
+    await expect(popup.getByText(/^after \d+$/)).toBeVisible();
+  }
+
+  await expect(another).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

@@ -1,4 +1,6 @@
-import {createMemo, createSignal, For, Show} from 'solid-js';
+import {createMemo, createSignal, For, onCleanup, Show} from 'solid-js';
+import eachMinute from '@helpers/eachMinute';
+import deepEqual from '@helpers/object/deepEqual';
 import OpeningHours from '@helpers/openingHours';
 import {BusinessWorkHours, Timezone} from '@layer';
 import RowTsx from '@components/rowTsx';
@@ -23,8 +25,11 @@ export default function BusinessHours(props: {
   const [showInMyTimezone, setShowInMyTimezone] = createSignal(false);
   const [detailsHeight, setDetailsHeight] = createSignal(0);
   const observeResize = useResizeObserver();
+  const [minute, setMinute] = createSignal(0);
+  onCleanup(eachMinute(() => setMinute((minute) => minute + 1), false));
 
   const model = createMemo(() => {
+    minute();
     const workHours = props.hours();
     const timezones = props.timezones();
     if(!workHours || !timezones) {
@@ -39,26 +44,21 @@ export default function BusinessHours(props: {
     const useMyTimezone = isDifferentTimezone ? showInMyTimezone() : true;
     const is24x7 = OpeningHours.is24x7(workHours);
     const weeklyOpen = workHours.weekly_open;
-    const adaptedWeeklyOpen = OpeningHours.adaptWeeklyOpen(weeklyOpen, utcOffset);
-    const {openNow, nowPeriodTime, nowWeekday} = OpeningHours.isOpenNow(adaptedWeeklyOpen);
+    const {openNow, nowPeriodTime, nowWeekday} = OpeningHours.isOpenNow(weeklyOpen, utcOffset);
 
-    const formatDay = (day: Parameters<typeof OpeningHours.isFull>[0], index: number) => {
-      if(OpeningHours.isFull(day)) {
-        return [I18n.format('BusinessHoursProfileOpen', true)];
-      }
-
-      if(!index && !openNow && !expanded()) {
+    const formatDay = (day: Parameters<typeof OpeningHours.isFull>[0], index?: number) => {
+      if(index === 0 && !openNow && !expanded()) {
         let opensPeriodTime = -1;
-        for(let i = 0; i < adaptedWeeklyOpen.length; ++i) {
-          const weekly = adaptedWeeklyOpen[i];
+        for(let i = 0; i < weeklyOpen.length; ++i) {
+          const weekly = weeklyOpen[i];
           if(nowPeriodTime < weekly.start_minute) {
             opensPeriodTime = weekly.start_minute;
             break;
           }
         }
 
-        if(opensPeriodTime === -1 && adaptedWeeklyOpen.length) {
-          opensPeriodTime = adaptedWeeklyOpen[0].start_minute;
+        if(opensPeriodTime === -1 && weeklyOpen.length) {
+          opensPeriodTime = weeklyOpen[0].start_minute;
         }
 
         if(opensPeriodTime === -1) {
@@ -77,25 +77,28 @@ export default function BusinessHours(props: {
         return [I18n.format('BusinessHoursProfileOpensInDays', true, [Math.ceil(diff / ONE_DAY_MINUTES)])];
       }
 
+      if(OpeningHours.isFull(day)) {
+        return [I18n.format('BusinessHoursProfileOpen', true)];
+      }
+
       const result = day.map((period) => period.toString());
       return result.length ? result : [I18n.format('BusinessHoursProfileClose', true)];
     };
 
-    const formatDays = (days: ReturnType<typeof OpeningHours.getDaysHours>) => {
-      return rotateArray(days, nowWeekday).map(formatDay);
-    };
-
-    const localDays = formatDays(OpeningHours.getDaysHours(weeklyOpen));
-    const myDays = formatDays(OpeningHours.getDaysHours(adaptedWeeklyOpen));
-    const days = useMyTimezone ? myDays : localDays;
-    const weekDays = rotateArray(getWeekDays(), nowWeekday);
+    // * hours moved to this device's time are moved to its days too
+    const firstDay = useMyTimezone ? (new Date().getDay() + 6) % 7 : nowWeekday;
+    const daysHours = rotateArray(OpeningHours.getDaysHours(
+      useMyTimezone ? OpeningHours.adaptWeeklyOpen(weeklyOpen, utcOffset) : weeklyOpen
+    ), firstDay);
+    const days = daysHours.map(formatDay);
+    const weekDays = rotateArray(getWeekDays(), firstDay);
     const rows: BusinessHoursRow[] = days.map((periods, index) => ({
       periods: index === 0 ? periods.slice(1) : periods,
       weekDay: weekDays[index]
     }));
-    const text = rotateArray(days.map((periods, index) => (
-      `${weekDays[index]}: ${periods.join(', ')}`
-    )), -nowWeekday).join('\n');
+    const text = rotateArray(daysHours.map((day, index) => (
+      `${weekDays[index]}: ${formatDay(day).join(', ')}`
+    )), -firstDay).join('\n');
 
     return {
       is24x7,
@@ -105,7 +108,7 @@ export default function BusinessHours(props: {
       subtitleRight: is24x7 ? I18n.format('BusinessHoursProfileFullOpen', true) : days[0][0],
       text
     };
-  });
+  }, undefined, {equals: deepEqual});
 
   return (
     <RowTsx

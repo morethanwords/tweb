@@ -3,7 +3,7 @@ import App from '@config/app';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import isObject from '@helpers/object/isObject';
 import validateInitObject from '@helpers/object/validateInitObject';
-import fixEmoji from '@lib/richTextProcessor/fixEmoji';
+import fixEmoji, {cleanEmoji} from '@lib/richTextProcessor/fixEmoji';
 import SearchIndex from '@lib/searchIndex';
 import {AppManager} from '@appManagers/manager';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
@@ -14,6 +14,7 @@ import {EmojiGroup, EmojiList, MessagesEmojiGroups} from '@layer';
 import flatten from '@helpers/array/flatten';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import {EmojiSkinTone, getEmojiSkinToneBase, getEmojiSkinToneVariants} from '@helpers/emojiSkinTone';
+import getEmojisInText from '@lib/richTextProcessor/getEmojisInText';
 
 type EmojiLangPack = {
   keywords: {
@@ -179,12 +180,14 @@ export class AppEmojiManager extends AppManager {
   }) {
     this.indexEmojis();
 
+    // * before the lower case: Ⓜ️ has one, which is no emoji
+    const typed = getEmojisInText(q).map((emoji) => fixEmoji(emoji));
     q = q.toLowerCase().replace(/_/g, ' ');
 
     let emojis: Array<string>/* , docIds: Array<DocId> */;
     if(q.trim()) {
-      const set = this.index.search(q, minChars);
-      emojis = filterUnique(flatten(Array.from(set)));
+      // an emoji is no keyword of its own
+      emojis = filterUnique(typed.length ? typed : flatten(Array.from(this.index.search(q, minChars))));
       emojis.length = Math.min(40, emojis.length);
     } else {
       emojis = (this.recent.native || []).concat(AppEmojiManager.POPULAR_EMOJI).slice(0, RECENT_MAX_LENGTH);
@@ -196,7 +199,8 @@ export class AppEmojiManager extends AppManager {
     const customEmojiIndex = addCustom && this.appStickersManager.getEmojisSearchIndex();
     emojis.forEach((emoji) => {
       if(/* this.rootScope.premium &&  */customEmojiIndex) {
-        const customEmojisResult = customEmojiIndex.search(emoji, minChars);
+        // * the packs are indexed by clean emoji, and one such can be a single character long
+        const customEmojisResult = customEmojiIndex.search(cleanEmoji(emoji), 1);
         const customEmojis = Array.from(customEmojisResult)
         .filter((docId) => !foundCustomEmoji.has(docId))
         .map((docId) => {

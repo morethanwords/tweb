@@ -111,6 +111,39 @@ describe('AppMessagesManager and updateEditForumTopic', () => {
     expect(getForumTopicById).not.toHaveBeenCalled();
   });
 
+  test('the open tabs are told of a topic closed or opened again, once, and not of its other changes', () => {
+    const dialogsStorage = createDialogsStorage();
+    const dispatchEvent = (dialogsStorage as any).rootScope.dispatchEvent = vi.fn();
+    const {topic, update} = setup(dialogsStorage);
+    topic.id = 1003;
+    dialogsStorage.getForumTopicsCache(peerId).topics.set(topic.id, topic);
+    const told = () => dispatchedEvents(dispatchEvent, 'topic_closed');
+
+    update({topic_id: 3, title: 'Trips'});
+    update({topic_id: 3, closed: false});
+    expect(told()).toEqual([]);
+
+    update({topic_id: 3, closed: true});
+    update({topic_id: 3, closed: true});
+    expect(told()).toEqual([{peerId, threadId: 1003}]);
+
+    update({topic_id: 3, closed: false});
+    expect(told()).toHaveLength(2);
+  });
+
+  test('a topic asked for again after its update was missed tells of having been closed', () => {
+    const dialogsStorage = createDialogsStorage();
+    const dispatchEvent = (dialogsStorage as any).rootScope.dispatchEvent = vi.fn();
+    vi.spyOn(dialogsStorage as any, 'pushDialog').mockImplementation(() => {});
+    vi.spyOn(dialogsStorage as any, 'generateIndexForDialog').mockImplementation(() => {});
+    const makeTopic = (pFlags: object): any => ({...makeDialog(0), _: 'forumTopic', id: 1003, peerId, title: 'Plans', pFlags});
+    dialogsStorage.getForumTopicsCache(peerId).topics.set(1003, makeTopic({}));
+
+    dialogsStorage.saveDialog({dialog: makeTopic({closed: true})});
+
+    expect(dispatchedEvents(dispatchEvent, 'topic_closed')).toEqual([{peerId, threadId: 1003}]);
+  });
+
   test('a renamed topic is found by its new title and no longer by its old one', () => {
     const dialogsStorage = createDialogsStorage();
     const cache = dialogsStorage.getForumTopicsCache(peerId);

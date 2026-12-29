@@ -252,11 +252,7 @@ const TimeFormatSection = () => {
   const updateAll = () => {
     const date = new Date();
     items.forEach(({format, setSubtitle}) => {
-      const str = date.toLocaleTimeString('en-us-u-hc-' + format, {
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-      setSubtitle(str);
+      setSubtitle(I18n.getDateTimeFormat({hour: '2-digit', minute: '2-digit', hourCycle: format}).format(date));
     });
   };
 
