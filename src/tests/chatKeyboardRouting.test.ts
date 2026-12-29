@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/appImManagerUi';
 import {AppImManager} from '@lib/appImManager';
+import appDialogsManager from '@lib/appDialogsManager';
 import Modes from '@config/modes';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import contextMenuController from '@helpers/contextMenuController';
@@ -9,6 +10,11 @@ import flushTimers from '@/tests/helpers/flushTimers';
 
 const callbacks = vi.hoisted(() => [] as Array<(event: KeyboardEvent) => Promise<void>>);
 const browser = vi.hoisted(() => ({shown: false}));
+const platform = vi.hoisted(() => ({isApple: false}));
+vi.mock('@environment/userAgent', async(importOriginal) => {
+  const original = await importOriginal<typeof import('@environment/userAgent')>();
+  return {...original, get IS_APPLE() { return platform.isApple; }};
+});
 vi.mock('@components/browser', async(importOriginal) => ({
   ...await importOriginal<typeof import('@components/browser')>(),
   isInAppBrowserShown: () => browser.shown
@@ -58,7 +64,8 @@ test('Alt+Down while a voice message is recorded opens the next chat only once t
   expect(setPeer).toHaveBeenCalledWith({peerId: 5});
 });
 
-function attachHandler() {
+let lastHost: {chat: {input: object}};
+function attachHandler(chat: Record<string, unknown> = {}) {
   const redirect = vi.fn();
   const input = document.createElement('div');
   Object.defineProperty(input, 'isContentEditable', {value: true});
@@ -69,6 +76,7 @@ function attachHandler() {
     chat: {input: {messageInput: input, passEventToInput: redirect}, selection: {isSelecting: false} as {isSelecting: boolean, selectionDeleteBtn?: HTMLElement}},
     isChatColumnShown: AppImManager.prototype.isChatColumnShown
   };
+  lastHost = host;
   callbacks.length = 0;
   (AppImManager.prototype as unknown as {attachKeydownListener(): void}).attachKeydownListener.call(host);
   const handler = callbacks[callbacks.length - 1];
@@ -127,6 +135,48 @@ describe('without the a11y layer', () => {
     expect(canTypePlain).not.toHaveBeenCalled();
     await press(handler, document.createElement('div'), {key: 'ArrowUp'});
     expect(canTypePlain).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an arrow with a modifier in the message field', () => {
+  const pressArrow = async(init: Partial<KeyboardEvent>, isInputEmpty = false) => {
+    const {handler, input} = attachHandler();
+    const preventDefault = vi.fn();
+    Object.assign(lastHost.chat.input, {
+      canTypePlain: () => true,
+      isInputEmpty: () => isInputEmpty,
+      getDictationTurn: (): undefined => undefined,
+      replyToMsgId: 5
+    });
+    Object.assign(lastHost.chat, {canSend: async() => false, bubbles: {getMiddleware: () => () => true}});
+    await handler({code: init.key, target: input, isTrusted: true, defaultPrevented: false, preventDefault, stopPropagation: vi.fn(), ...init} as unknown as KeyboardEvent);
+    return !!preventDefault.mock.calls.length;
+  };
+
+  beforeAll(() => {
+    Object.assign(appDialogsManager, {selection: {hasAddToFolderOpen: () => false}});
+  });
+
+  afterEach(() => {
+    platform.isApple = false;
+  });
+
+  test.each([
+    ['Ctrl+Shift+Up', {key: 'ArrowUp', ctrlKey: true, shiftKey: true}],
+    ['Cmd+Shift+Down', {key: 'ArrowDown', metaKey: true, shiftKey: true}],
+    ['Alt+Shift+Up', {key: 'ArrowUp', altKey: true, shiftKey: true}]
+  ])('%s selects the text being typed: neither a reply nor another chat comes of it', async(_name, init) => {
+    expect(await pressArrow(init)).toBe(false);
+  });
+
+  test('Ctrl+Up replies, over a text being typed too', async() => {
+    expect(await pressArrow({key: 'ArrowUp', ctrlKey: true})).toBe(true);
+  });
+
+  test('on a Mac Cmd+Up moves the caret in a text and replies from an empty field', async() => {
+    platform.isApple = true;
+    expect(await pressArrow({key: 'ArrowUp', metaKey: true})).toBe(false);
+    expect(await pressArrow({key: 'ArrowUp', metaKey: true}, true)).toBe(true);
   });
 });
 

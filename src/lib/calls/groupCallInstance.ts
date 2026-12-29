@@ -248,6 +248,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   private fatalHangUpStarted = false;
   private lifecycleGeneration = 0;
   private observedInputAudioTracks = new WeakSet<MediaStreamTrack>();
+  private cameraTrack: MediaStreamTrack | undefined;
   private participantAudioStates = new Map<PeerId, OutputAudioState>();
   // Remote participants whose row says they are muted: they send no audio, so
   // their receivers are not polled for levels.
@@ -2161,6 +2162,16 @@ export default class GroupCallInstance extends CallInstanceBase<{
     track.addEventListener('ended', dispatchCaptureState, {once: true});
   }
 
+  // The browser ends a capture on its own when the camera is unplugged or its permission revoked. `stopTrack` dispatches the same
+  // `ended` for our own stops and swaps: `cameraTrack` is another track, or none, by then.
+  private observeCameraTrack(track: MediaStreamTrack): void {
+    this.cameraTrack = track;
+    track.addEventListener('ended', () => {
+      if(this.cameraTrack !== track || !this.isMediaRuntimeReady) return;
+      void this.stopVideoSharing().catch((err) => this.log.error('stop camera after capture ended', err));
+    }, {once: true});
+  }
+
   get participants() {
     return this.managers.appGroupCallsManager.getCachedParticipants(this.id);
   }
@@ -2619,6 +2630,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
       this.observeInputAudioTrack(inputStream.getAudioTracks()[0]);
       // Joined with the camera on (createMainStreamManager): it never went through addInputVideoStream, so our tile had no element.
       const videoTrack = inputStream.getVideoTracks()[0];
+      if(videoTrack) this.observeCameraTrack(videoTrack);
       if(videoTrack && !this.getElement('main')) {
         this.saveInputVideoStream(inputStream, 'main');
       }
@@ -2908,6 +2920,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     tracks: MediaStreamTrack[]
   ): Promise<void> {
     for(const track of tracks) {
+      if(track === this.cameraTrack) this.cameraTrack = undefined;
       stopTrack(track);
       connectionInstance.streamManager.removeTrack(track);
     }
@@ -3073,11 +3086,13 @@ export default class GroupCallInstance extends CallInstanceBase<{
       if(generation !== this.videoSharingGeneration || !this.isMediaRuntimeReady) {
         throw new Error('Camera request completed after conference media stopped being ready');
       }
-      if(!stream.getVideoTracks()[0]) throw new Error('Camera capture did not provide a video track');
+      const videoTrack = stream.getVideoTracks()[0];
+      if(!videoTrack) throw new Error('Camera capture did not provide a video track');
       connectionInstance = this.connections.main;
       if(!connectionInstance) {
         throw new Error('Camera sharing requires an active main connection');
       }
+      this.observeCameraTrack(videoTrack);
       await connectionInstance.addInputVideoStream(stream);
       await connectionInstance.requestNegotiation();
 
@@ -3154,7 +3169,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
   ) {
     ++this.videoSharingGeneration;
     const connectionInstance = this.connections.main;
-    const track = connectionInstance?.streamManager.inputStream.getVideoTracks()[0];
+    // StreamManager may have let go of a track that ended on its own by now; its sender still has to be cleared.
+    const track = connectionInstance?.streamManager.inputStream.getVideoTracks()[0] ?? this.cameraTrack;
     const shouldPublishStopped = forceParticipantUpdate || !!track || !!this.participant?.video;
     if(!shouldPublishStopped) {
       return;
@@ -3198,6 +3214,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     newTrack: MediaStreamTrack
   ): Promise<void> {
     if(kind === 'audio') this.observeInputAudioTrack(newTrack);
+    else this.observeCameraTrack(newTrack);
     const replacements: Promise<void>[] = [];
     for(const type in this.connections) {
       const connectionInstance = this.connections[type as GroupCallConnectionType];

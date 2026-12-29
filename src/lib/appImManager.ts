@@ -79,7 +79,7 @@ import showCallPopup from '@components/call';
 import toastCallRequestError, {toastCallRefusal} from '@components/call/requestError';
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import appChatBackground, {AppChatBackground} from '@components/chat/bubbles/chatBackground';
-import {IS_CHROMIUM, IS_FIREFOX} from '@environment/userAgent';
+import {IS_APPLE, IS_CHROMIUM, IS_FIREFOX} from '@environment/userAgent';
 import compareVersion from '@helpers/compareVersion';
 import {AppManagers, ReadingManagers, TabManagers} from '@lib/managers';
 import uiNotificationsManager from '@lib/uiNotificationsManager';
@@ -1948,6 +1948,9 @@ export class AppImManager extends EventListenerBase<{
       ) {
         handoffScroll();
         return;
+      } else if(e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
+        // selects the text being typed, with any other modifier too
+        return;
       } else if(e.altKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
         cancelEvent(e);
         // * held down, they would ask about the recording again and again
@@ -1969,10 +1972,11 @@ export class AppImManager extends EventListenerBase<{
           return;
         }
 
+        // on a Mac Cmd with an arrow moves the caret to the text's edge: it replies from an empty field only, as in tdesktop
         const forReply = e.metaKey || e.ctrlKey;
         const acceptsShortcut = () => !appDialogsManager.contextMenu?.hasAddToFolderOpen() &&
           !appDialogsManager.selection.hasAddToFolderOpen() &&
-          chat?.input && !chat.input.editMsgId && (forReply || (!chat.selection?.isSelecting && !chat.input.recordingOrDictating && chat.input.isInputEmpty()));
+          chat?.input && !chat.input.editMsgId && (forReply ? !IS_APPLE || chat.input.isInputEmpty() : (!chat.selection?.isSelecting && !chat.input.recordingOrDictating && chat.input.isInputEmpty()));
         if(acceptsShortcut()) {
           const turn = chat.input.getDictationTurn();
           const doc = chat.input.messageInput.ownerDocument;

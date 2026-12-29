@@ -110,10 +110,10 @@ describe('a press', () => {
     expect(handlers.openSavedMessages).toHaveBeenCalledTimes(1);
   });
 
-  test('a press of no reported key goes on through Shift let go of', () => {
-    expect(keyDown({key: 'F', code: '', ctrlKey: true, shiftKey: true})).toBe(true);
+  test('a press of no reported key goes on through CapsLock let go of', () => {
+    expect(keyDown({key: 'F', code: '', ctrlKey: true})).toBe(true);
     state.popup = true;
-    keyUp({key: 'Shift', code: '', ctrlKey: true});
+    keyUp({key: 'CapsLock', code: '', ctrlKey: true});
     expect(keyDown({key: 'f', code: '', ctrlKey: true, repeat: true})).toBe(true);
     expect(handlers.openSearch).toHaveBeenCalledTimes(1);
   });

@@ -78,6 +78,20 @@ describe('shortcut listener', () => {
     expect(press(SEARCH, {key: 'ƒ', code: 'KeyF', altKey: true})).toEqual({fired: [], prevented: false});
   });
 
+  test('one more modifier makes another shortcut, the browser\'s or the system\'s', () => {
+    expect(press(SEARCH, {key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true})).toEqual({fired: [], prevented: false});
+    expect(press(['Ctrl+KeyL'], {key: 'L', code: 'KeyL', ctrlKey: true, shiftKey: true}).fired).toEqual([]);
+    expect(press(['Ctrl+Shift+KeyL'], {key: 'L', code: 'KeyL', ctrlKey: true, shiftKey: true}).fired).toEqual(['Ctrl+Shift+KeyL']);
+
+    appleEnv.isApple = true;
+    expect(press(SEARCH, {key: 'f', code: 'KeyF', ctrlKey: true, metaKey: true})).toEqual({fired: [], prevented: false});
+    expect(press(['Alt+KeyL'], {key: '¬', code: 'KeyL', altKey: true, metaKey: true}).fired).toEqual([]);
+  });
+
+  test('a digit typed with Shift, as on a French keyboard, matches', () => {
+    expect(press(['mod+0', 'meta+0'], {key: '0', code: 'Digit0', ctrlKey: true, shiftKey: true}).fired).toEqual(['mod+0']);
+  });
+
   test('without the modifier nothing matches', () => {
     expect(press(SEARCH, {key: 'а', code: 'KeyF'})).toEqual({fired: [], prevented: false});
   });

@@ -1447,6 +1447,119 @@ describe('GroupCallInstance runtime media transactions', () => {
     expect(newTrack.stop).toHaveBeenCalledTimes(1);
     expect(oldTrack.stop).not.toHaveBeenCalled();
   });
+
+  describe('a camera that is on', () => {
+    const wire = (main: any) => {
+      let tracks: FakeTrack[] = [];
+      const remove = (track: FakeTrack) => {
+        tracks = tracks.filter((candidate) => candidate !== track);
+      };
+      const add = (track: FakeTrack) => {
+        tracks.push(track);
+        track.addEventListener('ended', () => remove(track), {once: true});
+      };
+      main.streamManager.inputStream.getVideoTracks = () => tracks;
+      main.streamManager.removeTrack.mockImplementation(remove);
+      main.streamManager.addTrack.mockImplementation((_stream: MediaStream, track: FakeTrack) => add(track));
+      main.addInputVideoStream.mockImplementation(async(stream: MediaStream) => {
+        add(stream.getVideoTracks()[0] as unknown as FakeTrack);
+      });
+      return {add, getTracks: () => tracks};
+    };
+
+    const startCamera = async() => {
+      const fixture = makeReadyInstance();
+      instances.push(fixture.instance);
+      const {getTracks} = wire(fixture.main);
+      const track = new FakeTrack();
+      mediaMocks.getStream.mockResolvedValue(makeStream(track));
+      await fixture.instance.startVideoSharing();
+      const editParticipant = fixture.managers.appGroupCallsManager.editParticipant;
+      editParticipant.mockClear();
+      fixture.main.streamManager.appendToConference.mockClear();
+      return {...fixture, track, getTracks, editParticipant};
+    };
+
+    // what the browser does when the camera is unplugged or its permission revoked
+    const unplug = (track: FakeTrack) => {
+      track.readyState = 'ended';
+      track.dispatchEvent(new Event('ended'));
+    };
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const options = (editParticipant: ReturnType<typeof vi.fn>) => editParticipant.mock.calls.map((call) => call[2]);
+
+    it('is announced as stopped once the browser takes it away', async() => {
+      const {instance, main, track, getTracks, editParticipant} = await startCamera();
+      expect(instance.participant.video).toBeTruthy();
+
+      unplug(track);
+      await settle();
+
+      expect(options(editParticipant)).toEqual([{videoStopped: true}]);
+      expect(instance.participant.video).toBeUndefined();
+      expect(getTracks()).toEqual([]);
+      expect(main.streamManager.appendToConference).toHaveBeenCalledTimes(1);
+    });
+
+    it('is announced as stopped once when the user turns it off', async() => {
+      const {instance, editParticipant} = await startCamera();
+
+      await instance.stopVideoSharing();
+      await settle();
+
+      expect(options(editParticipant)).toEqual([{videoStopped: true}]);
+    });
+
+    it('goes on when another device takes its place, and stops with that one', async() => {
+      const {instance, track, getTracks, editParticipant} = await startCamera();
+      const next = new FakeTrack();
+      mediaMocks.getStream.mockResolvedValue(makeStream(next));
+
+      await expect(instance.setInputVideoDeviceId('next-camera')).resolves.toBe(true);
+      await settle();
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(next.stop).not.toHaveBeenCalled();
+      expect(getTracks()).toEqual([next]);
+      expect(editParticipant).not.toHaveBeenCalled();
+
+      unplug(next);
+      await settle();
+      expect(options(editParticipant)).toEqual([{videoStopped: true}]);
+    });
+
+    it('is announced as stopped when the call was joined with it', async() => {
+      const {instance, main, managers} = makeReadyInstance();
+      instances.push(instance);
+      const {add} = wire(main);
+      const track = new FakeTrack();
+      add(track);
+      vi.spyOn(instance, 'saveInputVideoStream').mockImplementation(() => {});
+      instance.createConnectionInstance({
+        streamManager: main.streamManager,
+        type: 'main',
+        options: {type: 'main'} as any
+      });
+      (instance as any).connections = {main};
+
+      unplug(track);
+      await settle();
+
+      expect(options(managers.appGroupCallsManager.editParticipant)).toEqual([{videoStopped: true}]);
+      expect(main.streamManager.appendToConference).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing when it ends with the call', async() => {
+      const {main, track, editParticipant} = await startCamera();
+      main.connection.iceConnectionState = 'closed';
+
+      unplug(track);
+      await settle();
+
+      expect(editParticipant).not.toHaveBeenCalled();
+    });
+  });
+
   it('requests screen capture without tab or system audio', async() => {
     const {instance} = makeReadyInstance();
     instances.push(instance);

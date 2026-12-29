@@ -293,15 +293,13 @@ export class EmoticonsDropdown extends DropdownHover {
 
     this.searchButton = this.element.querySelector('.emoji-tabs-search')!;
     this.listenerSetter.add(this.searchButton)('click', () => {
-      if(this.tabId === this.getTab(StickersTab)?.tabId) {
-        if(!hotReloadGuard.appSidebarRight.isTabExists(hotReloadGuard.tabs.AppStickersTab)) {
-          hotReloadGuard.appSidebarRight.createTab(hotReloadGuard.tabs.AppStickersTab).open();
-        }
-      } else {
-        if(!hotReloadGuard.appSidebarRight.isTabExists(hotReloadGuard.tabs.AppGifsTab)) {
-          hotReloadGuard.appSidebarRight.createTab(hotReloadGuard.tabs.AppGifsTab).open();
-        }
+      const {appSidebarRight, tabs: {AppStickersTab, AppGifsTab}} = hotReloadGuard;
+      const SearchTab = this.tabId === this.getTab(StickersTab)?.tabId ? AppStickersTab : AppGifsTab;
+      if(!(appSidebarRight.getHistory().slice(-1)[0] instanceof SearchTab)) {
+        appSidebarRight.createTab(SearchTab).open();
       }
+      // * the column is hidden along with the tabs in it
+      appSidebarRight.toggleSidebar(true);
     });
 
     this.deleteBtn = this.element.querySelector('.emoji-tabs-delete')!;

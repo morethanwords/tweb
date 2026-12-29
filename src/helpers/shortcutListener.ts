@@ -37,6 +37,19 @@ function matchComboKey(event: KeyboardEvent, key: string) {
   );
 }
 
+/**
+ * One more modifier makes another shortcut, often the browser's or the system's (Ctrl+Cmd+F, the full screen on a Mac).
+ * Shift counts with a letter only: a French keyboard types its digits with it
+ */
+function hasExtraModifier(event: KeyboardEvent, keys: string[]) {
+  const has = (key: string) => keys.includes(key);
+  const main = keys[keys.length - 1];
+  return (event.ctrlKey && !has('ctrl') && (IS_APPLE || !has('mod'))) ||
+    (event.metaKey && !has('meta') && (!IS_APPLE || !has('mod'))) ||
+    (event.altKey && !has('alt')) ||
+    (event.shiftKey && !has('shift') && (positionKeyRegexp.test(main) || latinLetterRegexp.test(main)));
+}
+
 export function addShortcutListener(combos: string[], callback: (combo: string, event: KeyboardEvent) => void, preventByDefault = true) {
   const listener = (event: KeyboardEvent) => {
     const pairs = combos
@@ -44,7 +57,7 @@ export function addShortcutListener(combos: string[], callback: (combo: string, 
     .sort((a, b) => b[1].length - a[1].length);
 
     for(const [combo, keys] of pairs) {
-      const isComboMatched = keys.every((key) => matchComboKey(event, key));
+      const isComboMatched = keys.every((key) => matchComboKey(event, key)) && !hasExtraModifier(event, keys);
 
       if(isComboMatched) {
         preventByDefault && event.preventDefault();
