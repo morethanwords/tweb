@@ -939,7 +939,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       return;
     }
 
-    const reuseClassNames = ['unread', 'mention'];
     this.sortedList.getAllDialogElementsMap().forEach((dialogElement) => {
       const {dom} = dialogElement;
       // * not the badge's own text, which holds the rolling characters while its count changes
@@ -958,11 +957,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       const unreadAvatarBadge = dom.unreadAvatarBadge!;
       dialogElement.toggleBadgeByKey('unreadAvatarBadge', true, isUnreadAvatarBadgeMounted);
       setRollingText({element: unreadAvatarBadge, text: unreadContent, direction: 0, animate: false});
-      const unreadAvatarBadgeClassList = unreadAvatarBadge.classList;
-      const unreadBadgeClassList = dom.unreadBadge.classList;
-      reuseClassNames.forEach((className) => {
-        unreadAvatarBadgeClassList.toggle(className, unreadBadgeClassList.contains(className));
-      });
+      unreadAvatarBadge.classList.toggle('unread', dom.unreadBadge.classList.contains('unread'));
     });
   }
 

@@ -8,7 +8,7 @@ import liteMode from '@helpers/liteMode';
 import sequentialDom from '@helpers/sequentialDom';
 import Modes from '@config/modes';
 import PeerTitle from '@components/peerTitle';
-import I18n, {i18n} from '@lib/langPack';
+import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import findUpTag from '@helpers/dom/findUpTag';
 import crossfadeContent, {getCrossfadingTo, STATUS_CROSSFADE_DURATION} from '@helpers/dom/crossfadeContent';
 import {TextHighlight} from '@helpers/dom/textHighlight';
@@ -194,7 +194,6 @@ export type DialogElementBadgeState = {
   unread: boolean,
   unreadText?: string,
   unreadCount?: number,
-  unreadMention?: boolean,
   unreadAvatar: boolean,
   unreadAvatarText?: string,
   mentions: boolean,
@@ -213,7 +212,6 @@ type DialogElementAppliedBadgeState = {
 } & {
   unreadText?: string,
   unreadCount?: number,
-  unreadMention?: boolean,
   unreadAvatarText?: string
 };
 
@@ -499,37 +497,21 @@ export class DialogElement {
     this.dom.listEl.append(badge);
   }
 
-  public createMentionsBadge() {
-    if(this.dom.mentionsBadge) return;
-    const badge = this.dom.mentionsBadge = document.createElement('div');
-    badge.className = `dialog-subtitle-badge badge badge-${BADGE_SIZE} mention mention-badge dialog-subtitle-badge-mention`;
-    badge.innerText = '@';
-    this.dom.subtitleEl.append(badge);
-  }
-
-  public createReactionsBadge() {
-    if(this.dom.reactionsBadge) return;
-    const badge = this.dom.reactionsBadge = document.createElement('div');
-    badge.className = `dialog-subtitle-badge badge badge-${BADGE_SIZE} reaction-badge dialog-subtitle-badge-reaction`;
-    badge.append(Icon('reactions_filled'));
-    this.dom.subtitleEl.append(badge);
-  }
-
-  public createGramBadge() {
-    if(this.dom.gramBadge) return;
-    const badge = this.dom.gramBadge = document.createElement('div');
-    badge.className = `dialog-subtitle-badge badge badge-${BADGE_SIZE} dialog-subtitle-badge-gram`;
-    const label = i18n('Wallet.ChatList.UnreadTransfer');
-    label.classList.add('sr-only');
-    badge.append(Icon('gram_filled'), label);
-    this.dom.subtitleEl.append(badge);
-  }
-
-  public createPollVotesBadge() {
-    if(this.dom.pollVotesBadge) return;
-    const badge = this.dom.pollVotesBadge = document.createElement('div');
-    badge.className = `dialog-subtitle-badge badge badge-${BADGE_SIZE} poll-vote-badge dialog-subtitle-badge-pollvote`;
-    badge.append(Icon('poll'));
+  private createIconBadge(
+    key: 'mentionsBadge' | 'reactionsBadge' | 'pollVotesBadge' | 'gramBadge',
+    name: string,
+    icon: Icon,
+    labelKey?: LangPackKey
+  ) {
+    if(this.dom[key]) return;
+    const badge = this.dom[key] = document.createElement('div');
+    badge.className = `dialog-subtitle-badge badge badge-${BADGE_SIZE} dialog-subtitle-badge-${name}`;
+    badge.append(Icon(icon));
+    if(labelKey) {
+      const label = i18n(labelKey);
+      label.classList.add('sr-only');
+      badge.append(label);
+    }
     this.dom.subtitleEl.append(badge);
   }
 
@@ -600,10 +582,10 @@ export class DialogElement {
     }
     if(options.unread) this.createUnreadBadge();
     if(options.unreadAvatar) this.createUnreadAvatarBadge();
-    if(options.mentions) this.createMentionsBadge();
-    if(options.reactions) this.createReactionsBadge();
-    if(options.pollVotes) this.createPollVotesBadge();
-    if(options.gram) this.createGramBadge();
+    if(options.mentions) this.createIconBadge('mentionsBadge', 'mention', 'mention_filled', 'Mention');
+    if(options.reactions) this.createIconBadge('reactionsBadge', 'reaction', 'reactions_filled');
+    if(options.pollVotes) this.createIconBadge('pollVotesBadge', 'pollvote', 'statistics_filled');
+    if(options.gram) this.createIconBadge('gramBadge', 'gram', 'gram_filled', 'Wallet.ChatList.UnreadTransfer');
     if(botApp) this.createBotAppButton();
 
     // * one made just now goes in, and so do one that waited out of the row and was sent away before
@@ -646,11 +628,9 @@ export class DialogElement {
     }
 
     // * a count that changes on a badge already in sight rolls to the new one, character by
-    // * character, as it does in the official apps; one that comes in with its badge does not,
-    // * nor does the `@` of a mention, whose badge is cut differently (`.mention`) and would
-    // * swell on its way to a number
+    // * character, as it does in the official apps; one that comes in with its badge does not
     const unreadDirection = (options.unreadCount ?? 0) - (previous?.unreadCount ?? 0);
-    const rollUnread = !!transitionDuration && !!previous && !previous.unreadMention === !options.unreadMention;
+    const rollUnread = !!transitionDuration && !!previous;
     const setUnreadText = (key: 'unreadBadge' | 'unreadAvatarBadge', text: string) => {
       const element = this.dom[key];
       if(!element) {
@@ -673,7 +653,6 @@ export class DialogElement {
         }
       }
       this.dom.unreadBadge.classList.add('unread');
-      this.dom.unreadBadge.classList.toggle('mention', !!options.unreadMention);
     }
 
     if(options.unreadAvatar && this.dom.unreadAvatarBadge) {
@@ -681,7 +660,6 @@ export class DialogElement {
         setUnreadText('unreadAvatarBadge', options.unreadAvatarText);
       }
       this.dom.unreadAvatarBadge.classList.add('unread');
-      this.dom.unreadAvatarBadge.classList.toggle('mention', !!options.unreadMention);
     }
 
     this.lastBadgeState = {
@@ -694,7 +672,6 @@ export class DialogElement {
       botAppButton: botApp,
       unreadText: options.unreadText,
       unreadCount: options.unreadCount,
-      unreadMention: options.unreadMention,
       unreadAvatarText: options.unreadAvatarText
     };
   }

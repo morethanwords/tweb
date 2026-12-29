@@ -1,5 +1,5 @@
 import {expect, Page, test} from '@playwright/test';
-import {openChatList} from './chatList.helpers';
+import {chatListRow, openChatList} from './chatList.helpers';
 import {layoutCounter} from './performance.helpers';
 
 /*
@@ -77,7 +77,6 @@ function setUnreadBadges(page: Page, peerIds: number[], state: {
         unread,
         unreadText: '' + count,
         unreadCount: count,
-        unreadMention: false,
         unreadAvatar: false,
         mentions: !!mentions,
         reactions: false,
@@ -171,7 +170,7 @@ test.describe('the unread count of a chat-list row', () => {
 
     peerId = await findRow(page);
     test.skip(!peerId, 'no row in sight');
-    await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
+    await chatListRow(page, peerId).scrollIntoViewIfNeeded();
   });
 
   test.afterEach(async({page}) => {
@@ -223,10 +222,9 @@ test.describe('the unread count of a chat-list row', () => {
     await renderDialog(page, peerId, {...READ, unread_count: 9});
     expectStill(await renderDialog(page, peerId, {...READ, unread_count: 10}, true), '10');
 
-    expectStill(await renderDialog(page, peerId, {...READ, unread_count: 1, unread_mentions_count: 1}), '@');
-    const swapped = await renderDialog(page, peerId, {...READ, unread_count: 2, unread_mentions_count: 1});
-    expectStill(swapped, '2');
-    expect(Math.max(...swapped.map((frame) => frame.width)), 'the badge swelled').toBeLessThanOrEqual(swapped[swapped.length - 1].width + 0.5);
+    await renderDialog(page, peerId, {...READ, unread_count: 1}, true);
+    expectStill(await renderDialog(page, peerId, {...READ, unread_count: 1, unread_mentions_count: 1}), '1');
+    await expect(chatListRow(page, peerId).locator('.dialog-subtitle-badge-mention'), 'the mention stands beside the count').toBeVisible();
   });
 
   test('reads as the count while it rolls - to a screen reader, and to the avatar badge of a narrow list', async({page}) => {

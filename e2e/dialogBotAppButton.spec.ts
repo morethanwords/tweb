@@ -1,5 +1,5 @@
 import {expect, Page, test} from '@playwright/test';
-import {openChatList} from './chatList.helpers';
+import {chatListRow, openChatList} from './chatList.helpers';
 
 /*
  * Needs a signed-in account with a bot with a main mini app in its chat list; unread states are rendered locally, nothing is sent; skips without an authorized preview rather than reporting a pass it never made:
@@ -86,11 +86,11 @@ test.describe('the main mini app button of a bot row', () => {
     test.skip(!found, 'no bot with a main mini app in the chat list of this account');
     if(!found) return;
     peerId = found;
-    await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
+    await chatListRow(page, peerId).scrollIntoViewIfNeeded();
   });
 
   test('opens the app and swaps with the unread badge in place', async({page}) => {
-    const row = page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`);
+    const row = chatListRow(page, peerId);
     const button = row.locator(BUTTON);
 
     try {
@@ -152,7 +152,6 @@ test.describe('the main mini app button of a bot row', () => {
           unread: !botApp,
           unreadText: '1',
           unreadCount: 1,
-          unreadMention: false,
           unreadAvatar: false,
           mentions: false,
           reactions: false,
@@ -191,7 +190,6 @@ test.describe('the main mini app button of a bot row', () => {
           unread: !botApp,
           unreadText: '1',
           unreadCount: 1,
-          unreadMention: false,
           unreadAvatar: false,
           mentions: false,
           reactions: false,
@@ -240,7 +238,6 @@ test.describe('the main mini app button of a bot row', () => {
           unread: false,
           unreadText: '1',
           unreadCount: 1,
-          unreadMention: false,
           unreadAvatar: false,
           mentions: false,
           reactions: false,
@@ -277,7 +274,7 @@ test.describe('the main mini app button of a bot row', () => {
   });
 
   test('is a named control of its own with the a11y layer', async({page}) => {
-    const row = page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`);
+    const row = chatListRow(page, peerId);
     await renderDialog(page, peerId, READ);
 
     const button = row.locator(`${BUTTON}.is-visible`);

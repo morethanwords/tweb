@@ -77,7 +77,6 @@ import pause from '@helpers/schedulers/pause';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
-import getDialogMentionBadgeState from '@helpers/dialogMentionBadgeState';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import formatNumber from '@helpers/number/formatNumber';
 import {onFolderLayoutSettled} from '@lib/bootSnapshot';
@@ -2753,11 +2752,7 @@ export class AppDialogsManager {
       !isAllChats &&
       this.isChatListNarrow() &&
       isDialogUnread;
-    const {isMention, hasMentionsBadge} = getDialogMentionBadgeState({
-      unreadCount,
-      unreadMentionsCount: isSaved || isMonoforumThread ? 0 : dialog.unread_mentions_count,
-      hasUnreadBadge
-    });
+    const hasMentionsBadge = isSaved || isMonoforumThread ? false : !!dialog.unread_mentions_count;
     const hasReactionsBadge = isSaved ? false : !!dialog.unread_reactions_count;
     const hasPollVotesBadge = isSaved || isMonoforumThread ? false : !!(dialog as Dialog | ForumTopic).unread_poll_votes_count;
     // the last message is an incoming Gram transfer not read yet: the gem takes the mention's place and, when the
@@ -2783,7 +2778,7 @@ export class AppDialogsManager {
       !hasGramBadge;
     let unreadBadgeText: string | undefined;
     if(hasUnreadBadge) {
-      unreadBadgeText = isMention ? '@' : '' + (unreadCount ? formatNumber(unreadCount, 1) : ' ');
+      unreadBadgeText = '' + (unreadCount ? formatNumber(unreadCount, 1) : ' ');
     }
 
     dialogElement.setSpamMarked(isDialog(dialog) && !!dialog.pFlags.spam);
@@ -2793,7 +2788,6 @@ export class AppDialogsManager {
       unread: hasUnreadBadge && !hasOnlyGram,
       unreadText: unreadBadgeText,
       unreadCount,
-      unreadMention: isMention,
       unreadAvatar: hasUnreadAvatarBadge,
       unreadAvatarText: unreadBadgeText || undefined,
       mentions: hasMentionsBadge && !hasGramBadge,

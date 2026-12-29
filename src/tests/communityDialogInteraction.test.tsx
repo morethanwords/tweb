@@ -148,7 +148,6 @@ describe('Community dialog projection', () => {
       unread: true,
       unreadText: '2',
       unreadCount: 2,
-      unreadMention: false,
       unreadAvatar: false,
       mentions: true,
       reactions: true,

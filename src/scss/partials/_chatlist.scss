@@ -320,7 +320,10 @@ ul.chatlist {
         .premium-icon,
         .verified-icon,
         .sending-status-icon,
-        .dialog-subtitle-ico {
+        .dialog-subtitle-ico,
+        .dialog-subtitle-badge-mention,
+        .dialog-subtitle-badge-reaction,
+        .dialog-subtitle-badge-pollvote {
           color: #fff !important;
         }
 
@@ -378,9 +381,6 @@ ul.chatlist {
         }
 
         .badge.unread,
-        .mention,
-        .dialog-subtitle-badge-reaction,
-        .dialog-subtitle-badge-pollvote,
         .dialog-subtitle-badge-gram,
         .dialog-subtitle-badge-bot-app {
           background-color: #fff !important;
@@ -465,32 +465,30 @@ ul.chatlist {
     }
   }
 
-  .mention {
-    padding: 0;
-    background-color: var(--chatlist-status-color) !important;
-
-    line-height: 1.25rem !important;
-  }
-
-  .mention-badge {
-    margin-inline-end: -.125rem;
-  }
-
   .unread,
-  .dialog-subtitle-badge-pollvote,
   .dialog-subtitle-badge-gram,
   .is-muted.backwards .unread,
-  .is-muted.backwards .dialog-subtitle-badge-pollvote,
   .is-muted.backwards .dialog-subtitle-badge-gram {
     background-color: var(--chatlist-status-color);
   }
 
   .is-muted .unread,
-  .is-muted .dialog-subtitle-badge-pollvote,
   .is-muted .dialog-subtitle-badge-gram,
-  .no-unmuted-topic .unread,
-  .no-unmuted-topic .dialog-subtitle-badge-pollvote {
+  .no-unmuted-topic .unread {
     background-color: var(--secondary-color);
+  }
+
+  // in a muted chat the mention alone keeps its colour, as on Android
+  .is-muted:not(.backwards),
+  .no-unmuted-topic {
+    .dialog-subtitle-badge-reaction,
+    .dialog-subtitle-badge-pollvote {
+      color: var(--secondary-color);
+
+      :where(.high-contrast) & {
+        color: var(--secondary-text-color);
+      }
+    }
   }
 
   .not-visited {
@@ -659,11 +657,27 @@ ul.chatlist {
          }
       }
 
-      &-reaction, &-pollvote, &-gram {
+      &-mention, &-reaction, &-pollvote, &-gram {
         padding: 0;
         display: flex !important;
         align-items: center;
         justify-content: center;
+      }
+
+      // bare icons, each in its own colour
+      &-mention, &-reaction, &-pollvote {
+        margin-inline: .375rem -.125rem;
+        font-size: 1.5rem;
+      }
+
+      &-pollvote {
+        color: #9f79e8;
+        order: 0;
+      }
+
+      &-reaction {
+        color: var(--danger-color);
+        order: 1;
       }
 
       &-gram {
@@ -671,21 +685,14 @@ ul.chatlist {
         font-size: 1rem;
       }
 
-      &-reaction {
-        background-color: var(--danger-color) !important;
-        order: 1;
-      }
-
       &-mention {
+        color: var(--chatlist-status-color);
+        font-size: 1.375rem;
         order: 2;
       }
 
       &-unread {
         order: 3;
-      }
-
-      &-pollvote {
-        order: 5;
       }
 
       &-bot-app {

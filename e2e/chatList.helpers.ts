@@ -20,6 +20,10 @@ export async function openChatList(page: ChatListPage, {query = '', minRows = 1}
   await page.waitForTimeout(3000);
 }
 
+export function chatListRow(page: Page, peerId: number) {
+  return page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`);
+}
+
 export const CHAT_LIST_SEARCH_FIELD = '#column-left .main-search-row .input-search-input';
 
 /** From the menu button through the header's buttons (the lock, the news - those the account has) to the field under them */
