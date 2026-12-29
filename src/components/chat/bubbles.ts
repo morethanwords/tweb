@@ -4707,7 +4707,9 @@ export default class ChatBubbles {
         } else {
           const hasAspecter = !!bubble.querySelector('.media-container-aspecter');
           elements.forEach((element) => {
-            element = element.querySelector('video, img') || element;
+            const aspecter = hasAspecter && element.querySelector('.media-container-aspecter');
+            element = (aspecter || element).querySelector('video, img') ||
+              (aspecter && aspecter.querySelector('.canvas-thumbnail')) || element;
             if(hasAspecter && !findUpClassName(element, 'media-container-aspecter')) return;
             const albumItem = findUpClassName(element, 'album-item');
             const parent = albumItem || element.parentElement;
