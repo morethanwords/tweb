@@ -8,6 +8,7 @@ import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import rootScope from '@lib/rootScope';
 import pause from '@helpers/schedulers/pause';
 import {registerAccountBinder} from '@lib/accounts/bindManagersToAccount';
+import Modes from '@config/modes';
 
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
@@ -48,13 +49,15 @@ beforeAll(async() => {
   EditProfileTab = (await import('@components/sidebarLeft/tabs/editProfile')).default;
 }, 120e3);
 
-async function openTab(managers: object, user: object = {}) {
+const BIO_MAX_LENGTH = 70;
+
+async function openTab(managers: object, user: object = {}, about = 'The bio as it was') {
   rootScope.myId = 1 as PeerId;
   mocks.tab = {
     payload: {
-      bioMaxLength: 70,
+      bioMaxLength: BIO_MAX_LENGTH,
       user: {_: 'user', id: 1, pFlags: {}, first_name: 'A', username: 'old', ...user},
-      userFull: {_: 'userFull', pFlags: {}, about: 'The bio as it was'},
+      userFull: {_: 'userFull', pFlags: {}, about},
       connectedBot: undefined
     },
     managers: {appUsersManager: {}, appBusinessManager: {}, ...managers},
@@ -63,6 +66,7 @@ async function openTab(managers: object, user: object = {}) {
     middlewareHelper: getMiddleware(),
     listenerSetter: new ListenerSetter(),
     slider: {},
+    scrollable: {scrollIntoViewNew: vi.fn()},
     close: vi.fn()
   };
   document.body.append(mocks.tab.content);
@@ -117,6 +121,43 @@ describe('saving the profile', () => {
     simulateClickEvent(mocks.tab.content.querySelector('.btn-corner'));
     await vi.waitFor(() => expect(mocks.tab.close).toHaveBeenCalled());
     expect(updateProfile.mock.calls).toEqual([['New', undefined, undefined]]);
+  });
+
+  test.each([true, false])('saves nothing next to a taken username, and shows it (accessibility mode: %s)', async(a11y) => {
+    Modes.a11y = a11y;
+    onTestFinished(() => {
+      Modes.a11y = false;
+    });
+    const updateProfile = vi.fn().mockResolvedValue(undefined);
+    const updateUsername = vi.fn().mockResolvedValue(undefined);
+    const inputs = await openTab({
+      appProfileManager: {updateProfile},
+      appUsersManager: {updateUsername, checkUsername: vi.fn().mockResolvedValue(false)}
+    });
+    const username = inputs[inputs.length - 1] as HTMLInputElement;
+    username.value = 'takenname';
+    username.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(username.classList.contains('error')).toBe(true));
+
+    simulateClickEvent(mocks.tab.content.querySelector('.btn-corner'));
+    const {scrollIntoViewNew} = mocks.tab.scrollable;
+    expect(scrollIntoViewNew).toHaveBeenCalledOnce();
+    expect(scrollIntoViewNew.mock.calls[0][0].element.contains(username)).toBe(true);
+    expect(document.activeElement === username).toBe(a11y);
+    expect(updateProfile).not.toHaveBeenCalled();
+    expect(updateUsername).not.toHaveBeenCalled();
+    expect(mocks.tab.close).not.toHaveBeenCalled();
+  });
+
+  test('is not held back by a bio that was longer than the limit already', async() => {
+    const updateProfile = vi.fn().mockResolvedValue(undefined);
+    const [, , bio] = await openTab({appProfileManager: {updateProfile}}, {}, 'b'.repeat(BIO_MAX_LENGTH + 10));
+    // * the length is judged on input only
+    bio.dispatchEvent(new Event('input'));
+    expect(bio.classList.contains('error')).toBe(true);
+    simulateClickEvent(mocks.tab.content.querySelector('.btn-corner'));
+    await vi.waitFor(() => expect(mocks.tab.close).toHaveBeenCalled());
+    expect(updateProfile).toHaveBeenCalledOnce();
   });
 
   test.each([

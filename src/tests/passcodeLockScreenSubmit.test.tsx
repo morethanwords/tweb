@@ -3,6 +3,7 @@ import {render} from 'solid-js/web';
 import deferred from '@/tests/helpers/deferred';
 import PasscodeLockScreen from '@components/passcodeLock/passcodeLockScreen';
 import pause from '@helpers/schedulers/pause';
+import commonStateStorage from '@lib/commonStateStorage';
 
 const mocks = vi.hoisted(() => ({
   checked: [] as {passcode: string, answer: (isRight: boolean) => void}[],
@@ -45,14 +46,14 @@ vi.mock('@components/passcodeLock/simplePopup', () => ({
   }
 }));
 
-function openLockScreen() {
+function openLockScreen(typed = '1234') {
   const onUnlock = vi.fn();
   const root = document.createElement('div');
   document.body.append(root);
   onTestFinished(render(() => <PasscodeLockScreen onUnlock={onUnlock} />, root));
   mocks.checked = [];
   mocks.unlockedWith = [];
-  mocks.type('1234');
+  mocks.type(typed);
   root.querySelector('form')!.dispatchEvent(new Event('submit', {cancelable: true}));
   return onUnlock;
 }
@@ -84,4 +85,15 @@ test('what is asked for while the client is still being locked waits for the loc
   await vi.waitFor(() => expect(onUnlock).toHaveBeenCalledOnce());
   expect(mocks.unlockedWith).toEqual(['1234']);
   expect(mocks.invokeVoid.mock.calls).toEqual([['forceLogout', undefined]]);
+});
+
+test('Enter in an empty field is no attempt: attempts are counted, and too many lock the person out', async() => {
+  mocks.lockTaken = undefined;
+  const attempted = vi.spyOn(commonStateStorage, 'get');
+  openLockScreen('');
+  await pause(10);
+  expect(attempted.mock.calls.filter(([key]) => key === 'settings')).toEqual([]);
+
+  openLockScreen();
+  await vi.waitFor(() => expect(attempted).toHaveBeenCalledWith('settings', false));
 });

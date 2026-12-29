@@ -267,6 +267,7 @@ const EditProfileForm = (props: {
   };
 
   const onSave = () => {
+    if(editPeer.showInvalidField(tab.scrollable)) return;
     editPeer.nextBtn.disabled = true;
 
     const promises: Promise<any>[] = [];
@@ -325,7 +326,7 @@ const EditProfileForm = (props: {
     });
   };
 
-  attachClickEvent(editPeer.nextBtn, onSave, {listenerSetter: tab.listenerSetter});
+  attachClickEvent(editPeer.nextBtn, onSave, {listenerSetter: tab.listenerSetter, cancelMouseDown: true});
 
   onMount(() => {
     firstNameInputField.setOriginalValue(user.first_name, true);

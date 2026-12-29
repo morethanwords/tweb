@@ -256,12 +256,10 @@ describe('layer 228 migration', () => {
 
   test('routes Community request count updates away from the chat join request UI', async() => {
     const handlePendingJoinRequestsUpdate = vi.fn().mockReturnValue(true);
-    const getState = vi.fn();
     const dispatchEvent = vi.fn();
     const manager = new AppChatInvitesManager();
     Object.assign(manager as any, {
       appCommunitiesManager: {handlePendingJoinRequestsUpdate},
-      appStateManager: {getState},
       rootScope: {dispatchEvent}
     });
     const update = {
@@ -271,26 +269,19 @@ describe('layer 228 migration', () => {
       recent_requesters: []
     } as const;
 
-    await (manager as any).onUpdatePendingJoinRequests(update);
+    (manager as any).onUpdatePendingJoinRequests(update);
 
     expect(handlePendingJoinRequestsUpdate).toHaveBeenCalledWith(update);
-    expect(getState).not.toHaveBeenCalled();
     expect(dispatchEvent).not.toHaveBeenCalled();
   });
 
   test('keeps ordinary pending join request updates in the chat join request UI', async() => {
     const handlePendingJoinRequestsUpdate = vi.fn().mockReturnValue(false);
-    const hideChatJoinRequests = {[-100]: true};
     const chatFull = {_: 'channelFull', requests_pending: 1, recent_requesters: [1]};
-    const pushToState = vi.fn();
     const dispatchEvent = vi.fn();
     const manager = new AppChatInvitesManager();
     Object.assign(manager as any, {
       appCommunitiesManager: {handlePendingJoinRequestsUpdate},
-      appStateManager: {
-        getState: vi.fn().mockResolvedValue({hideChatJoinRequests}),
-        pushToState
-      },
       appProfileManager: {
         modifyCachedFullChat: (chatId: ChatId, modify: (full: any) => void) => {
           expect(chatId).toBe(100);
@@ -306,15 +297,10 @@ describe('layer 228 migration', () => {
       recent_requesters: [1, 2]
     } as const;
 
-    await (manager as any).onUpdatePendingJoinRequests(update);
+    (manager as any).onUpdatePendingJoinRequests(update);
 
     // what the chat is opened with next time
     expect(chatFull).toMatchObject({requests_pending: 2, recent_requesters: [1, 2]});
-    expect(hideChatJoinRequests).not.toHaveProperty('-100');
-    expect(pushToState).toHaveBeenCalledWith(
-      'hideChatJoinRequests',
-      hideChatJoinRequests
-    );
     expect(dispatchEvent).toHaveBeenCalledWith('chat_requests', {
       chatId: 100,
       recentRequesters: [1, 2],

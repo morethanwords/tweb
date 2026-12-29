@@ -159,7 +159,8 @@ const PasscodeLockScreen: Component<{
   let isSubmiting = false;
   const onSubmit = async(e?: Event) => {
     e?.preventDefault();
-    if(isSubmiting) return;
+    // Enter in an empty field is no attempt: they are counted, and too many lock the person out
+    if(isSubmiting || !store.passcode) return;
 
     isSubmiting = true;
 

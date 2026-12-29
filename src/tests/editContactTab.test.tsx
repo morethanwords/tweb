@@ -16,6 +16,7 @@ vi.mock('@components/editPeer', () => ({
   default: class {
     public nextBtn = document.createElement('button');
     public avatarElem = {node: document.createElement('div')};
+    public showInvalidField = () => false;
   }
 }));
 vi.mock('@components/avatarEdit', () => ({pickAvatarAndUpload: vi.fn()}));

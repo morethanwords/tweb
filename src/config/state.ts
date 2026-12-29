@@ -257,6 +257,7 @@ export type State = {
   aiSendStyles: {[chatKey: string]: string},
   // * the AI editor's request made on every message a chat sends, as the server keeps it, by chat
   aiChatStyles: {[peerId: PeerId]: AiChatStyle},
+  /** How many requests there were when their plate was closed: another number of them shows it again */
   hideChatJoinRequests: {[peerId: PeerId]: number},
   botConnectionReviews: BotConnectionReview[],
   notifySettings: {[k in GlobalNotifySettingsKey]?: PeerNotifySettings.peerNotifySettings},

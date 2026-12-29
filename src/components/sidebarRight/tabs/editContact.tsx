@@ -335,6 +335,7 @@ const EditContact: Component = () => {
     }
 
     attachClickEvent(editPeer.nextBtn, async() => {
+      if(editPeer.showInvalidField(tab.scrollable)) return;
       editPeer.nextBtn.disabled = true;
 
       try {
@@ -358,7 +359,7 @@ const EditContact: Component = () => {
       }
 
       tab.close();
-    }, {listenerSetter: tab.listenerSetter});
+    }, {listenerSetter: tab.listenerSetter, cancelMouseDown: true});
   })());
 
   return null;

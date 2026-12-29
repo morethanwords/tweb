@@ -5,7 +5,6 @@ import {ChatFull} from '@layer';
 import {AppManagers} from '@lib/managers';
 import StackedAvatars from '@components/stackedAvatars';
 import callbackify from '@helpers/callbackify';
-import {ONE_DAY} from '@helpers/date';
 import {MiddlewareHelper, getMiddleware} from '@helpers/middleware';
 import {AckedResult} from '@lib/superMessagePort';
 import {Accessor, createEffect, createSignal, Show} from 'solid-js';
@@ -81,7 +80,7 @@ export default function createChatRequestsPlate(
 
   const onClose = () => {
     if(currentPeerId !== undefined) {
-      chat.setAppState('hideChatJoinRequests', currentPeerId, Date.now());
+      chat.setAppState('hideChatJoinRequests', currentPeerId, data()?.length ?? 0);
     }
     unset(currentPeerId);
   };
@@ -102,7 +101,12 @@ export default function createChatRequestsPlate(
   };
 
   const set = async(peerId: PeerId, peerIds: PeerId[], length: number) => {
-    if(!peerIds.length) {
+    const closedLength = chat.appState.hideChatJoinRequests[peerId];
+    if(closedLength && closedLength !== length) {
+      chat.setAppState('hideChatJoinRequests', peerId, 0);
+    }
+
+    if(!peerIds.length || closedLength === length) {
       return () => unset(peerId);
     }
 
@@ -128,17 +132,12 @@ export default function createChatRequestsPlate(
       return {
         cached: peerFullAcked.cached,
         result: callbackify(peerFullAcked.result, (peerFull) => {
-          const recentRequesters = (peerFull as ChatFull.channelFull)?.recent_requesters;
-          const hidden = chat.appState.hideChatJoinRequests[peerId];
-          if(recentRequesters && (!hidden || (Date.now() - hidden) >= ONE_DAY)) {
-            return set(
-              peerId,
-              recentRequesters.slice(0, 3).map((userId) => userId.toPeerId(false)),
-              (peerFull as ChatFull.channelFull).requests_pending ?? 0
-            );
-          } else {
-            return set(peerId, [], 0);
-          }
+          const {recent_requesters = [], requests_pending = 0} = (peerFull ?? {}) as Partial<ChatFull.channelFull>;
+          return set(
+            peerId,
+            recent_requesters.slice(0, 3).map((userId) => userId.toPeerId(false)),
+            requests_pending
+          );
         })
       };
     });

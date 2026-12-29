@@ -6,6 +6,8 @@ import safeAssign from '@helpers/object/safeAssign';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import {Middleware} from '@helpers/middleware';
 import {avatarNew} from '@components/avatarNew';
+import Modes from '@config/modes';
+import type Scrollable from '@components/scrollable';
 
 export default class EditPeer {
   public nextBtn: HTMLButtonElement;
@@ -118,6 +120,18 @@ export default class EditPeer {
 
     return requiredLength === requiredValidLength && changedLength > 0;
   };
+
+  /**
+   * Shows the first field that was changed to what can't be saved, and tells whether there is one: nothing is saved
+   * by halves then. A field that was too long already, and wasn't touched, holds nothing back
+   */
+  public showInvalidField(scrollable: Scrollable) {
+    const inputField = this.inputFields.find((inputField) => inputField.isChanged() && !inputField.isValid());
+    if(!inputField) return false;
+    scrollable.scrollIntoViewNew({element: inputField.container, position: 'center'});
+    if(Modes.a11y) inputField.input.focus({preventScroll: true});
+    return true;
+  }
 
   public handleChange = () => {
     this.nextBtn.classList.toggle('is-visible', this.isChanged());

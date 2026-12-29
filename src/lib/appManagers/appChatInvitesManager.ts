@@ -27,7 +27,7 @@ export default class AppChatInvitesManager extends AppManager {
     });
   }
 
-  private onUpdatePendingJoinRequests = async(
+  private onUpdatePendingJoinRequests = (
     update: Update.updatePendingJoinRequests
   ) => {
     const peerId = getPeerId(update.peer);
@@ -42,9 +42,6 @@ export default class AppChatInvitesManager extends AppManager {
       chatFull.recent_requesters = update.recent_requesters;
     });
 
-    const state = await this.appStateManager.getState();
-    delete state.hideChatJoinRequests[peerId];
-    this.appStateManager.pushToState('hideChatJoinRequests', state.hideChatJoinRequests);
     this.rootScope.dispatchEvent('chat_requests', {
       chatId: peerId.toChatId(),
       recentRequesters: update.recent_requesters,
