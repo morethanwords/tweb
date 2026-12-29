@@ -35,6 +35,41 @@ describe('Tiptap chat input editor: Tooltip', () => {
     expect(setActiveMarkupButton).toHaveBeenCalledTimes(2);
   });
 
+  test.each(['ltr', 'rtl'])('positions MarkupTooltip using the input document’s selection in %s', async(dir) => {
+    const {default: MarkupTooltip} = await vi.importActual<typeof import('@components/chat/markupTooltip')>(
+      '@components/chat/markupTooltip'
+    );
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    doc.documentElement.dir = dir;
+    vi.spyOn(document.documentElement, 'dir', 'get').mockReturnValue(dir);
+    const input = doc.createElement('div');
+    input.className = 'input-field';
+    input.textContent = 'selected';
+    doc.body.append(input);
+    input.getBoundingClientRect = () => new DOMRect(0, 100, 400, 60);
+
+    document.getSelection()!.removeAllRanges();
+    const range = doc.createRange();
+    range.selectNodeContents(input.firstChild!);
+    range.getBoundingClientRect = () => new DOMRect(120, 110, 40, 20);
+    doc.getSelection()!.addRange(range);
+
+    const tooltip = new MarkupTooltip();
+    const container = doc.createElement('div');
+    Object.assign(tooltip, {
+      input,
+      container,
+      row: doc.createElement('div'),
+      scrollContainer: container,
+      width: 100
+    });
+    (tooltip as unknown as {setTooltipPosition(): void}).setTooltipPosition();
+
+    expect(container.style.transform).toBe('translate3d(90px, 102px, 0)');
+  });
+
   test('resets MarkupTooltip scroll only after its hide animation', async() => {
     const {default: MarkupTooltip} = await vi.importActual<typeof import('@components/chat/markupTooltip')>(
       '@components/chat/markupTooltip'
