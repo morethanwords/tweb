@@ -903,6 +903,7 @@ export default class ChatInput {
   private constructReplyElements() {
     this.replyElements.container = document.createElement('div');
     this.replyElements.container.classList.add('reply-wrapper', 'rows-wrapper-row');
+    if(Modes.a11y) this.replyElements.container.inert = true;
 
     this.replyElements.content = document.createElement('div');
     this.replyElements.content.classList.add('reply-wrapper-content');
@@ -7073,6 +7074,11 @@ export default class ChatInput {
       !willHaveHelper
     ) {
       appNavigationController.removeByType('input-helper');
+      if(Modes.a11y) {
+        const {container} = this.replyElements;
+        if(container.contains(container.ownerDocument.activeElement)) this.focusMessageInput();
+        container.inert = true;
+      }
       this.chat.container.classList.remove('is-helper-active');
       this.helperVisible = false;
       this.notifyChatInputHeight();
@@ -7227,6 +7233,7 @@ export default class ChatInput {
     }
 
     if(!this.chat.container.classList.contains('is-helper-active')) {
+      if(Modes.a11y) this.replyElements.container.inert = false;
       this.chat.container.classList.add('is-helper-active');
       this.helperVisible = true;
       this.notifyChatInputHeight();
