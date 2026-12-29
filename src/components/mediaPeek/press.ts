@@ -8,7 +8,8 @@ export type MediaPeekPress = {
   cancel: () => void
 };
 
-export const PEEK_HOLD_DELAY = 125;
+// A tap-to-click on a laptop touchpad can hold the mouse button down for about 180 ms.
+export const PEEK_HOLD_DELAY = 250;
 
 let press: MediaPeekPress | undefined;
 
