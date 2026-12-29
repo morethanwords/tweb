@@ -2,6 +2,7 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import I18n from '@lib/langPack';
+import type {MessageSendingParams} from '@appManagers/appMessagesManager';
 import ChatInput from '@components/chat/input';
 import deferredPromise from '@helpers/cancellablePromise';
 import {ChatType} from '@components/chat/chatType';
@@ -35,7 +36,7 @@ function setup() {
   let check: () => Promise<boolean> = async() => true;
   let afterSending: () => Promise<void> = async() => {};
   vi.spyOn(ChatInput, 'sendMessageWithForward').mockImplementation(async({sendingParams, forwarding, onSending}) => {
-    const {replyToMsgId, silent, scheduleDate} = sendingParams;
+    const {replyToMsgId, silent, scheduleDate} = sendingParams as MessageSendingParams;
     const {value} = editor.getRichValue(false, false);
     checking.push(value);
     if(!await check()) return false;

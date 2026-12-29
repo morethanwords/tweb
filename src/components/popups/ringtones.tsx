@@ -198,11 +198,6 @@ export default function showRingtonesPopup(options: {
         return;
       }
 
-      if((ringtones()?.length ?? 0) >= limits.savedCountMax) {
-        toastNew({langPackKey: 'Ringtones.ErrorLimit', langPackArguments: [limits.savedCountMax]});
-        return;
-      }
-
       setUploading(true);
       try {
         const doc = await managers.appRingtonesManager.uploadRingtone(file);

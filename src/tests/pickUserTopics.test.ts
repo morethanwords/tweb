@@ -132,24 +132,6 @@ test('a choice of one that was refused does not go along with the next one', asy
   await vi.waitFor(() => expect(sent).toEqual([[`${FRIEND}`], [`${PERSON}`]]));
 });
 
-test.each([
-  ['in the list of chats', false],
-  ['with a forum\'s topics open', true]
-])('who was sent to leaves the choice, and the others stay for another try (%s)', async(_, isTopicsOpen) => {
-  const {handle, onSelect} = pick();
-  const chats = last();
-  const topic = `${FORUM}_5`, otherTopic = `${FORUM}_6`;
-  chats.addBatch([FRIEND, PERSON]);
-  const topics = await openList(chats, FORUM);
-  topics.addBatch([topic, otherTopic]);
-  if(!isTopicsOpen) goBack();
-
-  handle.deselect([`${FRIEND}`, topic]);
-  expect((isTopicsOpen ? topics : chats).getSelected()).toEqual([PERSON, otherTopic]);
-  await handle.finalize();
-  expect(new Set(onSelect.mock.calls[0][0].map(({key}: {key: string}) => key))).toEqual(new Set([`${PERSON}`, otherTopic]));
-});
-
 test('a chat chosen while a forum\'s topics were loading is in the choice shown with them, and can leave it', async() => {
   const {handle} = pick();
   const chats = last();
@@ -165,7 +147,7 @@ test('a chat chosen while a forum\'s topics were loading is in the choice shown 
 
   const topics = await opening;
   expect(topics.getSelected()).toEqual([PERSON]);
-  handle.deselect([`${PERSON}`]);
+  topics.removeBatch([PERSON]);
   expect(handle.getSelected()).toEqual([]);
 });
 

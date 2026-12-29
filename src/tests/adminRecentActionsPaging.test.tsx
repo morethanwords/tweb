@@ -31,6 +31,7 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [
 vi.mock('@stores/appSettings', () => ({setAppSettings: vi.fn()}));
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => false}}));
 vi.mock('@components/ripple', () => ({default: vi.fn()}));
+vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/buttonIconTsx', () => ({ButtonIconTsx: (): null => null}));
 vi.mock('@components/dynamicVirtualList', () => ({
   DynamicVirtualList: (props: typeof mocks.list): null => {

@@ -802,9 +802,10 @@ export default class ChatRecording {
   private showDiscardVoicePopup(proceed?: () => void) {
     // * a notification can be clicked with the question open already
     this.discardPopup?.hide();
+    const isVideo = this.recordingType === 'video';
     this.discardPopup = showPeerPopup('popup-cancel-record', {
-      titleLangKey: 'DiscardVoiceMessageTitle',
-      descriptionLangKey: 'DiscardVoiceMessageDescription',
+      titleLangKey: isVideo ? 'DiscardVideoMessageTitle' : 'DiscardVoiceMessageTitle',
+      descriptionLangKey: isVideo ? 'DiscardVideoMessageDescription' : 'DiscardVoiceMessageDescription',
       buttons: [{
         langKey: 'DiscardVoiceMessageAction',
         callback: () => {

@@ -101,14 +101,14 @@ describe('Postal code', () => {
     ['NL', '1012 AB'],
     ['PT', '1000-001'],
     ['DE', '10115'],
-    ['IR', '12345-67890'],
     ['US', '94107']
   ])('of %s is taken as it is written: %s', (country, value) => {
     expect(format(country, value)).toMatchObject({value, autocorrectComplete: true});
   });
 
-  test('is in capitals however it is typed', () => {
-    expect(format('GB', 'sw1a 1aa').value).toBe('SW1A 1AA');
+  test('keeps its letters as they are typed, ten characters at most', () => {
+    expect(format('GB', 'sw1a 1aa').value).toBe('sw1a 1aa');
+    expect(format('IR', '12345-67890').value).toBe('12345-6789');
   });
 
   test('is taken with the digits of any keyboard', () => {

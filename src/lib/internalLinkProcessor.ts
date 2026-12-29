@@ -85,6 +85,7 @@ import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {paymentFinished} from '@components/popups/paymentHandle';
 import toastPaymentError from '@components/popups/toastPaymentError';
 import {appState} from '@stores/appState';
+import {createStore} from 'solid-js/store';
 import {PAYMENT_REJECTED, type ConfirmedPaymentResult} from '@components/chat/paidMessagesInterceptor';
 
 /** For a lookup whose failure is only a miss: any error is one but MIDDLEWARE, the end of the account session it was asked in - the flow stops there rather than go on as a miss on the account the tab shows now */
@@ -156,12 +157,8 @@ export class InternalLinkProcessor {
   private tagSearchVersion = 0;
   private sendingConfirmPhoneCode = false;
 
-  public showUsernameResolveError(err: ApiError, managers?: object) {
-    if(err.type === 'USERNAME_NOT_OCCUPIED') {
-      toastNew({langPackKey: 'NoUsernameFound'});
-    } else if(err.type === 'USERNAME_INVALID') {
-      toastNew({langPackKey: 'Alert.UserDoesntExists'});
-    } else {
+  public showUsernameResolveError(err: ApiError, managers: object) {
+    if(!toastLinkRefused(err, 'NoUsernameFound', managers)) {
       toastError(err, 'resolve username error', managers);
     }
   }
@@ -1150,6 +1147,15 @@ export class InternalLinkProcessor {
               return openChangeLoginEmailTab(appSidebarLeft, passwordState);
             });
 
+          case 'privacy/passkey':
+          case 'privacy/passkey/create':
+            return Promise.all([
+              bindManagersToSession(this.managers).appAccountManager.getPasskeys(),
+              import('@components/popups/passkey')
+            ]).then(([{passkeys}, {openPasskeys}]) => {
+              return openPasskeys(appSidebarLeft, createStore(passkeys), path.endsWith('/create'));
+            });
+
           default:
             // every section the settings search indexes is addressable (@lib/settingsSearch/link); imported lazily to keep the index out of the startup bundle
             return import('@lib/settingsSearch/navigate').then(async({openSettingsDeepLink}) => {
@@ -1431,7 +1437,7 @@ export class InternalLinkProcessor {
 
     // * the bot known by the name here has given it up
     if(error?.type === 'USERNAME_NOT_OCCUPIED' || error?.type === 'USERNAME_INVALID') {
-      this.showUsernameResolveError(error);
+      this.showUsernameResolveError(error, managers);
       return false;
     }
 

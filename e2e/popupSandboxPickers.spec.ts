@@ -115,7 +115,7 @@ test.describe('forward recipients', () => {
   });
 
   for(const withTopic of [false, true]) {
-    test(`after a price was turned down, those already sent to get nothing again (${withTopic ? 'a forum\'s topics open' : 'chats'})`, async({page}) => {
+    test(`a price turned down sends to nobody, and the choice stays (${withTopic ? 'a forum\'s topics open' : 'chats'})`, async({page}) => {
       const keys = await openForwardPopup(page, 'bob');
       await row(page, keys.alice).click();
       await row(page, keys.bob).click();
@@ -124,20 +124,18 @@ test.describe('forward recipients', () => {
         await row(page, keys.topic).click();
       }
 
-      const reached = withTopic ? [keys.alice, keys.topic] : [keys.alice];
+      const chosen = withTopic ? [keys.alice, keys.bob, keys.topic] : [keys.alice, keys.bob];
       const confirmation = page.locator('.popup-peer.active');
       await sendButton(page).click();
       await confirmation.getByRole('button', {name: 'Cancel', exact: true}).click();
       await expect(page.locator('.popup-peer')).toHaveCount(0);
-      await expect.poll(() => sentTo(page)).toEqual(reached);
-      await expect.poll(() => chips(page)).toEqual([keys.bob]);
+      expect(await sentTo(page)).toEqual([]);
+      expect(await chips(page)).toEqual(chosen);
 
-      // a press while the toast is shown only closes it
-      await expect(page.locator('.toast')).toHaveCount(0, {timeout: 15_000});
       await sendButton(page).click();
       await confirmation.getByRole('button', {name: /^Pay for/}).click();
       await expect(page.locator('.popup-forward')).toHaveCount(0);
-      expect(await sentTo(page)).toEqual([...reached, keys.bob]);
+      expect(await sentTo(page)).toEqual(chosen);
     });
   }
 

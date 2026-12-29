@@ -787,6 +787,10 @@ describe('what was typed before an edit', () => {
     };
   }
 
+  // * the draft last saved is the chat's
+  const giveSaved = ({host, syncDraft}: ReturnType<typeof setup>) => host.managers.appDraftsManager.getDraft
+  .mockImplementation(async() => syncDraft.mock.calls[syncDraft.mock.calls.length - 1]?.[0].localDraft);
+
   test.each([
     ['the scheduled messages', ChatType.Scheduled, false],
     ['Saved Messages by chat', ChatType.Saved, false],
@@ -810,10 +814,10 @@ describe('what was typed before an edit', () => {
 
   test('comes back in a chat with drafts though the edit began before it was saved', async() => {
     const composer = setup();
-    const {host, editor, open, type, saves, syncDraft} = composer;
+    const {host, editor, open, type, saves} = composer;
     const edit = editing(composer);
     await open(A);
-    host.managers.appDraftsManager.getDraft.mockImplementation(async() => syncDraft.mock.calls[syncDraft.mock.calls.length - 1]?.[0].localDraft);
+    giveSaved(composer);
     type('Typed before');
     await edit();
     vi.advanceTimersByTime(SAVE_DELAY);
@@ -823,6 +827,88 @@ describe('what was typed before an edit', () => {
     await settle();
     expect(editor.getRichValue().value).toBe('Typed before');
     expect(saves()).toEqual(['0:Typed before']);
+  });
+
+  describe('and the reply chosen during it', () => {
+    const REPLY = {replyToMsgId: 10}, QUOTE = {replyToMsgId: 11, replyToQuote: {text: 'quoted', offset: 0}};
+
+    function replying(composer: ReturnType<typeof setup>) {
+      const {host} = composer;
+      const edit = editing(composer);
+      const menuItem = () => ({element: document.createElement('div')});
+      Object.assign(host.chat.bubbles, {canForward: () => true});
+      Object.assign(host, {replyElements: {replyInAnother: menuItem(), doNotReply: menuItem(), doNotQuote: menuItem()}});
+      host.managers.appMessagesManager = {getMessageByPeer: async(_: PeerId, mid: number) => ({_: 'message', pFlags: {}, mid, message: 'Answered'})};
+      return edit;
+    }
+
+    test.each([
+      ['a chat with drafts', ChatType.Chat],
+      ['the scheduled messages, which keep none', ChatType.Scheduled]
+    ])('come back after it in %s, the last reply chosen in place of the one before the edit', async(_, chatType) => {
+      const composer = setup();
+      const {host, editor, go, open, type, syncDraft} = composer;
+      const edit = replying(composer);
+      host.chat.type = chatType;
+      await open(A);
+      giveSaved(composer);
+      type('Typed before');
+      await host.initMessageReply({replyToMsgId: 9});
+      await edit();
+      type('A corrected message');
+
+      await host.initMessageReply(REPLY);
+      await host.initMessageReply(QUOTE);
+      await settle();
+      expect(editor.getRichValue().value).toBe('A corrected message');
+      expect(host.editMsgId).toBe(5);
+      expect(host.getReplyTo()).toBeUndefined();
+
+      host.clearHelper();
+      await settle();
+      expect(editor.getRichValue().value).toBe('Typed before');
+      expect(host.helperType).toBe('reply');
+      expect(host.getReplyTo()).toMatchObject(QUOTE);
+
+      syncDraft.mockClear();
+      go(B);
+      expect(syncDraft.mock.calls.map(([{localDraft}]) => localDraft)).toMatchObject(chatType === ChatType.Chat ?
+        [{message: 'Typed before', reply_to: {reply_to_msg_id: 11, quote_text: 'quoted'}}] :
+        []);
+    });
+
+    test('comes to the field left empty before it, once the edit is saved', async() => {
+      const composer = setup();
+      const {host, editor, open} = composer;
+      const edit = replying(composer);
+      await open(A);
+      await edit();
+      await host.initMessageReply(REPLY);
+      // * as `onMessageSent` does after a saved edit
+      host.clearInput();
+      host.clearHelper();
+      await settle();
+      expect(editor.getRichValue().value).toBe('');
+      expect(host.getReplyTo()).toMatchObject(REPLY);
+    });
+
+    test('is let go with the chat, or as a forward takes the place of the edit', async() => {
+      for(const leave of [
+        ({go, host}: ReturnType<typeof setup>) => (go(B), host.clearHelper()),
+        ({host}: ReturnType<typeof setup>) => host.clearHelper('forward', true)
+      ]) {
+        const composer = setup();
+        const edit = replying(composer);
+        await composer.open(A);
+        await edit();
+        await composer.host.initMessageReply(REPLY);
+        leave(composer);
+        await settle();
+        composer.host.clearHelper();
+        await settle();
+        expect(composer.host.getReplyTo()).toBeUndefined();
+      }
+    });
   });
 
   test('is not given to the chat opened over the edit', async() => {

@@ -1227,9 +1227,10 @@ export class AppUsersManager extends AppManager {
     }
 
     const timestamp = tsNow(true);
-    const onlineTimeFor = 60;
+    // * 30 seconds from what the user did, whenever it is heard of (tdesktop's kSetOnlineAfterActivity, TDLib)
+    const expires = (eventTimestamp ? eventTimestamp - this.timeManager.getServerTimeOffset() : timestamp) + 30;
     if(eventTimestamp) {
-      if((timestamp - eventTimestamp) >= onlineTimeFor) {
+      if(expires <= timestamp) {
         return;
       }
     } else if(this.apiUpdatesManager.updatesState.syncLoading) {
@@ -1237,6 +1238,8 @@ export class AppUsersManager extends AppManager {
     }
 
     const user = this.getUser(id);
+    // * the last one may be over, with the check for it up to a minute away
+    if(user) this.updateUserStatus(user, timestamp);
     if(user?.status &&
       user.status._ !== 'userStatusOnline' &&
       user.status._ !== 'userStatusEmpty' &&
@@ -1244,7 +1247,7 @@ export class AppUsersManager extends AppManager {
       !user.pFlags.deleted) {
       const status: ForcedOnlineStatus = this.makeLocalStatus({
         _: 'userStatusOnline',
-        expires: timestamp + onlineTimeFor
+        expires
       });
 
       if(user.status._ !== 'userStatusOffline') {

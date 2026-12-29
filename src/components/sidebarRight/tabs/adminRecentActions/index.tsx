@@ -4,6 +4,7 @@ import {Transition} from 'solid-transition-group';
 import lastItem from '@helpers/array/lastItem';
 import {keepMe} from '@helpers/keepMe';
 import liteMode from '@helpers/liteMode';
+import noop from '@helpers/noop';
 import asyncThrottle from '@helpers/schedulers/asyncThrottle';
 import debounce from '@helpers/schedulers/debounce';
 import pause from '@helpers/schedulers/pause';
@@ -12,9 +13,9 @@ import {AdminLog} from '@appManagers/appChatsManager';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {setAppSettings} from '@stores/appSettings';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
+import confirmationPopup from '@components/confirmationPopup';
 import {DynamicVirtualList} from '@components/dynamicVirtualList';
 import ripple from '@components/ripple';
-import Section from '@components/section';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {type AppAdminRecentActionsTab} from '@components/solidJsTabs/tabs';
 import {limitPeerTitleSymbols} from '@components/sidebarRight/tabs/adminRecentActions/constants';
@@ -157,6 +158,13 @@ const AdminRecentActionsTab = () => {
     });
   };
 
+  const onHelp = () => {
+    confirmationPopup({
+      descriptionLangKey: tab.payload.isBroadcast ? 'EventLogInfoDetailChannel' : 'EventLogInfoDetail',
+      button: {langKey: 'OK', isCancel: true}
+    }).catch(noop);
+  };
+
   const onNearBottom = () => {
     fetchMore();
     updateThumb();
@@ -175,6 +183,7 @@ const AdminRecentActionsTab = () => {
             <ButtonIconTsx icon='filter' aria-label={I18n.format('AdminRecentActionsFilters.ByType', true)} onClick={() => setIsFiltersOpen(!isFiltersOpen())} />
           </Show>
         </Transition>
+        <ButtonIconTsx icon='help' ariaLabel='EventLogInfoTitle' onClick={onHelp} />
         <ButtonIconTsx icon='message' aria-label={I18n.format('SavedViewAsMessages', true)} onClick={onChatView} />
       </div>
     </Portal>
@@ -290,9 +299,6 @@ const AdminRecentActionsTab = () => {
         />
       </Show>
     </Transition>
-    <Show when={logs().length && !committedFilters()}>
-      <Section noContent caption={tab.payload.isBroadcast ? 'EventLogInfoDetailChannel' : 'EventLogInfoDetail'} />
-    </Show>
   </>;
 };
 

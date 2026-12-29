@@ -955,7 +955,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
             // * not a press on Pay: it is disabled until this one ends
             if(savedCredentials) await askPassword(savedCredentials);
           } else if(!(err as ApiError).handled) {
-            toastError(err as ApiError, 'payment error', managers, paymentErrorLangKey(type));
+            toastError(err as ApiError, 'payment error', managers, type === 'BOT_PRECHECKOUT_TIMEOUT' ? 'PaymentPrecheckoutTimeoutCard' : paymentErrorLangKey(type));
             (err as ApiError).handled = true;
           }
 

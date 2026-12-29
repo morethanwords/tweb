@@ -51,3 +51,24 @@ describe('the group\'s restrictions alone', () => {
     expect(hasRights(chat, 'send_stickers')).toBe(true);
   });
 });
+
+describe('pinning and changing the info of a public group that forbids neither', () => {
+  const username = {username: 'group'};
+  const geo = {pFlags: {megagroup: true, has_geo: true} as const};
+  it.each([
+    ['a member, public by its link', {}, username, false],
+    ['a member, public by its place', {}, geo, false],
+    ['a member of a private group', {}, {}, true],
+    ['an admin without the rights', {admin: {ban_users: true}}, username, false],
+    ['an admin with them', {admin: {pin_messages: true, change_info: true}}, username, true],
+    ['the owner', {creator: true}, username, true]
+  ] as const)('%s', (_name, options, chat, can) => {
+    const group = {...makeSupergroup(options), ...chat};
+    expect(hasRights(group, 'pin_messages')).toBe(can);
+    expect(hasRights(group, 'change_info')).toBe(can);
+  });
+
+  it('takes nothing else from a member', () => {
+    expect(hasRights({...makeSupergroup(), ...username}, 'invite_users')).toBe(true);
+  });
+});

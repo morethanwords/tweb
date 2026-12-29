@@ -6,7 +6,6 @@
  */
 
 import {MessageEntity, DraftMessage, MessagesSaveDraft, InputPeer, InputReplyTo, InputRichMessage, Update, Updates} from '@layer';
-import type {MyMessage} from '@appManagers/appMessagesManager';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {ReferenceContext} from '@lib/storages/references';
@@ -14,7 +13,6 @@ import tsNow from '@helpers/tsNow';
 import assumeType from '@helpers/assumeType';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
-import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import draftsAreEqual from '@appManagers/utils/drafts/draftsAreEqual';
 import isObject from '@helpers/object/isObject';
@@ -236,16 +234,10 @@ export class AppDraftsManager extends AppManager {
   }
 
   /** Whether what is typed here and not saved yet is newer than what the server gives */
-  private keepsUnsavedDraft(key: string, draft: DraftMessage | undefined, topMessage?: MyMessage) {
+  private keepsUnsavedDraft(key: string, draft: DraftMessage | undefined) {
     const local = this.drafts[key];
     // * dates are whole seconds: one of the same second may be this draft's own earlier save
-    if(!local || !this.unsavedDrafts[key] || (draft?.date || 0) > local.date) return false;
-    // * the page can be closed before the server says it has the draft, which is then sent from another device
-    const isSent = !!local.message && topMessage?._ === 'message' &&
-      isOwnMessage(topMessage, this.rootScope.myId) &&
-      this.timeManager.toServerTime(topMessage.date) >= local.date &&
-      topMessage.message === local.message.trim();
-    return !isSent;
+    return !!local && !!this.unsavedDrafts[key] && (draft?.date || 0) <= local.date;
   }
 
   private setDraftUnsaved(key: string, unsaved: boolean) {
@@ -371,7 +363,6 @@ export class AppDraftsManager extends AppManager {
     force,
     cloud,
     askedAt,
-    topMessage,
     unsaved = false
   }: {
     peerId: PeerId,
@@ -382,7 +373,6 @@ export class AppDraftsManager extends AppManager {
     force?: boolean,
     cloud?: boolean,
     askedAt?: number,
-    topMessage?: MyMessage,
     unsaved?: boolean
   }) {
     const key = this.getKey(peerId, monoforumThreadId || threadId);
@@ -398,7 +388,7 @@ export class AppDraftsManager extends AppManager {
     // * one with no time it was asked at may be a dialog kept on disk, which holds this very draft: it says nothing of the server's
     if(cloud && (askedAt === undefined ?
       this.drafts[key] && this.unsavedDrafts[key] :
-      this.keepsUnsavedDraft(key, apiDraft, topMessage)
+      this.keepsUnsavedDraft(key, apiDraft)
     )) {
       return this.drafts[key];
     }

@@ -17,13 +17,17 @@ const DIRECT_MESSAGES = (200 as ChatId).toPeerId(true);
 const FORUM = (100 as ChatId).toPeerId(true);
 const PERSON = 42 as PeerId;
 
-test('messages forwarded to a person of a channel\'s direct messages name that person', async() => {
+beforeEach(() => {
+  vi.clearAllMocks();
   rootScope.managers = {
     apiManager: {getConfig: async() => ({message_length_max: 4096})},
     appMessagesManager: {getMessageByPeer: async() => ({_: 'message'})}
   } as any;
   setAppStateSilent('appConfig', {} as any);
-  mocks.pick.mockReturnValue({getSelected: () => [], deselect: vi.fn()});
+  mocks.pick.mockReturnValue({getSelected: () => []});
+});
+
+test('messages forwarded to a person of a channel\'s direct messages name that person', async() => {
   mocks.send.mockResolvedValue({messageCount: 1});
 
   await showForwardPopup({[PERSON]: [1]});
@@ -32,8 +36,24 @@ test('messages forwarded to a person of a channel\'s direct messages name that p
     {peerId: FORUM, threadId: 5, key: `${FORUM}_5`}
   ]);
 
-  expect(mocks.send.mock.calls.map(([{sendingParams}]) => sendingParams)).toMatchObject([
+  expect(mocks.send).toHaveBeenCalledOnce();
+  expect(mocks.send.mock.calls[0][0].sendingParams).toMatchObject([
     {peerId: DIRECT_MESSAGES, threadId: undefined, replyToMonoforumPeerId: PERSON},
     {peerId: FORUM, threadId: 5, replyToMonoforumPeerId: undefined}
   ]);
+});
+
+test('a forward that was refused leaves the picker open, and does not count as done', async() => {
+  mocks.send.mockResolvedValue(false);
+  const onForwarded = vi.fn();
+
+  await showForwardPopup({[PERSON]: [1]}, onForwarded);
+  const {onSelect} = mocks.pick.mock.calls[0][0];
+  const chosen = [{peerId: PERSON, key: `${PERSON}`}, {peerId: FORUM, key: `${FORUM}`}];
+  await expect(onSelect(chosen)).rejects.toThrow();
+  expect(onForwarded).not.toHaveBeenCalled();
+
+  mocks.send.mockResolvedValue({messageCount: 1});
+  await onSelect(chosen);
+  expect(onForwarded).toHaveBeenCalledOnce();
 });

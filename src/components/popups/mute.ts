@@ -92,12 +92,6 @@ export default function showMutePopup(
   const soundLabel = soundTarget && new I18n.IntlElement();
   if(soundTarget && soundLabel) {
     buttons.push({
-      text: soundLabel.element,
-      callback: () => {
-        managers.appNotificationsManager.setPeerSoundOff(soundTarget, sound?._ !== 'notificationSoundNone')
-        .catch(onSoundError);
-      }
-    }, {
       langKey: 'Ringtones.SelectTone',
       callback: async() => {
         // * the picker would offer to save the default over the unknown tone
@@ -114,6 +108,12 @@ export default function showMutePopup(
             managers.appNotificationsManager.setPeerSound(soundTarget, sound).catch(onSoundError);
           }
         });
+      }
+    }, {
+      text: soundLabel.element,
+      callback: () => {
+        managers.appNotificationsManager.setPeerSoundOff(soundTarget, sound?._ !== 'notificationSoundNone')
+        .catch(onSoundError);
       }
     });
   }

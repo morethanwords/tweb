@@ -230,6 +230,20 @@ test('leaving the chat asks about what is recorded, and goes on only once it is 
   showPeerPopup.mockReset();
 });
 
+test.each([
+  ['voice', 'DiscardVoiceMessageTitle', 'DiscardVoiceMessageDescription'],
+  ['video', 'DiscardVideoMessageTitle', 'DiscardVideoMessageDescription']
+])('the question about a %s message being recorded names what is lost', async(recordingType, titleLangKey, descriptionLangKey) => {
+  const ChatRecording = (await import('@components/chat/recording/chatRecording')).default;
+  const showPeerPopup = vi.mocked((await import('@components/popups/peer')).default);
+  showPeerPopup.mockClear();
+  const recording: any = new ChatRecording(createInput());
+  recording.recordingType = recordingType;
+  recording.active = true;
+  recording.preventsClose(vi.fn());
+  expect(showPeerPopup.mock.lastCall![1]).toMatchObject({titleLangKey, descriptionLangKey});
+});
+
 test('a recording that does not start says so in words, and lets the composer go', async() => {
   const ChatRecording: any = (await import('@components/chat/recording/chatRecording')).default;
   const {toast, toastNew} = await import('@components/toast');

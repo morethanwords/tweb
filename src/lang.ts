@@ -551,7 +551,6 @@ const lang = {
     'other_value': '%d exceptions'
   },
   'Permissions.RemoveFromGroup': 'Are you sure you want to remove **%s** from the group?',
-  'Permissions.RemoveAdmin': '**%s** is an admin and will lose their admin rights. Are you sure you want to remove them?',
   'PWA.Install': 'Install App',
   'PictureInPicture': 'Picture-in-Picture',
   'Link.Available': 'Link is available',
@@ -1411,6 +1410,8 @@ const lang = {
   'Stars.TopUp.Label_stargift': 'Buy **Stars** to send gifts.',
   'Stars.TopUp.Label_search': 'Buy **Stars** to search through public posts.',
   'Stars.TopUp.Label_media': 'Buy Stars to unlock media and use them on miniapps.',
+  'Stars.TopUp.Label_paid_message': 'Buy **Stars** to send messages to **%s**.',
+  'Stars.TopUp.Label_paid_messages': 'Buy **Stars** to send messages.',
   'Stars.TopUp.Acquired': {
     'one_value': '**%d Star** added to your balance.',
     'other_value': '**%d Stars** added to your balance.'
@@ -1506,9 +1507,14 @@ const lang = {
     'one_value': 'Link shared with **%2$s**',
     'other_value': 'Link shared with **%d users**'
   },
+  'InviteViaLink.CantShare.Title': 'You can\'t create a link',
   'InviteViaLink.CantShare': {
     'one_value': '**%2$s** can only be invited via link, but you don\'t have permission to share invite links to this group.',
     'other_value': '**%d users** can only be invited via link, but you don\'t have permission to share invite links to this group.'
+  },
+  'InviteViaLink.CantShareChannel': {
+    'one_value': '**%2$s** can only be invited via link. However admin of this channel restricts you from sharing invite links.',
+    'other_value': '**%d users** can only be invited via link. However admin of this channel restricts you from sharing invite links.'
   },
   // 'InviteToGroupLeftError': 'Sorry, if a person is no longer part of a group, you need to add each other to your respective contact lists to be able to add them back.\n\nNote that they could still join via the group\'s invite link as long as they are not in the Removed users list.',
   'InviteViaLink.Premium': 'Upgrade to Premium',
@@ -1591,9 +1597,7 @@ const lang = {
   'EmojiStake.Results': 'Results and Returns',
   'EmojiStake.Resets': 'A streak resets after 3 %s or a stake change.',
   'EmojiStake.YourStake': 'Your stake',
-  'EmojiStake.Min': 'The minimum stake is %s Grams',
-  'EmojiStake.Max': 'The maximum stake is %s Grams',
-  'EmojiStake.SaveAndRoll': 'Save and Roll %s',
+  'EmojiStake.SaveAndRoll': 'Save and Roll',
   'Dice.Won': '%s won %s',
   'Dice.Lost': '%s lost %s',
   'Dice.WonYou': 'You won %s',
@@ -1640,6 +1644,7 @@ const lang = {
   },
   'Stories.Reorder': 'Reorder',
   'LeastActiveCommunities': 'Least active communities',
+  'YourPublicCommunities': 'Your public communities',
   'InactiveChannel': '%s, inactive for %s',
   'InactiveChannel.Group': 'group',
   'InactiveChannel.Broadcast': 'channel',
@@ -2506,6 +2511,14 @@ const lang = {
   'RevokeButton': 'Revoke',
   'RevokeLink': 'Revoke Link',
   'RevokeAlert': 'Are you sure you want to revoke this link? Once the link is revoked, no one will be able to join using it.',
+  'RevokeLinks': {
+    'one_value': 'Revoke link',
+    'other_value': 'Revoke %d links'
+  },
+  'RevokeLinkAlert': 'Are you sure you want to revoke the link **%1$s**?\n\nThe group "**%2$s**" will become private.',
+  'RevokeLinkAlertChannel': 'Are you sure you want to revoke the link **%1$s**?\n\nThe channel "**%2$s**" will become private.',
+  'RevokeLinksAlert': 'Are you sure you want to revoke these links?\n\nThe groups will become private.',
+  'RevokeLinksAlertChannel': 'Are you sure you want to revoke these links?\n\nThe channels will become private.',
   'SetUrlPlaceholder': 'Link',
   'Subscribers': {
     'one_value': '%1$d subscriber',
@@ -2768,6 +2781,8 @@ const lang = {
   'SendAnonymously': 'Send anonymously',
   'DiscardVoiceMessageTitle': 'Discard Voice Message',
   'DiscardVoiceMessageDescription': 'Are you sure you want to stop recording and discard your voice message?',
+  'DiscardVideoMessageTitle': 'Discard Video Message',
+  'DiscardVideoMessageDescription': 'Are you sure you want to stop recording and discard your video message?',
   'DiscardVoiceMessageAction': 'Discard',
   'AddContact': 'Add to contacts',
   'BlockUser': 'Block user',
@@ -3051,6 +3066,7 @@ const lang = {
   'PaymentAlreadySubscribed': 'Already subscribed!',
   'PaymentPrecheckoutFailed': 'Sorry, the payment was canceled by the bot.',
   'PaymentPrecheckoutTimeout': 'The bot didn\'t respond in time.',
+  'PaymentPrecheckoutTimeoutCard': 'The bot didn\'t respond in time. Your card has not been billed.',
   'PaymentConnectionFailed': 'Unable to reach payment server. Please check your internet connection and try again.',
   'PaymentShippingInfo': 'Shipping Information',
   'PaymentShippingAddress': 'Shipping address',
@@ -4425,6 +4441,8 @@ const lang = {
   'BusinessLinksDeleteTitle': 'Delete chat link',
   'BusinessLinksDeleteMessage': 'Are you sure you want to delete this chat link?',
   'BusinessLinkDeleted': 'Chat link deleted.',
+  'BusinessLinkDiscardChangesTitle': 'Discard changes',
+  'BusinessLinkDiscardChangesMessage': 'You have unsaved changes to preset message, do you want to discard it?',
 
   // ── Telegram Business: start page ──
   'PremiumBusinessIntro.SearchKeywords': 'intro, start page, greeting, empty chat, sticker, business',
@@ -5677,7 +5695,6 @@ const lang = {
   'Ringtones.ErrorSize': 'Sorry, but your file is too big. The maximum size for notification sounds is %s.',
   'Ringtones.ErrorDuration': 'Sorry, but your file is too long. The maximum duration for notification sounds is %s.',
   'Ringtones.ErrorFormat': 'Sorry, this file can\'t be used as a notification sound. Please choose an MP3 file.',
-  'Ringtones.ErrorLimit': 'You can keep up to %d sounds. Delete one to add another.',
   'Channel.EditAdmin.ManageCalls': 'Manage Video Chats',
   'Channel.EditAdmin.PermissionInviteSubscribers': 'Add Subscribers',
   'Channel.EditAdmin.ManageDirectMessages': 'Manage Direct Messages',
@@ -6407,9 +6424,13 @@ const lang = {
   'PaidMessages.MessageForStars': 'Message for %d',
   'PaidMessages.UserChargesForOneMessageWarning': '**%s** charges **%s** per incoming message. Would you like to pay **%s** to send one message?',
   'PaidMessages.UserChargesForMultipleMessageWarning': '**%s** charges **%s** per incoming message. Would you like to pay **%s** to send **%d messages**?',
-  'PaidMessages.UsersChargeWarning': {
-    'one_value': 'You selected **%1$d user** who charges Stars for messages. Would you like to pay **%2$s** to send a message?',
-    'other_value': 'You selected **%1$d users** who charge Stars for messages. Would you like to pay **%2$s** in total to send a message to each of them?'
+  'PaidMessages.UsersChargeForMessagesWarning': {
+    'one_value': 'You selected **%1$d user** who charges Stars for messages. Would you like to pay **%2$s** to send **%3$s**?',
+    'other_value': 'You selected **%1$d users** who charge Stars for messages. Would you like to pay **%2$s** to send **%3$s**?'
+  },
+  'PaidMessages.ChatsChargeForMessagesWarning': {
+    'one_value': 'You selected **%1$d chat** where you pay Stars for messages. Would you like to pay **%2$s** to send **%3$s**?',
+    'other_value': 'You selected **%1$d chats** where you pay Stars for messages. Would you like to pay **%2$s** to send **%3$s**?'
   },
   'PaidMessages.PayForMessages': {
     'one_value': 'Pay for %d message',
@@ -6730,6 +6751,7 @@ const lang = {
   'RecentActions': 'Recent Actions',
   'FilterActions': 'Filter Actions',
   'CompactDiffView': 'Compact / Diff View',
+  'EventLogInfoTitle': 'What is the Recent Actions?',
   'EventLogInfoDetail': 'This is a list of all service actions taken by the group\'s members and admins in the last 48 hours.',
   'EventLogInfoDetailChannel': 'This is a list of all service actions taken by the channel\'s admins in the last 48 hours.',
 

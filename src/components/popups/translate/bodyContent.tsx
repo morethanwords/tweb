@@ -86,8 +86,8 @@ export function TranslatePopupBodyContent(props: {
     };
     const onCodeCopy = (e: MouseEvent) => {
       const codeTarget = e.target && getCodeBlockClickTarget(e.target);
-      // * only a page copies its code (onQuoteClick)
-      if(codeTarget && !codeTarget.isWrapToggle && (e.target as Element).closest(`.${instantViewStyles.InstantView}`)) refuse(e);
+      // * only a page and a quote copy their code (onQuoteClick)
+      if(codeTarget && !codeTarget.isWrapToggle && (e.target as Element).closest(`.${instantViewStyles.InstantView}, .quote-like-collapsable`)) refuse(e);
     };
 
     const unbind = [

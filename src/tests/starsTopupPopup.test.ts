@@ -56,9 +56,9 @@ const title = () => document.querySelector('.popup-stars .popup-stars-intro')?.t
 const packages = () => [...document.querySelectorAll('.popup-stars-option-title > span')].map((span) => span.textContent);
 
 describe('a top-up for a price above the balance', () => {
-  const open = async(itemPrice: number, balance: number) => {
+  const open = async(itemPrice: number, balance: number, purpose = 'reaction') => {
     rootScope.dispatchEventSingle('stars_balance', {balance, ton: false});
-    showStarsPopup({itemPrice, purpose: 'reaction'});
+    showStarsPopup({itemPrice, purpose});
     await vi.waitFor(() => expect(title()).toContain('Needed'));
   };
 
@@ -66,5 +66,11 @@ describe('a top-up for a price above the balance', () => {
     await open(100, 0);
 
     expect(packages()).toEqual(['+100', '+150']);
+  });
+
+  it('names what is missing for paid messages', async() => {
+    await open(100, 40, 'paid_messages');
+
+    expect(title()).toBe('60 Stars NeededBuy Stars to send messages.');
   });
 });

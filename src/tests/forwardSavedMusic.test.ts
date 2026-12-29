@@ -27,7 +27,7 @@ test('a song of a profile reaches every chat it is forwarded to, one refused at 
     forwardMessages: vi.fn(async() => {})
   };
   const managers = {apiManager: {getConfig: async() => ({message_length_max: 4096})}, appMessagesManager} as any;
-  const payment = vi.spyOn(PaidMessagesInterceptor, 'prepareStarsForPayment').mockResolvedValue(undefined);
+  const payment = vi.spyOn(PaidMessagesInterceptor, 'prepareStarsForPeers').mockResolvedValue(new Map());
   const send = (userId: number) => {
     const peerId = (userId as UserId).toPeerId(false);
     return ChatInput.sendMessageWithForward({

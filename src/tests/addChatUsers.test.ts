@@ -3,7 +3,6 @@ import '@helpers/peerIdPolyfill';
 import type {Chat, MissingInvitee, User, UserFull} from '@layer';
 import type {ChatRights} from '@appManagers/appChatsManager';
 import hasRights from '@appManagers/utils/chats/hasRights';
-import {getMiddleware} from '@helpers/middleware';
 import pause from '@helpers/schedulers/pause';
 import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 
@@ -21,11 +20,11 @@ const mocks = vi.hoisted(() => ({
   getProfile: vi.fn(),
   pickers: [] as any[],
   getChatInviteLink: vi.fn(async() => 'https://t.me/+link'),
+  tabs: {AppAddMembersTab: 'members', AppChatInviteLinksTab: 'links'},
   sendText: vi.fn(),
   prices: {} as Record<number, number>,
   balance: 1000,
-  showStarsPopup: vi.fn(),
-  shareUrlToPeers: vi.fn()
+  showStarsPopup: vi.fn()
 }));
 
 vi.mock('@stores/stars', () => ({
@@ -44,19 +43,19 @@ vi.mock('@components/popups/addBotToChat', () => ({openBotAdminEditor: mocks.ope
 vi.mock('@components/popups/pickUser', () => ({
   default: (options: any) => {
     mocks.pickers.push(options);
-    options.footerButtonProps.ref(document.createElement('button'));
-    return {hide: vi.fn(), selector: {list: document.createElement('div'), section: {content: document.createElement('div')}}};
+    // * no footer without a choice to make
+    if(options.multiSelect) options.footerButtonProps.ref(document.createElement('button'));
+    return {hide: vi.fn(), selector: options.shown = {freezed: false, list: document.createElement('div'), section: {content: document.createElement('div')}}};
   }
 }));
-vi.mock('@components/popups/shareUrl', () => ({default: mocks.shareUrlToPeers}));
-vi.mock('@components/chat/giveaway', () => ({DelimiterWithText: vi.fn()}));
+vi.mock('@components/chat/giveaway', () => ({DelimiterWithText: () => document.createElement('hr')}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn(async() => document.createElement('span'))}));
 vi.mock('@components/popups/peer', () => ({
   default: vi.fn((_className: string, options: {buttons: {callback: (e: MouseEvent, checked: Set<string>) => void}[]}) => {
     options.buttons[0].callback(new MouseEvent('click'), new Set());
   })
 }));
-vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({hotReloadGuard: {tabs: {AppAddMembersTab: {}}, showStarsPopup: mocks.showStarsPopup}}));
+vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({hotReloadGuard: {tabs: mocks.tabs, showStarsPopup: mocks.showStarsPopup}}));
 vi.mock('@lib/accounts/bindManagersToAccount', () => ({
   bindManagersToSession: (managers: any) => managers,
   getSessionOf: (): undefined => undefined
@@ -77,8 +76,7 @@ vi.mock('@lib/rootScope', () => {
     },
     appProfileManager: {
       getProfile: mocks.getProfile,
-      getCachedFullChat: async() => mocks.chatFull,
-      getChatInviteLink: mocks.getChatInviteLink
+      getCachedFullChat: async() => mocks.chatFull
     }
   };
   return {default: {managers, addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn()}};
@@ -100,11 +98,12 @@ function makeChannel(pFlags: Chat.channel['pFlags'], addAdmins: boolean): Chat.c
 async function openAddMembers(chat: Chat.channel) {
   mocks.chats.set(CHAT_ID, chat);
   const attachToPromise = vi.fn();
-  const middlewareHelper = getMiddleware();
   const open = vi.fn<(options: {takeOut: (peerIds: PeerId[]) => any, onInviteViaLink?: () => Promise<void>}) => void>();
-  const tab = {open, payload: {attachToPromise}, middlewareHelper};
-  await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab: () => tab} as any});
-  return {...open.mock.calls[0][0], attachToPromise, middlewareHelper};
+  const tab = {open, payload: {attachToPromise}};
+  const openOver = vi.fn();
+  const createTab = (ctor: string) => ctor === mocks.tabs.AppAddMembersTab ? tab : {open: (payload: object) => openOver(ctor, payload)};
+  await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab} as any});
+  return {...open.mock.calls[0][0], attachToPromise, openOver};
 }
 
 async function addMembers(chat: Chat.channel, userIds: UserId[]) {
@@ -195,20 +194,20 @@ describe('adding members', () => {
     ['USER_RESTRICTED', {megagroup: true}, 'UserRestricted'],
     ['ADMINS_TOO_MUCH', {broadcast: true}, 'OwnershipTransfer.Error.AdminsChannel'],
     ['ADMINS_TOO_MUCH', {megagroup: true}, 'OwnershipTransfer.Error.AdminsGroup'],
-    ['SOMETHING_NEW', {megagroup: true}, 'Error.AnError']
-  ] as const)('tells of %s refusing a member (%o)', async(type, pFlags, langPackKey) => {
+    ['USER_NOT_MUTUAL_CONTACT', {broadcast: true}, 'ChannelUserLeftError'],
+    ['USER_NOT_MUTUAL_CONTACT', {megagroup: true}, 'GroupUserLeftError']
+  ] as const)('tells of %s refusing a member (%o) until it is read', async(type, pFlags, descriptionLangKey) => {
     mocks.inviteToChannel.mockRejectedValue({type});
     await addMembers(makeChannel(pFlags, false), [USER_ID]);
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey});
+    expect(mocks.confirmationPopup).toHaveBeenCalledExactlyOnceWith({descriptionLangKey, button: {langKey: 'OK', isCancel: true}});
+    expect(mocks.toastNew).not.toHaveBeenCalled();
   });
 
-  test.each([
-    [{broadcast: true}, 'ChannelUserLeftError'],
-    [{megagroup: true}, 'GroupUserLeftError']
-  ] as const)('tells why someone who left cannot be brought back, for long enough to read it (%o)', async(pFlags, langPackKey) => {
-    mocks.inviteToChannel.mockRejectedValue({type: 'USER_NOT_MUTUAL_CONTACT'});
-    await addMembers(makeChannel(pFlags, false), [USER_ID]);
-    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey, duration: 10000});
+  test('has no words for a reason it does not know', async() => {
+    mocks.inviteToChannel.mockRejectedValue({type: 'SOMETHING_NEW'});
+    await addMembers(makeChannel({megagroup: true}, false), [USER_ID]);
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'Error.AnError'});
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
   });
 
   test('tells how long to wait after too many tries, and leaves to the server what it explains itself', async() => {
@@ -218,8 +217,11 @@ describe('adding members', () => {
 
     mocks.inviteToChannel.mockRejectedValueOnce({type: 'SOMETHING_NEW', code: 406});
     await addMembers(makeChannel({megagroup: true}, false), [USER_ID]);
+    mocks.inviteToChannel.mockRejectedValueOnce({type: 'USER_RESTRICTED', code: 406});
+    await addMembers(makeChannel({megagroup: true}, false), [USER_ID]);
     expect(mocks.toast).toHaveBeenCalledOnce();
     expect(mocks.toastNew).not.toHaveBeenCalled();
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
   });
 
   test('an account limited for spam is told so, with a way to @spambot', async() => {
@@ -234,12 +236,12 @@ describe('adding members', () => {
   });
 });
 
-describe('who is offered to be added', () => {
-  async function getExcluded(chat: Chat.channel | Chat.chat) {
+describe('who is shown as already added', () => {
+  async function getLocked(chat: Chat.channel | Chat.chat) {
     mocks.chats.set(CHAT_ID, chat);
     const open = vi.fn();
     await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab: () => ({open, payload: {}})} as any});
-    return [...(open.mock.calls[0][0].excludePeerIds ?? [])];
+    return [...open.mock.calls[0][0].lockedPeerIds];
   }
 
   afterEach(() => {
@@ -247,19 +249,19 @@ describe('who is offered to be added', () => {
   });
 
   test.each([
-    ['not those already in a basic group', 2, [USER_ID, BOT_ID]],
-    ['everyone, while the known members of a basic group are out of date', 3, []]
-  ])('%s', async(_, version, excluded) => {
+    ['those in a basic group', 2, [USER_ID, BOT_ID]],
+    ['nobody, while the known members of a basic group are out of date', 3, []]
+  ])('%s', async(_, version, locked) => {
     mocks.chatFull = {
       _: 'chatFull',
       participants: {_: 'chatParticipants', version: 2, participants: [{_: 'chatParticipantCreator', user_id: USER_ID}, {_: 'chatParticipant', user_id: BOT_ID}]}
     } as import('@layer').ChatFull.chatFull;
-    await expect(getExcluded({_: 'chat', id: CHAT_ID, version, pFlags: {}} as Chat.chat)).resolves.toEqual(excluded.map((id) => id.toPeerId(false)));
+    await expect(getLocked({_: 'chat', id: CHAT_ID, version, pFlags: {}} as Chat.chat)).resolves.toEqual(locked.map((id) => id.toPeerId(false)));
   });
 
-  test('everyone, while the members are not known', async() => {
-    await expect(getExcluded({_: 'chat', id: CHAT_ID, pFlags: {}} as Chat.chat)).resolves.toEqual([]);
-    await expect(getExcluded(makeChannel({megagroup: true}, false))).resolves.toEqual([]);
+  test('nobody, while the members are not known', async() => {
+    await expect(getLocked({_: 'chat', id: CHAT_ID, pFlags: {}} as Chat.chat)).resolves.toEqual([]);
+    await expect(getLocked(makeChannel({megagroup: true}, false))).resolves.toEqual([]);
   });
 });
 
@@ -286,29 +288,10 @@ describe('inviting by link from the members screen', () => {
     expect(!!onInviteViaLink).toBe(offered);
   });
 
-  test('offers the chat\'s link to be copied or sent', async() => {
-    const {onInviteViaLink} = await openAddMembers(admin({megagroup: true}));
+  test('shows the invite links', async() => {
+    const {onInviteViaLink, openOver} = await openAddMembers(admin({megagroup: true}));
     await onInviteViaLink!();
-    expect(mocks.getChatInviteLink).toHaveBeenCalledWith(CHAT_ID);
-    expect(mocks.shareUrlToPeers).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({url: 'https://t.me/+link', multiSelect: true}));
-  });
-
-  test('opens nothing over what the screen was left for', async() => {
-    const {onInviteViaLink, middlewareHelper} = await openAddMembers(admin({megagroup: true}));
-    const asked = onInviteViaLink!();
-    middlewareHelper.destroy();
-    await asked;
-    expect(mocks.shareUrlToPeers).not.toHaveBeenCalled();
-  });
-
-  test('says so when the link cannot be had', async() => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.getChatInviteLink.mockRejectedValueOnce({type: 'CHAT_ADMIN_REQUIRED'});
-    const {onInviteViaLink} = await openAddMembers(admin({megagroup: true}));
-    await onInviteViaLink!();
-    error.mockRestore();
-    expect(mocks.shareUrlToPeers).not.toHaveBeenCalled();
-    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'Error.AnError'});
+    expect(openOver).toHaveBeenCalledExactlyOnceWith(mocks.tabs.AppChatInviteLinksTab, {chatId: CHAT_ID});
   });
 });
 
@@ -316,7 +299,8 @@ describe('handleMissingInvitees', () => {
   const missing = [{_: 'missingInvitee', user_id: 8, pFlags: {}}] as unknown as MissingInvitee[];
   const managers = {
     appChatsManager: {
-      hasRights: async(chatId: ChatId, action: ChatRights) => hasRights(mocks.chats.get(chatId)!, action)
+      hasRights: async(chatId: ChatId, action: ChatRights) => hasRights(mocks.chats.get(chatId)!, action),
+      isBroadcast: async(chatId: ChatId) => !!(mocks.chats.get(chatId) as Chat.channel).pFlags.broadcast
     },
     appProfileManager: {getChatInviteLink: mocks.getChatInviteLink},
     appMessagesManager: {sendText: mocks.sendText},
@@ -358,8 +342,8 @@ describe('handleMissingInvitees', () => {
       await (await offer())(chosen);
 
       expect(mocks.confirmationPopup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        descriptionLangKey: 'PaidMessages.UsersChargeWarning',
-        descriptionLangArgs: [2, expect.anything()]
+        descriptionLangKey: 'PaidMessages.UsersChargeForMessagesWarning',
+        descriptionLangArgs: [2, expect.anything(), expect.anything()]
       }));
       expect(mocks.sendText.mock.calls.map(([{peerId, confirmedPaymentResult}]) => [peerId, confirmedPaymentResult?.starsAmount])).toEqual([
         [8, 50],
@@ -385,12 +369,13 @@ describe('handleMissingInvitees', () => {
       expect(mocks.toastNew).not.toHaveBeenCalled();
     });
 
-    it('sends to nobody when there are too few stars for all of them', async() => {
+    it('sends to nobody when the stars missing for all of them are not bought', async() => {
       mocks.balance = 119;
+      mocks.showStarsPopup.mockImplementationOnce(({onCancel}) => onCancel());
       await (await offer())(chosen).catch(() => {});
 
-      expect(mocks.showStarsPopup).toHaveBeenCalledOnce();
-      expect(mocks.confirmationPopup).not.toHaveBeenCalled();
+      expect(mocks.confirmationPopup).toHaveBeenCalledOnce();
+      expect(mocks.showStarsPopup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({itemPrice: 120}));
       expect(mocks.sendText).not.toHaveBeenCalled();
     });
 
@@ -468,17 +453,20 @@ describe('handleMissingInvitees', () => {
     });
 
     it.each([
-      ['the one', missing, [1, expect.any(HTMLElement)]],
-      ['how many', [...missing, {...missing[0], user_id: 10}] as MissingInvitee[], [2, 2]]
-    ])('says %s who can only be invited by link, and asks for no link', async(_title, invitees, langPackArguments) => {
+      ['the one', {megagroup: true}, missing, 'InviteViaLink.CantShare'],
+      ['all', {megagroup: true}, [...missing, {...missing[0], user_id: 10}] as MissingInvitee[], 'InviteViaLink.CantShare'],
+      ['those of a channel', {broadcast: true}, missing, 'InviteViaLink.CantShareChannel']
+    ])('shows %s who can only be invited by link, with nothing to choose or send', async(_title, pFlags, invitees, langKey) => {
+      mocks.chats.set(CHAT_ID, makeChannel(pFlags as Chat.channel['pFlags'], false));
       await handleMissingInvitees(CHAT_ID, invitees, managers);
       expect(mocks.getChatInviteLink).not.toHaveBeenCalled();
-      expect(mocks.pickers).toHaveLength(0);
-      expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({
-        langPackKey: 'InviteViaLink.CantShare',
-        langPackArguments,
-        duration: 10000
-      });
+      expect(mocks.toastNew).not.toHaveBeenCalled();
+      expect(mocks.pickers).toHaveLength(1);
+      const [picker] = mocks.pickers;
+      expect(picker).toMatchObject({titleLangKey: 'InviteViaLink.CantShare.Title', multiSelect: false, initial: []});
+      expect((await picker.getMoreCustom()).result).toEqual(invitees.map(({user_id}) => user_id));
+      expect(picker.shown.freezed).toBe(true);
+      expect(picker.shown.section.content.textContent).toContain(langKey);
     });
 
     it('says nothing while the account is on its way out', async() => {
@@ -490,13 +478,17 @@ describe('handleMissingInvitees', () => {
       expect(mocks.toastNew).not.toHaveBeenCalled();
     });
 
-    it('still offers Premium for those it would let in', async() => {
+    it('still offers Premium for those it would let in, over all of them', async() => {
       await handleMissingInvitees(CHAT_ID, [...missing, premiumOnly], managers);
       expect(mocks.getChatInviteLink).not.toHaveBeenCalled();
-      expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({langPackKey: 'InviteViaLink.CantShare'}));
-      expect(mocks.pickers).toHaveLength(1);
-      expect(mocks.pickers[0].titleLangKey).toBe('InviteViaLink.Premium');
-      expect((await mocks.pickers[0].getMoreCustom()).result).toEqual([9]);
+      const [picker] = mocks.pickers;
+      expect(picker).toMatchObject({titleLangKey: 'InviteViaLink.Premium', multiSelect: false});
+      expect((await picker.getMoreCustom()).result).toEqual([8, 9]);
+      const {content} = picker.shown.section;
+      expect(content.querySelector('.popup-add-members-premium-header')!.textContent).toBe('InviteViaLink.CantShare.Title');
+      expect(content.textContent).toContain('InviteViaLink.CantShare');
+      // * "or" stands before a link that can be sent
+      expect(content.querySelector('hr')).toBeNull();
     });
   });
 });

@@ -8,6 +8,7 @@ import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClic
 import findUpAnchorWithin from '@helpers/dom/findUpAnchorWithin';
 import {TEXT_LINK_ATTRIBUTE, isUnderHiddenSpoiler} from '@helpers/dom/linkPress';
 import {getCodeBlockClickTarget} from '@helpers/dom/codeBlockClick';
+import pressCodeBlock from '@components/pressCodeBlock';
 import liteMode from '@helpers/liteMode';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import ScrollSaver from '@helpers/scrollSaver';
@@ -136,15 +137,24 @@ export default function onQuoteClick(
   }
 
   // * any other control in it acts as itself (a rich quote holds buttons, details, code blocks, media): as in tdesktop,
-  // * the quote takes only a press nothing in it takes. A page copies its code; elsewhere only a chat does, which knows it
-  const control = !anchor && target?.closest?.(QUOTE_CONTROL_SELECTOR);
-  const isPageCode = !anchor && target?.closest?.(`.${styles.InstantView}`) && getCodeBlockClickTarget(target);
-  if((control && quoteDiv.contains(control)) || isPageCode) {
+  // * the quote takes only a press nothing in it takes. Its code is copied, folded or not; a page does it itself
+  const codeTarget = !anchor && target && getCodeBlockClickTarget(target);
+  const control = !anchor && !codeTarget && target?.closest?.(QUOTE_CONTROL_SELECTOR);
+  if((control && quoteDiv.contains(control)) || (codeTarget && target.closest(`.${styles.InstantView}`))) {
     return false;
   }
 
+  const hasNoSelection = quoteDiv.ownerDocument.defaultView?.getSelection()?.isCollapsed;
+  if(codeTarget) {
+    // * a protected message's is not copied, as on Android
+    if(!isPrimary || !hasNoSelection || target.closest('.no-forwards')) return false;
+    cancelClickOrNextIfNotClick(e);
+    pressCodeBlock(codeTarget);
+    return true;
+  }
+
   const isGood = isTruncated || isExpanded;
-  if(isGood && quoteDiv.ownerDocument.defaultView?.getSelection()?.isCollapsed) {
+  if(isGood && hasNoSelection) {
     // * a touch presses on `mousedown`: the link's own click after it is not to open it either
     if(anchor) cancelClickOrNextIfNotClick(e);
     else cancelEvent(e);

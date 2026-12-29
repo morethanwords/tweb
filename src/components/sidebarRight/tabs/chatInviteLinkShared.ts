@@ -1,5 +1,7 @@
 import lastItem from '@helpers/array/lastItem';
 import {ChatInviteImporter, ExportedChatInvite, MessagesExportedChatInvites} from '@layer';
+import type {Middleware} from '@helpers/middleware';
+import type Scrollable from '@components/scrollable';
 import {AppManagers} from '@lib/managers';
 import {i18n, LangPackKey} from '@lib/langPack';
 import lottieLoader from '@lib/lottie/lottieLoader';
@@ -163,6 +165,44 @@ export function getImportersLoader({
     deleteImporter,
     reset
   };
+}
+
+/** Goes on with a list that has another one below it, as its own end comes near. `loadMore` resolves to whether that was all */
+export function watchListEnd({list, scrollable, middleware, loadMore}: {
+  list: HTMLElement,
+  scrollable: Scrollable,
+  middleware: Middleware,
+  loadMore: () => Promise<boolean>
+}) {
+  const end = document.createElement('div');
+  list.after(end);
+  let loading = false;
+  const observer = new IntersectionObserver((entries) => {
+    if(loading || !lastItem(entries)?.isIntersecting) {
+      return;
+    }
+
+    loading = true;
+    loadMore().then((isEnd) => {
+      loading = false;
+      if(!middleware()) {
+        return;
+      }
+
+      observer.unobserve(end);
+      if(isEnd) {
+        observer.disconnect();
+        end.remove();
+      } else {
+        // Reobserve the sentinel so a short page that leaves it in range can trigger another load without a scroll.
+        observer.observe(end);
+      }
+    }, () => {
+      loading = false;
+    });
+  }, {root: scrollable.container, rootMargin: `0px 0px ${scrollable.onScrollOffset}px`});
+  observer.observe(end);
+  middleware.onDestroy(() => observer.disconnect());
 }
 
 const INVITES_PAGE_LIMIT = 50;

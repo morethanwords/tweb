@@ -1,19 +1,22 @@
 // @refresh skip: an edit is not to open a stake under way once more
-import {createMemo, createSignal, For, Show} from 'solid-js';
+import {createSignal, For, Show} from 'solid-js';
 import type {MessagesEmojiGameInfo} from '@layer';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {FloatingStarsBalance} from '@components/popups/floatingStarsBalance';
-import {StarGiftPriceInputField} from '@components/stargifts/stargiftPriceInputField';
+import {StarGiftPriceInputField, type StarGiftPriceInputFieldClass} from '@components/stargifts/stargiftPriceInputField';
+import {InputState} from '@components/inputField';
 import Section from '@components/section';
 import Badge from '@components/badge';
 import Button from '@components/buttonTsx';
 import {formatGrams} from '@components/wallet/format';
+import Modes from '@config/modes';
 import {parseNanotonFromDecimal, paymentsWrapExactPrice} from '@helpers/paymentsWrapCurrencyAmount';
 import {NANOTON_DECIMALS} from '@helpers/nanoton';
+import shake from '@helpers/dom/shake';
 import classNames from '@helpers/string/classNames';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {TON_CURRENCY} from '@appManagers/constants';
-import {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
+import {i18n} from '@lib/langPack';
 import type {AppManagers} from '@lib/managers';
 import {useAppConfig} from '@stores/appState';
 import styles from '@components/popups/emojiStake.module.scss';
@@ -54,40 +57,29 @@ export default function showEmojiStakePopup(options: {
   return createPopup(() => {
     const appConfig = useAppConfig();
     const [amount, setAmount] = createSignal(prevStake === '0' ? '' : formatGrams(prevStake, NANOTON_DECIMALS, false));
-    const [sending, setSending] = createSignal(false);
     const presets = () => appConfig.ton_stakedice_stake_suggested_amounts ?? DEFAULT_STAKE_PRESETS;
-    let inputRef!: HTMLElement;
+    let inputField!: StarGiftPriceInputFieldClass;
     let isClosed = false;
 
-    const stake = createMemo(() => parseNanotonFromDecimal(amount()));
-
-    const error = createMemo<[LangPackKey, FormatterArguments] | undefined>(() => {
-      if(!amount()) return;
-
-      const nanotons = stake();
+    const handleSubmit = () => {
+      const stake = parseNanotonFromDecimal(amount());
       const min = appConfig.ton_stakedice_stake_amount_min ?? DEFAULT_STAKE_MIN;
       const max = appConfig.ton_stakedice_stake_amount_max ?? DEFAULT_STAKE_MAX;
-      if(nanotons.isZero() || nanotons.lt(min)) return ['EmojiStake.Min', [formatGrams(min)]];
-      if(nanotons.gt(max)) return ['EmojiStake.Max', [formatGrams(max)]];
-    });
-
-    const canSubmit = () => !!amount() && !error() && !sending();
-
-    const handleSubmit = async() => {
-      if(!canSubmit()) return false;
-      setSending(true);
-      try {
-        return await options.onSubmit(stake().toString(), () => isClosed);
-      } finally {
-        setSending(false);
+      if(stake.isZero() || stake.lt(min) || stake.gt(max)) {
+        inputField.setError();
+        shake(inputField.container);
+        if(Modes.a11y) inputField.input.focus();
+        return false;
       }
+
+      return options.onSubmit(stake.toString(), () => isClosed);
     };
 
     return (
       <PopupElement
         managers={managers}
         class={styles.popup}
-        initialFocus={() => inputRef}
+        initialFocus={() => inputField.input}
         onClose={() => {
           isClosed = true;
         }}
@@ -125,44 +117,41 @@ export default function showEmojiStakePopup(options: {
               </ul>
             </Section>
             <Section>
-              <StarGiftPriceInputField
-                ton
-                label="EmojiStake.YourStake"
-                value={amount()}
-                onValueChange={setAmount}
-                errorLabel={error()?.[0]}
-                errorLabelOptions={error()?.[1]}
-                instanceRef={(ref) => {
-                  inputRef = ref.input;
-                }}
-              />
-              <Show when={presets().length}>
-                <div class={styles.presets}>
-                  <For each={presets()}>{(preset) => (
-                    <Button
-                      primaryTransparent
-                      class={styles.preset}
-                      aria-label={paymentsWrapExactPrice(preset, TON_CURRENCY, true)}
-                      onClick={() => void setAmount(formatGrams(preset, NANOTON_DECIMALS, false))}
-                    >
-                      {paymentsWrapExactPrice(preset, TON_CURRENCY)}
-                    </Button>
-                  )}</For>
-                </div>
-              </Show>
+              <div class={styles.stake}>
+                <StarGiftPriceInputField
+                  ton
+                  label="EmojiStake.YourStake"
+                  value={amount()}
+                  onValueChange={(value) => {
+                    setAmount(value);
+                    inputField.setState(InputState.Neutral);
+                  }}
+                  instanceRef={(ref) => {
+                    inputField = ref;
+                  }}
+                />
+                <Show when={presets().length}>
+                  <div class={styles.presets}>
+                    <For each={presets()}>{(preset) => (
+                      <Button
+                        primaryTransparent
+                        class={styles.preset}
+                        aria-label={paymentsWrapExactPrice(preset, TON_CURRENCY, true)}
+                        onClick={() => void setAmount(formatGrams(preset, NANOTON_DECIMALS, false))}
+                      >
+                        {paymentsWrapExactPrice(preset, TON_CURRENCY)}
+                      </Button>
+                    )}</For>
+                  </div>
+                </Show>
+              </div>
             </Section>
           </PopupElement.Body>
         </PopupElement.Scrollable>
         <PopupElement.Footer>
-          <PopupElement.FooterButton
-            disabled={!canSubmit()}
-            pending={sending()}
-            callback={handleSubmit}
-          >
-            <I18nTsx
-              key="EmojiStake.SaveAndRoll"
-              args={[paymentsWrapExactPrice(stake().toString(), TON_CURRENCY)]}
-            />
+          <PopupElement.FooterButton preloader callback={handleSubmit}>
+            <span class={styles.buttonIcon} aria-hidden="true"><DiceFace value={6} /></span>
+            <I18nTsx key="EmojiStake.SaveAndRoll" />
           </PopupElement.FooterButton>
         </PopupElement.Footer>
       </PopupElement>

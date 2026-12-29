@@ -68,13 +68,9 @@ const cardFormattingPatterns = {
       case 'CA':
         return IS_ANDROID ? null : [capitalCharacter, capitalCharacter, capitalCharacter, spaceCharacter, capitalCharacter, capitalCharacter, capitalCharacter];
       default:
-        // * letters too: SW1A 1AA, 1012 AB. They stay as typed on Android: its keyboards compose the word, and a field
-        // * rewritten meanwhile can double the letters
-        const character = (str: string) => {
-          str = fixLocalDigits(str);
-          return anyCharacter(IS_ANDROID ? str : str.toUpperCase());
-        };
-        const characters: ((str: string) => PatternCharacter)[] = createArray(12, character);
+        // * letters too: SW1A 1AA, 1012 AB
+        const character = (str: string) => anyCharacter(fixLocalDigits(str));
+        const characters: ((str: string) => PatternCharacter)[] = createArray(10, character);
         if(requiredPostcodes.has(iso2)) {
           characters[0] = (str) => ({...(/^[\s-]/.test(str) ? {result: '', consumed: 1} : character(str)), type: 'required'});
         }

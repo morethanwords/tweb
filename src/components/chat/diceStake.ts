@@ -39,6 +39,12 @@ export default async function offerDiceStake({sending, element, container, byKey
   if(!sending.getInput() || !element.isConnected) return true;
   if(info?._ !== 'messages.emojiGameDiceInfo') return false;
 
+  // * the tab is told too: the popup shows the balance, and the top-up counts what is missing from the one the tab knows
+  const refreshBalance = async() => {
+    const status = await managers.appPaymentsManager.getStarsStatusTon(true).catch(noop);
+    if(status) await managers.appPaymentsManager.updateLocalStarsBalance(status.balance);
+  };
+
   /** `stake` is in nanotons, exactly what the pressed button named. `false`: nothing was sent */
   const send = async(stake: string, isDiscarded = () => false) => {
     if(isRefused()) return false;
@@ -48,19 +54,13 @@ export default async function offerDiceStake({sending, element, container, byKey
       hotReloadGuard.showStarsPopup({itemPrice: stake, ton: true});
     };
 
-    // * the tab is told too: the top-up counts what is missing from the balance the tab knows
-    const refreshBalance = async() => {
-      const status = await managers.appPaymentsManager.getStarsStatusTon(true).catch(noop);
-      if(status) await managers.appPaymentsManager.updateLocalStarsBalance(status.balance);
-      return status;
-    };
-
     if(await sending.getInput()?.showSlowModeTooltipIfNeeded() || isDiscarded()) return false;
 
     if(!bigInt(stake).isZero()) {
-      const status = await refreshBalance();
+      const status = await managers.appPaymentsManager.getStarsStatusTon().catch(noop);
       if(isDiscarded()) return false;
       if(status && bigInt(status.balance.amount as string).lt(stake)) {
+        await managers.appPaymentsManager.updateLocalStarsBalance(status.balance);
         showTopup();
         return false;
       }
@@ -91,6 +91,7 @@ export default async function offerDiceStake({sending, element, container, byKey
   };
 
   const change = async() => {
+    void refreshBalance();
     const {default: showEmojiStakePopup} = await import('@components/popups/emojiStake');
     showEmojiStakePopup({managers, info, onSubmit: send});
   };

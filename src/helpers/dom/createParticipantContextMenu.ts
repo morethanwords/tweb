@@ -169,7 +169,7 @@ export default function createParticipantContextMenu(options: {
         // * the menu may be opened on someone else while the question is up
         const peerId = participantPeerId;
         try {
-          await confirmMemberRemoval(chatId, peerId, isBroadcast, isParticipantAdmin(participant));
+          await confirmMemberRemoval(chatId, peerId, isBroadcast);
         } catch{
           return;
         }

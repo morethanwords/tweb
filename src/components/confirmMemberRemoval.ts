@@ -6,7 +6,7 @@ export default function confirmMemberRemoval(chatId: ChatId, peerId: PeerId, isB
   return confirmationPopup({
     peerId: chatId.toPeerId(true),
     titleLangKey: 'ChannelBlockUser',
-    descriptionLangKey: isAdmin ? 'Permissions.RemoveAdmin' : isBroadcast ? 'VoiceChat.RemovePeer.Confirm.Channel' : 'Permissions.RemoveFromGroup',
+    descriptionLangKey: isAdmin ? 'UserRestrictions.RestrictAdminConfirm' : isBroadcast ? 'VoiceChat.RemovePeer.Confirm.Channel' : 'Permissions.RemoveFromGroup',
     descriptionLangArgs: [new PeerTitle({peerId}).element],
     button: {
       langKey: 'Remove',

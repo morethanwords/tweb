@@ -7,9 +7,7 @@ const mocks = vi.hoisted(() => ({
   collected: undefined as Promise<void> | undefined,
   disposes: [] as VoidFunction[],
   selectorOptions: undefined as any,
-  setInnerPeer: vi.fn(),
-  sidebarLeft: {},
-  sidebarRight: {sharedMediaTab: undefined as any, getHistory: vi.fn(), closeTabsUntilTab: vi.fn(), closeAllTabsNaturally: vi.fn()},
+  showPeerProfilePopup: vi.fn(),
   tab: undefined as any,
   rights: [] as string[],
   toastError: vi.fn(),
@@ -98,7 +96,7 @@ vi.mock('@components/sidebarRight/tabs/participantsSelector', () => ({
 }));
 
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
-  hotReloadGuard: {appImManager: {setInnerPeer: mocks.setInnerPeer}, appSidebarLeft: mocks.sidebarLeft, appSidebarRight: mocks.sidebarRight}
+  hotReloadGuard: {showPeerProfilePopup: mocks.showPeerProfilePopup}
 }));
 
 vi.mock('@components/popups/channelsTooMuch', () => ({
@@ -184,7 +182,7 @@ describe('ChatMembers Hide Members', () => {
         })
       },
       payload: 42 as ChatId,
-      slider: mocks.sidebarLeft
+      slider: {}
     };
   });
 
@@ -251,38 +249,9 @@ describe('ChatMembers Hide Members', () => {
     expect(mocks.toastError.mock.calls.map(([err]) => err)).toEqual([error]);
   });
 
-  it('opens the chat with a member whose row is clicked', async() => {
+  it('opens the profile of a member whose row is clicked', async() => {
     await renderTab();
     mocks.selectorOptions.onSelect(7 as PeerId, true);
-    expect(mocks.setInnerPeer).toHaveBeenCalledExactlyOnceWith({peerId: 7});
-  });
-
-  it('leaves the profile on top of the right column for the chat opened from there', async() => {
-    const profile = {};
-    mocks.sidebarRight.sharedMediaTab = profile;
-    mocks.sidebarRight.getHistory.mockReturnValue([profile, {}]);
-    mocks.sidebarRight.closeTabsUntilTab.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    mocks.tab.slider = mocks.sidebarRight;
-    await renderTab();
-
-    await mocks.selectorOptions.onSelect(7 as PeerId, true);
-    expect(mocks.sidebarRight.closeTabsUntilTab).toHaveBeenCalledWith(profile);
-    expect(mocks.setInnerPeer).toHaveBeenCalledTimes(1);
-
-    // * a screen under the list keeps its unsaved changes
-    await mocks.selectorOptions.onSelect(8 as PeerId, true);
-    expect(mocks.setInnerPeer).toHaveBeenCalledTimes(1);
-  });
-
-  it('closes the profile opened in a popup, unless something there is not saved', async() => {
-    mocks.sidebarRight.sharedMediaTab = {};
-    const closeAllTabsNaturally = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    mocks.tab.slider = {getHistory: () => [{}, {}], closeAllTabsNaturally};
-    await renderTab();
-
-    await mocks.selectorOptions.onSelect(7 as PeerId, true);
-    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
-    await mocks.selectorOptions.onSelect(7 as PeerId, true);
-    expect(mocks.setInnerPeer).toHaveBeenCalledExactlyOnceWith({peerId: 7});
+    expect(mocks.showPeerProfilePopup).toHaveBeenCalledExactlyOnceWith({peerId: 7});
   });
 });

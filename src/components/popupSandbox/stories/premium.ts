@@ -1,6 +1,6 @@
 import noop from '@helpers/noop';
 import {defineStories} from '../registry';
-import {premiumGiftOptions} from '../fixtures';
+import {channelChat, megagroupChat, premiumGiftOptions} from '../fixtures';
 
 defineStories('Premium & Stars', [
   {
@@ -29,10 +29,13 @@ defineStories('Premium & Stars', [
   },
   {
     id: 'limit/links',
-    title: 'Limit reached — public links',
+    title: 'Limit reached — public links (with the chats to revoke them from)',
+    managers: {
+      appChatsManager: {getAdminedPublicChannels: () => [channelChat, megagroupChat], makeChannelPrivate: () => true}
+    },
     open: async(ctx) => {
-      const {default: showLimitPopup} = await import('@components/popups/limit');
-      await showLimitPopup('links');
+      const {showPublicLinksTooMuchPopup} = await import('@components/popups/channelsTooMuch');
+      showPublicLinksTooMuchPopup().catch(noop);
     }
   },
   {

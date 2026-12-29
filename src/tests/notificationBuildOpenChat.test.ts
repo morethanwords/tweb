@@ -20,7 +20,7 @@ describe('a notification of a message in the open chat', () => {
     expect(isNotificationOfOpenChat({accountNumber: 1, peerId, threadId: 5, hasTopics: true}, open)).toBe(false);
   });
 
-  test('is not shown for a reply in a chat with no topics that is open whole', () => {
+  test('is not shown for a reply or a topic of a chat that is open whole and keeps no list of topics', () => {
     expect(isNotificationOfOpenChat({accountNumber: 1, peerId, threadId: 5}, open)).toBe(true);
   });
 

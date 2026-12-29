@@ -216,7 +216,8 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       {flags: ['delete_messages'], text: 'EditAdminDeleteMessages'}
     ] : undefined;
 
-    const manageStoriesNested: AdministratorRightsCheckboxFieldsField[] | undefined = isBroadcast ? [
+    const hasStories = chat?._ === 'channel';
+    const manageStoriesNested: AdministratorRightsCheckboxFieldsField[] | undefined = hasStories ? [
       {flags: ['post_stories'], text: 'AdminRights.PostStories'},
       {flags: ['edit_stories'], text: 'AdminRights.EditStories'},
       {flags: ['delete_stories'], text: 'AdminRights.DeleteStories'}
@@ -234,12 +235,12 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
         (isBroadcast ? 'AdminRights.SendWelcomeMessages' : 'AdminRights.GroupSendWelcomeMessages') :
         'AdminRights.ManageWelcomeMessages'},
       isBroadcast && {flags: [manageMessagesNestedKey], text: 'AdminRights.ManageMessages', nested: manageMessagesNested},
-      isBroadcast && {flags: [manageStoriesNestedKey], text: 'AdminRights.ManageStories', nested: manageStoriesNested},
       !isBroadcast && {flags: ['delete_messages'], text: isBroadcast ? 'EditAdminDeleteMessages' : 'EditAdminGroupDeleteMessages'},
       !isBroadcast && {flags: ['ban_users'], text: 'EditAdminBanUsers'},
       !isBroadcast && {flags: ['invite_users'], text: 'EditAdminAddUsersViaLink'},
       !isBroadcast && {flags: ['pin_messages'], text: 'EditAdminPinMessages'},
       isForum && {flags: ['manage_topics'], text: 'ManageTopicsPermission'},
+      hasStories && {flags: [manageStoriesNestedKey], text: 'AdminRights.ManageStories', nested: manageStoriesNested},
       {flags: ['manage_call'], text: isBroadcast ? 'StartVoipChatPermission' : 'Channel.EditAdmin.ManageCalls'},
       !isBroadcast && {flags: ['manage_ranks'], text: 'EditAdminManageRanks', checked: rights || chat._ !== 'chat' ? undefined : false},
       isBroadcast && {flags: ['invite_users'], text: 'Channel.EditAdmin.PermissionInviteSubscribers'},
@@ -323,7 +324,8 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       info.flags.forEach((flag) => {
         delete rights.pFlags[flag as keyof ChatAdminRights['pFlags']];
       });
-      if(!info.checkboxField?.checked) {
+      // * the switch over a group of rights is no right itself: it would count as a change nobody made
+      if(!info.checkboxField?.checked || info.nested) {
         continue;
       }
 

@@ -1005,7 +1005,6 @@ export default class ChatBubbles {
   private finishActiveLadder?: () => void;
   private onLadderGroupsMounted?: () => void;
   private emptyPlaceholderBubble?: HTMLElement;
-  private isBotDescriptionPending?: boolean;
 
   private viewsMids: Set<FullMid> = new Set();
   private sendViewCountersDebounced: () => Promise<void>;
@@ -6545,7 +6544,6 @@ export default class ChatBubbles {
     this.ladderAppearance = undefined;
     this.attachPlaceholderOnRender = undefined;
     this.emptyPlaceholderBubble = undefined;
-    this.isBotDescriptionPending = undefined;
     this.previousStickyDate = undefined;
     this.peerSettings = undefined;
     this.testPeerNonContactState = undefined;
@@ -14540,8 +14538,9 @@ export default class ChatBubbles {
       }
 
       // * the scheduled messages, the pinned ones and a search have stubs of their own
-      if(side === 'top' && value && this.chat.isBot && !this.chat.threadId && this.chat.type === ChatType.Chat) {
-        return this.renderBotPlaceholder();
+      if(value && this.chat.isBot && !this.chat.threadId && this.chat.type === ChatType.Chat) {
+        // * the stub of an empty chat is up to the end of `performHistoryResult`: a description at hand is drawn by then
+        return side === 'top' ? this.renderBotPlaceholder() : undefined;
       }
 
       if(side === 'top' && value && shouldShowUnknownUserPlaceholder(this.peerSettings)) {
@@ -14706,13 +14705,6 @@ export default class ChatBubbles {
     const _log = this.log.bindPrefix('bot placeholder');
 
     const middleware = this.getMiddleware();
-    // * the empty chat's stub has the local id of the description: drawn first, it would keep the description out
-    this.isBotDescriptionPending = true;
-    const onNoDescription = () => {
-      this.isBotDescriptionPending = false;
-      return this.checkIfEmptyPlaceholderNeeded();
-    };
-
     const result = await this.managers.acknowledged.appProfileManager.getProfile(this.peerId.toUserId());
     _log('getting profile, cached:', result.cached);
     const processPromise = result.result.then(async(userFull) => {
@@ -14723,7 +14715,7 @@ export default class ChatBubbles {
       const botInfo = userFull.bot_info;
       if(!botInfo?.description) {
         _log.warn('no description');
-        return onNoDescription();
+        return this.checkIfEmptyPlaceholderNeeded();
       }
 
       const message = await this.generateLocalFirstMessage(false, (message) => {
@@ -14732,24 +14724,22 @@ export default class ChatBubbles {
         if(botInfo.description_photo) message.media = {_: 'messageMediaPhoto', photo: botInfo.description_photo, pFlags: {}};
       });
 
+      // * the empty chat's stub has the local id of the description, and would keep it out
+      const fullMid = makeFullMid(message);
+      if(this.renderingMessages.has(fullMid)) await this.messagesQueuePromise;
       if(!middleware()) {
         return;
       }
+
+      const stub = this.getBubble(fullMid);
+      if(stub?.classList.contains('service')) this.destroyBubble(stub);
 
       _log('rendering');
       const renderPromise = this.processLocalMessageRender(message, !result.cached).then(() => {
         _log('done');
       });
-      this.isBotDescriptionPending = false;
 
       return {renderPromise};
-    }).catch((err: ApiError) => {
-      if(!middleware()) {
-        return;
-      }
-
-      _log.error('no profile', err);
-      return onNoDescription();
     });
 
     if(!result.cached) {
@@ -14844,7 +14834,6 @@ export default class ChatBubbles {
       !this.pendingEphemeralHistory &&
       !this.hasRenderedEphemeralMessages() &&
       this.emptyPlaceholderBubble === undefined &&
-      !this.isBotDescriptionPending &&
       !shouldShowUnknownUserPlaceholder(this.peerSettings) &&
       (!this.chat.isBotforum || this.chat.canManageBotforumTopics) &&
       (

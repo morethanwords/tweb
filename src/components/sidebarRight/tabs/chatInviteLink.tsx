@@ -1,4 +1,4 @@
-import {Component, Show} from 'solid-js';
+import {Component} from 'solid-js';
 import deferredPromise from '@helpers/cancellablePromise';
 import {formatFullSentTime} from '@helpers/date';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -10,20 +10,19 @@ import {DialogElement} from '@components/dialogElement';
 import {i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import AppSelectPeers from '@components/appSelectPeers';
+import type Scrollable from '@components/scrollable';
 import {StarsAmount} from '@components/stars/starsAmount';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import toastError from '@components/toastError';
 import UsernameRow from '@components/usernameRow';
-import {ChatInviteLink, getImportersLoader} from './chatInviteLinkShared';
+import {ChatInviteLink, getImportersLoader, watchListEnd} from './chatInviteLinkShared';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import type {AppChatInviteLinkTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getServerTime} from '@stores/serverTime';
-import {createLoadableList} from '@helpers/solid/createLoadableList';
-import {MoreButton} from '@components/sidebarRight/tabs/statistics';
 
 const ChatInviteLinkTab: Component = () => {
   const [tab] = useSuperTab<typeof AppChatInviteLinkTab>();
@@ -123,6 +122,8 @@ const ChatInviteLinkTab: Component = () => {
     }
 
     const promises: Promise<any>[] = [];
+    let scrollable: Scrollable = tab.scrollable;
+    let watchRequestsEnd: (() => void) | undefined;
     if(chatInvite.requested) {
       const middleware = tab.middlewareHelper.get();
       const {importersMap, load, deleteImporter} = getImportersLoader({
@@ -136,10 +137,10 @@ const ChatInviteLinkTab: Component = () => {
       });
 
       const dialogElements: Map<PeerId, DialogElement> = new Map();
-      const loadMore = async(): Promise<void> => {
+      const loadMore = async() => {
         const {result, isEnd} = await load('', middleware);
         if(!middleware()) {
-          return;
+          return true;
         }
 
         const loadPromises: Promise<any>[] = [];
@@ -164,25 +165,14 @@ const ChatInviteLinkTab: Component = () => {
         });
 
         await Promise.all(loadPromises);
-        setRequests((value) => {
-          value.left = (chatInvite.requested || 0) - dialogElements.size;
-          if(isEnd || value.left <= 0) {
-            value.loadMore = undefined;
-          }
-
-          return value;
-        });
+        return isEnd;
       };
-      const [requests, setRequests] = createLoadableList({loadMore});
 
       const chatlist = hotReloadGuard.appDialogsManager.createChatList();
       const requestedCount = chatInvite.requested;
       const section = wrapSolidComponent(() => (
         <Section name="JoinRequests" nameArgs={[requestedCount]}>
           {chatlist}
-          <Show when={!!requests().loadMore}>
-            <MoreButton count={requests().left} callback={() => requests().loadMore?.()} />
-          </Show>
         </Section>
       ), tab.middlewareHelper.get());
       tab.scrollable.append(section);
@@ -205,9 +195,6 @@ const ChatInviteLinkTab: Component = () => {
           dialogElement.remove();
           dialogElements.delete(peerId);
           deleteImporter(peerId);
-          if(!dialogElements.size) {
-            requests().loadMore?.();
-          }
 
           if(add) {
             chatInvite.usage = (chatInvite.usage || 0) + 1;
@@ -242,7 +229,11 @@ const ChatInviteLinkTab: Component = () => {
         findElement: (e) => target = findUpClassName(e.target, 'chatlist-chat')
       });
 
-      promises.push(requests().loadMore!());
+      promises.push(loadMore().then((isEnd) => {
+        if(!isEnd) {
+          watchRequestsEnd = () => watchListEnd({list: chatlist, scrollable, middleware, loadMore});
+        }
+      }));
     }
 
     if(chatInvite.usage) {
@@ -278,6 +269,7 @@ const ChatInviteLinkTab: Component = () => {
       tab.content.remove();
       selector.scrollable.attachBorderListeners(tab.container);
       selector.scrollable.prepend(...Array.from(tab.scrollable.container.children));
+      scrollable = selector.scrollable;
 
       if(chatInvite.usage_limit) {
         const i = i18n('PeopleJoinedRemaining', [chatInvite.usage_limit - chatInvite.usage]);
@@ -289,6 +281,7 @@ const ChatInviteLinkTab: Component = () => {
     }
 
     await Promise.all(promises);
+    watchRequestsEnd?.();
   })());
 
   return null;

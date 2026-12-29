@@ -8,18 +8,23 @@ export const isSendRight = (action: ChatRights) => action === 'embed_links' || a
 
 const NO_BANS: ChatBannedRights = {_: 'chatBannedRights', pFlags: {}, until_date: 0};
 
+// * in a public group nobody pins or changes its info without an admin's right to, whatever its restrictions say (desktop's amRestricted)
+function isTakenByPublicity(chat: Chat.chat | Chat.channel, action: ChatRights) {
+  return (action === 'pin_messages' || action === 'change_info') &&
+    (!!(chat as Chat.channel).pFlags.has_geo || !!getPeerActiveUsernames(chat).length);
+}
+
 // * an admin not given one of these rights still has it where the whole group does (tdlib's apply_restrictions,
-// * desktop's amRestricted). In a public group no member pins or changes its info, whatever its restrictions say (desktop)
+// * desktop's amRestricted)
 function isGrantedToEveryone(chat: Chat.chat | Chat.channel, action: ChatRights) {
   const defaultBans = chat.default_banned_rights;
-  if(!defaultBans || (chat as Chat.channel).pFlags.broadcast) {
+  if(!defaultBans || (chat as Chat.channel).pFlags.broadcast || isTakenByPublicity(chat, action)) {
     return false;
   }
 
   switch(action) {
     case 'pin_messages':
     case 'change_info':
-      return !defaultBans.pFlags[action] && !(chat as Chat.channel).pFlags.has_geo && !getPeerActiveUsernames(chat).length;
     case 'invite_users':
     case 'manage_topics':
       return !defaultBans.pFlags[action];
@@ -84,8 +89,14 @@ export default function hasRights(
   }
 
   const isAdmin = rights._ === 'chatAdminRights';
-  if(isAdmin && isCheckingRightsForSelf && chat._ !== 'community' && isGrantedToEveryone(chat, action)) {
-    return true;
+  if(isCheckingRightsForSelf && chat._ !== 'community') {
+    if(isAdmin && isGrantedToEveryone(chat, action)) {
+      return true;
+    }
+
+    if(!isAdmin && isTakenByPublicity(chat, action)) {
+      return false;
+    }
   }
 
   switch(action) {

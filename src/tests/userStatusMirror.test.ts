@@ -88,6 +88,48 @@ describe('a user\'s status reaches the tabs\' copy', () => {
   });
 });
 
+// * tdesktop: `kSetOnlineAfterActivity` (UserData::madeAction), TDLib: UserManager::on_update_user_local_was_online
+describe('a user seen active is online for 30 seconds from then', () => {
+  const OFFSET = 100;
+  const seen = (secondsAgo: number, status = offline()) => {
+    const {manager, user} = setup(status, OFFSET);
+    // * the message's time is the server's, the status is kept in the device's
+    manager.forceUserOnline(USER_ID, tsNow(true) + OFFSET - secondsAgo);
+    return user.status!;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('by a message that came late, for what is left', () => {
+    expect(seen(20)).toMatchObject({_: 'userStatusOnline', expires: tsNow(true) + 10});
+  });
+
+  test('by a message older than that, not at all', () => {
+    expect(seen(30)._).toBe('userStatusOffline');
+  });
+
+  test('by one more message, after the first online ran out and before it was taken off', () => {
+    expect(seen(0, {_: 'userStatusOnline', expires: tsNow(true) - 1})).toMatchObject({expires: tsNow(true) + 30});
+  });
+
+  test('but not less than the server said', () => {
+    const status = online();
+    expect(seen(0, status)).toBe(status);
+  });
+
+  test('by typing, from now', () => {
+    const {manager, user} = setup(offline(), OFFSET);
+    manager.forceUserOnline(USER_ID);
+    expect(user.status).toMatchObject({_: 'userStatusOnline', expires: tsNow(true) + 30});
+  });
+});
+
 describe('a status made here keeps its time when the user is saved again', () => {
   const OFFSET = 100;
 

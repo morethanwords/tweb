@@ -16,6 +16,7 @@ import showPeerPopup from '@components/popups/peer';
 import ButtonCorner from '@components/buttonCorner';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {refocusIfLost} from '@helpers/dom/focusTrap';
+import simulateEvent from '@helpers/dom/dispatchEvent';
 import toggleDisability from '@helpers/dom/toggleDisability';
 import rootScope from '@lib/rootScope';
 import Section from '@components/section';
@@ -24,7 +25,7 @@ import getPeerEditableUsername from '@appManagers/utils/peers/getPeerEditableUse
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import {purchaseUsernameCaption} from '@components/sidebarLeft/tabs/purchaseUsernameCaption';
 import confirmationPopup from '@components/confirmationPopup';
-import {handleChannelsTooMuch} from '@components/popups/channelsTooMuch';
+import {handleChannelsTooMuch, showPublicLinksTooMuchPopup} from '@components/popups/channelsTooMuch';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -36,7 +37,7 @@ import toastError from '@components/toastError';
 const ChatType: Component = () => {
   const [tab] = useSuperTab<typeof AppChatTypeTab>();
   const promiseCollector = usePromiseCollector();
-  const {apiManagerProxy, showLimitPopup} = useHotReloadGuard();
+  const {apiManagerProxy} = useHotReloadGuard();
   const middleware = tab.middlewareHelper.get();
   const {chatId, chatFull} = tab.payload;
 
@@ -64,8 +65,10 @@ const ChatType: Component = () => {
 
     const publicContainer = document.createElement('div');
     let joinRequestSection: HTMLElement | undefined;
-    // * not for a private basic group: approval alone would turn it into a supergroup for good
-    const canHaveJoinRequests = () => isBroadcast || !!linkedChatId || privacySignal[0]() === 'public' || chat._ === 'channel';
+    // * anyone joins a public channel. Not for a private basic group: approval alone would turn it into a supergroup for good
+    const canHaveJoinRequests = () => isBroadcast ?
+      privacySignal[0]() === 'private' :
+      !!linkedChatId || privacySignal[0]() === 'public' || chat._ === 'channel';
     let onChange = () => {};
     const onPrivacyChange = (value: 'private' | 'public') => {
       privacySignal[1](value);
@@ -188,7 +191,14 @@ const ChatType: Component = () => {
         onPrivacyChange('private');
         // * the link field had the focus and is hidden now: the popup gives it back to what is focused as it opens
         if(Modes.a11y) section.querySelector<HTMLInputElement>('input:checked')?.focus({preventScroll: true});
-        showLimitPopup('links');
+        showPublicLinksTooMuchPopup().then(() => {
+          if(!middleware()) return;
+          onPrivacyChange('public');
+          // * the name typed is checked again
+          simulateEvent(linkInputField.input, 'input');
+        }, (err: ApiError | undefined) => {
+          if(err) toastError(err, 'public links error', tab.managers);
+        });
       }
     };
 
@@ -316,7 +326,7 @@ const ChatType: Component = () => {
         const applyToInvites = isJoinRequestChanged && await askApplyToInvites(joinRequestValue);
 
         if(isPrivacyChanged) {
-          await changePrivacy(username);
+          await handleChannelsTooMuch(() => changePrivacy(username));
         }
 
         if(isJoinToSendChanged || isJoinRequestChanged) {
@@ -342,9 +352,7 @@ const ChatType: Component = () => {
         unsetLoader();
         // * the busy button could not keep the focus, nor the question about the links give it back
         if(Modes.a11y) refocusIfLost(applyBtn);
-        if((err as ApiError)?.type === 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH') {
-          showLimitPopup('links');
-        } else if(err) { // * nothing is thrown when a popup is closed: "too many channels", the question about the links
+        if(err) { // * nothing is thrown when a popup is closed: a limit's, the question about the links
           toastError(err as ApiError, 'changePrivacy error', tab.managers);
         }
       }

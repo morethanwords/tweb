@@ -146,8 +146,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     }
 
     busy = true;
-    // * read before the choice is taken: a partly failed forward drops the rows it reached, and the last one ends the mode
-    const isSeveral = multiSelectMode() === 'enabled';
     try {
       const res = _onSelect?.(selected);
       if(res instanceof Promise) {
@@ -156,7 +154,7 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     } catch(err) {
       busy = false;
       // * a single choice is made anew by the next click, which would otherwise act on the refused one again
-      if(!isSeveral) {
+      if(multiSelectMode() !== 'enabled') {
         selected.length = 0;
         [selector, forumSelector].forEach((sel) => sel?.removeBatch(sel.getSelected()));
       }
@@ -206,16 +204,8 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     setMultiSelectMode(sel.multiSelect);
   };
 
-  // * the open list holds the whole choice: the one of topics hands it over on the way back
-  const getOpenSelector = () => canGoBack() ? forumSelector : selector;
-
   const enableMultiSelect = () => {
-    getOpenSelector()?.setMultiSelectMode('enabled');
-  };
-
-  const deselect = (keys: PopupPickUserSelectedItem['key'][]) => {
-    // * a selector keeps a chat as a number, and only a topic as text
-    getOpenSelector()?.removeBatch(keys.map((key) => key.isPeerId() ? key.toPeerId() : key));
+    (canGoBack() ? forumSelector : selector)?.setMultiSelectMode('enabled');
   };
 
   const onBackClick = () => {
@@ -684,7 +674,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     getSelected() {
       return selected;
     },
-    deselect,
     hide() {
       setShow(false);
     },

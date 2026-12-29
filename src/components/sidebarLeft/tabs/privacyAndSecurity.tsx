@@ -24,7 +24,7 @@ import useContentSettings from '@stores/contentSettings';
 import {openChangeLoginEmailTab} from '@components/sidebarLeft/tabs/changeLoginEmail';
 import {wrapEmailPattern} from '@components/emailVerification';
 import IS_WEB_AUTHN_SUPPORTED from '@environment/webAuthn';
-import showPasskeyPopup from '@components/popups/passkey';
+import {openPasskeys} from '@components/popups/passkey';
 import {findExistingOrCreateCustomOption} from '@components/sidebarLeft/tabs/autoDeleteMessages/options';
 import InactivityPeriodRow, {ACCOUNT_TTL_OPTIONS} from '@components/sidebarLeft/tabs/inactivityPeriodRow';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
@@ -161,13 +161,6 @@ const PrivacyAndSecurity: Component = () => {
         const [passkeysFrozen, setPasskeysFrozen] = createSignal(true);
         const [passkeysHidden, setPasskeysHidden] = createSignal(false);
 
-        const openPasskeysTab = () => {
-          tab.slider.createTab(hotReloadGuard.tabs.AppPasskeysTab).open({
-            passkeys,
-            setPasskeys
-          });
-        };
-
         const updateActiveWebsites = (promise = tab.managers.appSeamlessLoginManager.getWebAuthorizations()) => {
           return promise.then((authorizations) => {
             websites = authorizations;
@@ -269,16 +262,7 @@ const PrivacyAndSecurity: Component = () => {
               <Row
                 classList={{hide: passkeysHidden()}}
                 clickable={() => {
-                  if(passkeysFrozen()) return;
-                  if(passkeys.length) {
-                    openPasskeysTab();
-                    return;
-                  }
-
-                  showPasskeyPopup((passkey) => {
-                    setPasskeys([passkey]);
-                    openPasskeysTab();
-                  });
+                  if(!passkeysFrozen()) openPasskeys(tab.slider, [passkeys, setPasskeys]);
                 }}
               >
                 <Row.Icon icon="faceid_filled" />

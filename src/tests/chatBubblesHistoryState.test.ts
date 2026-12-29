@@ -41,12 +41,13 @@ describe('an empty chat with a bot', () => {
   const PEER_ID = 5 as PeerId;
 
   async function open({profile, cached = false, type = ChatType.Chat}: {profile: Promise<any>, cached?: boolean, type?: ChatType}) {
-    const renderLocal = vi.fn(async(message: any) => message);
+    const rendered: string[] = [];
     const harness = Object.assign(Object.create(ChatBubbles.prototype), {
       log: makeChatLogMock(),
       scrollable: {loadedAll: {top: false, bottom: false}, onScroll: () => {}},
       chat: {peerId: PEER_ID, type, isBot: true, getHistoryStorage: () => ({count: 0})},
       bubbles: {},
+      renderingMessages: new Set(),
       bubbleGroups: {itemsArr: []},
       sponsoredMessagesAvailable: [],
       loadEphemeralHistory: async() => {},
@@ -56,50 +57,64 @@ describe('an empty chat with a bot', () => {
       getMiddleware: () => () => true,
       managers: {acknowledged: {appProfileManager: {getProfile: async() => ({cached, result: profile})}}},
       generateLocalFirstMessage: async(service: boolean, fill?: (message: any) => void) => {
-        const message = {service};
+        const message = {service, peerId: PEER_ID, mid: 0};
         fill?.(message);
         return message;
       },
-      processLocalMessageRender: renderLocal
+      // * as `safeRenderMessage` does it: what is drawn already under the same id keeps the new one out
+      processLocalMessageRender: async(message: any) => {
+        const fullMid = makeFullMid(message);
+        if(harness.getBubble(fullMid)) return;
+        const bubble = harness.bubbles[fullMid] = document.createElement('div');
+        bubble.classList.toggle('service', message.service);
+        bubble.textContent = message.service ? 'stub' : message.message;
+        rendered.push(bubble.textContent);
+      },
+      destroyBubble: (bubble: HTMLElement) => {
+        for(const fullMid in harness.bubbles) {
+          if(harness.bubbles[fullMid] === bubble) delete harness.bubbles[fullMid];
+        }
+      }
     });
 
+    // * the ends of an opened history, as `performHistoryResult` handles them
     await Promise.all([harness.setLoaded('top', true), harness.setLoaded('bottom', true)]);
-    return () => renderLocal.mock.calls.map(([message]) => message.service ? 'stub' : message.message);
+    await harness.checkIfEmptyPlaceholderNeeded();
+    return {
+      rendered,
+      shown: () => Object.values<HTMLElement>(harness.bubbles).map((bubble) => bubble.textContent)
+    };
   }
 
-  test.each([true, false])('shows the description alone (profile cached: %s)', async(cached) => {
-    const profile = deferred<any>();
-    if(cached) profile.resolve({bot_info: {description: 'What I do'}});
-    const rendered = await open({profile: profile.promise, cached});
-
-    if(!cached) {
-      expect(rendered()).toEqual([]);
-      profile.resolve({bot_info: {description: 'What I do'}});
-    }
+  test('shows the description at once when the profile is here', async() => {
+    const {rendered} = await open({profile: Promise.resolve({bot_info: {description: 'What I do'}}), cached: true});
 
     await pause(0);
-    expect(rendered()).toEqual(['What I do']);
+    expect(rendered).toEqual(['What I do']);
+  });
+
+  test('shows the stub while the profile is on its way, and the description in its place', async() => {
+    const profile = deferred<any>();
+    const {shown} = await open({profile: profile.promise});
+    expect(shown()).toEqual(['stub']);
+
+    profile.resolve({bot_info: {description: 'What I do'}});
+    await pause(0);
+    expect(shown()).toEqual(['What I do']);
   });
 
   test.each([ChatType.Scheduled, ChatType.Search])('keeps the stub of its own in a view that is not the chat itself (%s)', async(type) => {
-    const rendered = await open({profile: Promise.resolve({bot_info: {description: 'What I do'}}), cached: true, type});
+    const {shown} = await open({profile: Promise.resolve({bot_info: {description: 'What I do'}}), cached: true, type});
 
     await pause(0);
-    expect(rendered()).toEqual(['stub']);
+    expect(shown()).toEqual(['stub']);
   });
 
-  test('shows the usual stub once the bot turns out to have no description', async() => {
-    const rendered = await open({profile: Promise.resolve({bot_info: {}})});
+  test('keeps the stub when the bot turns out to have no description', async() => {
+    const {rendered} = await open({profile: Promise.resolve({bot_info: {}})});
 
     await pause(0);
-    expect(rendered()).toEqual(['stub']);
-  });
-
-  test('is not left blank when the profile does not come', async() => {
-    const rendered = await open({profile: Promise.reject({type: 'NETWORK_ERROR'})});
-
-    await pause(0);
-    expect(rendered()).toEqual(['stub']);
+    expect(rendered).toEqual(['stub']);
   });
 });
 

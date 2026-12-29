@@ -8,29 +8,37 @@ import {createEffect, createRoot, on} from 'solid-js';
 
 /**
  * The main unread counter - the app's icon, the back button - as Settings → Notifications → Badge Counter has it:
- * `onCount` gets it whenever it changes, or the settings do; `ask` is for when neither has, as after an account switch
+ * `onCount` gets it whenever it changes, or the settings do; `ask` is for when neither has, as after an account switch.
+ * The chat of `getOpenPeerId` is left out of it
  */
 export default function watchMainUnreadBadge(
   managers: ReadingManagers,
   getSettings: () => StateSettings['badgeCounter'],
-  onCount: (count: number) => void
+  onCount: (count: number) => void,
+  getOpenPeerId?: () => PeerId | undefined
 ) {
   const ask = async() => {
     const {includeMuted, countMessages} = getSettings();
+    const openPeerId = getOpenPeerId?.();
     if(countMessages) {
-      onCount(await managers.dialogsStorage.getFolderUnreadMessagesCount(FOLDER_ID_ALL, includeMuted));
+      onCount(await managers.dialogsStorage.getFolderUnreadMessagesCount(FOLDER_ID_ALL, includeMuted, openPeerId));
       return;
     }
 
-    const {unreadCount, unreadUnmutedCount} = await managers.dialogsStorage.getFolderUnreadCount(FOLDER_ID_ALL);
+    const {unreadCount, unreadUnmutedCount} = await managers.dialogsStorage.getFolderUnreadCount(FOLDER_ID_ALL, false, openPeerId);
     onCount(includeMuted ? unreadCount : unreadUnmutedCount);
   };
 
   const onFolderUnread = (folder: BroadcastEvents['folder_unread']) => {
     if(folder.id !== FOLDER_ID_ALL) return;
     const {includeMuted, countMessages} = getSettings();
-    if(countMessages) void ask();
-    else onCount((includeMuted ? folder.unreadPeerIds : folder.unreadUnmutedPeerIds).size);
+    if(countMessages) {
+      void ask();
+      return;
+    }
+
+    const peerIds = includeMuted ? folder.unreadPeerIds : folder.unreadUnmutedPeerIds;
+    onCount(peerIds.size - +peerIds.has(getOpenPeerId?.()!));
   };
 
   const stop = createRoot((dispose) => {

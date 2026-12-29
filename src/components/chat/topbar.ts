@@ -96,6 +96,7 @@ export default class ChatTopbar {
   private btnBack: HTMLButtonElement;
   private backIcon: Icon = 'left';
   private btnBackBadge: HTMLElement;
+  private askBackBadge?: () => Promise<void>;
   private stopBackBadge?: () => void;
   private chatInfo: HTMLDivElement;
   private avatar: ReturnType<typeof avatarNew> | undefined;
@@ -1011,10 +1012,9 @@ export default class ChatTopbar {
       const badge = watchMainUnreadBadge(this.managers, () => this.chat.appSettings.badgeCounter, (count) => {
         // * it is shown on handhelds only (`.back-unread-badge`): elsewhere a roll is for nobody
         setBadgeCount(this.btnBackBadge, count, formatNumber(count, 1), mediaSizes.isMobile);
-      });
+      }, () => this.chat.threadId || this.chat.monoforumThreadId ? undefined : this.peerId);
+      this.askBackBadge = badge.ask;
       this.stopBackBadge = badge.stop;
-      // * the chats unread by now have told of themselves before this chat was opened
-      badge.ask().catch(noop);
     }
 
     this.listenerSetter.add(rootScope)('chat_update', (chatId) => {
@@ -1176,6 +1176,7 @@ export default class ChatTopbar {
 
   public destroy() {
     this.listenerSetter.removeAll();
+    this.stopBackBadge?.();
 
     this.status?.destroy();
     this.titleMiddlewareHelper?.destroy();
@@ -1431,6 +1432,8 @@ export default class ChatTopbar {
       });
 
       this.verifyButtons();
+      // * the chats unread by now have told of themselves before this chat was opened
+      this.askBackBadge?.().catch(noop);
 
       const canHaveMore = canHaveSomeButtons || this.chat.type === ChatType.Logs;
 

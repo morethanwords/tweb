@@ -285,16 +285,16 @@ describe('createParticipantContextMenu', () => {
     it('asks first, and removes nobody when the answer is no', async() => {
       mocks.confirmMemberRemoval.mockRejectedValue(undefined);
       await (await openOnMember()).onClick();
-      expect(mocks.confirmMemberRemoval).toHaveBeenCalledExactlyOnceWith(chatId, participantId, false, false);
+      expect(mocks.confirmMemberRemoval).toHaveBeenCalledExactlyOnceWith(chatId, participantId, false);
       expect(mocks.kickFromChat).not.toHaveBeenCalled();
     });
 
-    it('says that the one removed is an admin', async() => {
+    it('asks the same about an admin', async() => {
       const admin = {...makeMember(), _: 'channelParticipantAdmin', pFlags: {can_edit: true}, admin_rights: {_: 'chatAdminRights', pFlags: {}}};
       mocks.confirmMemberRemoval.mockRejectedValue(undefined);
       mocks.confirmMemberRemoval.mockClear();
       await (await openFor(admin)).find((button) => button.text === 'KickFromGroup').onClick();
-      expect(mocks.confirmMemberRemoval).toHaveBeenCalledExactlyOnceWith(chatId, participantId, false, true);
+      expect(mocks.confirmMemberRemoval).toHaveBeenCalledExactlyOnceWith(chatId, participantId, false);
     });
 
     it('removes the one it asked about, whoever the menu is opened on meanwhile', async() => {

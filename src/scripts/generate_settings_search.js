@@ -56,7 +56,8 @@ const SECTION_ICONS = {
  */
 const PROCESSOR_PATHS = new Set([
   '', 'edit/birthday', 'edit/add-account', 'emoji-status', 'saved-messages', 'ton',
-  'my-profile/posts/all-stories', 'my-profile/archived-posts', 'qr-code', 'qr-code/share'
+  'my-profile/posts/all-stories', 'my-profile/archived-posts', 'qr-code', 'qr-code/share',
+  'privacy/passkey', 'privacy/passkey/create'
 ]);
 
 const LINK_OVERRIDES = {

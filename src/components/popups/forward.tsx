@@ -30,6 +30,7 @@ import {copyStoryLink} from '@components/stories/share';
 import toHHMMSS from '@helpers/string/toHHMMSS';
 import noop from '@helpers/noop';
 import getMessagesByPeers from '@components/chat/getMessagesByPeers';
+import type {ShareTarget} from '@components/popups/shareUrl';
 
 /**
  * A story shared instead of messages: it goes after the comment, as iOS and tdesktop send it, and
@@ -175,54 +176,33 @@ export default async function showForwardPopup(
     handle.hide();
   };
 
-  const processSingle = async({
-    peerId,
-    threadId,
-    monoforumThreadId
-  }: {
-    peerId: number,
-    threadId?: number,
-    monoforumThreadId?: number
-  }, openChat: boolean) => {
-    if(_onSelect) {
-      const res = _onSelect(peerId);
-      if(res instanceof Promise) {
-        await res;
-      }
+  const openChosen = async({peerId, threadId, monoforumThreadId}: ShareTarget) => {
+    await _onSelect?.(peerId);
+    await hotReloadGuard.appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});
+    if(peerIdMids) {
+      hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore, drops);
     }
-
-    let success: boolean | undefined;
-    if(openChat) {
-      await hotReloadGuard.appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});
-      if(peerIdMids) {
-        hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore, drops);
-      }
-    } else {
-      const result = await ChatInput.sendMessageWithForward({
-        inputField,
-        sendingParams: {
-          peerId,
-          threadId,
-          replyToMonoforumPeerId: monoforumThreadId,
-          silent: silent || undefined,
-          scheduleDate: scheduleDate || undefined,
-          scheduleRepeatPeriod: scheduleRepeatPeriod || undefined
-        },
-        forwarding: peerIdMids,
-        forwardParams: {videoTimestamp, withMyScore: withMyScore || undefined, ...drops},
-        media: storyMedia,
-        slowModeParams: {
-          peerId,
-          element: btnRef?.isConnected ? btnRef : copyLinkRef,
-          managers
-        }
-      });
-
-      success = !!result;
-    }
-
-    return success;
   };
+
+  const send = (chosen: ShareTarget[]) => ChatInput.sendMessageWithForward({
+    inputField,
+    sendingParams: chosen.map(({peerId, threadId, monoforumThreadId}) => ({
+      peerId,
+      threadId,
+      replyToMonoforumPeerId: monoforumThreadId,
+      silent: silent || undefined,
+      scheduleDate: scheduleDate || undefined,
+      scheduleRepeatPeriod: scheduleRepeatPeriod || undefined
+    })),
+    forwarding: peerIdMids,
+    forwardParams: {videoTimestamp, withMyScore: withMyScore || undefined, ...drops},
+    media: storyMedia,
+    slowModeParams: {
+      peerId: chosen[0].peerId,
+      element: btnRef?.isConnected ? btnRef : copyLinkRef,
+      managers
+    }
+  });
 
   // * the chat of a topic chosen counts as one chosen itself: the price and the ways to send are the chat's
   const getSelectedPeerIds = () => (handle?.getSelected() ?? []).map(({peerId}) => peerId);
@@ -305,30 +285,24 @@ export default async function showForwardPopup(
       // * nothing would be sent, and the caption typed here would go with the popup
       if(!chosen.length) throw new Error();
 
-      const sentToPeerIds: Set<PeerId> = new Set();
-      const succeeded: Array<typeof chosen[0]> = [];
       const isSavedMessagesNoText = chosen.length === 1 &&
         chosen[0].peerId === rootScope.myId &&
         !starsState.store.messageLength;
-      const openChat = !story && chosen.length === 1 && !throughButton && !isSavedMessagesNoText;
-      let failure: ApiError | undefined;
-      for(const item of chosen) {
-        try {
-          if(await processSingle(item, openChat)) {
-            sentToPeerIds.add(item.peerId);
-            succeeded.push(item);
-          }
-        } catch(err) {
-          if(openChat) throw err;
-          // * those already sent to have to leave the choice, or the next press sends to them again
-          failure = err as ApiError;
-        }
+      if(!story && chosen.length === 1 && !throughButton && !isSavedMessagesNoText) {
+        await openChosen(chosen[0]);
+        return;
       }
 
-      let langPackKey: LangPackKey | undefined, langPackArguments: FormatterArguments | undefined;
-      if(sentToPeerIds.size === 1 && [...sentToPeerIds.values()][0] === rootScope.myId) {
+      const sentToPeerIds = new Set(chosen.map(({peerId}) => peerId));
+      const isSent = await send(chosen).catch((err) => toastError(err, 'forward error', managers));
+      // * nobody got anything: the popup stays with what is chosen and typed
+      if(!isSent) throw new Error();
+      await _onSelect?.(chosen[0].peerId);
+
+      let langPackKey: LangPackKey, langPackArguments: FormatterArguments | undefined;
+      if(sentToPeerIds.size === 1 && sentToPeerIds.has(rootScope.myId)) {
         langPackKey = story ? 'StorySharedToSavedMessages' : messageCount > 1 ? 'FwdMessagesToSavedMessages' : 'FwdMessageToSavedMessages';
-      } else if(sentToPeerIds.size) {
+      } else {
         const peerTitles = sentToPeerIds.size <= 3 ? await Promise.all(Array.from(sentToPeerIds).map((peerId) => {
           return wrapPeerTitle({peerId, dialog: true});
         })) : [];
@@ -342,18 +316,10 @@ export default async function showForwardPopup(
         langPackArguments = peerTitles.length ? [join(boldPeerTitles)] : [i18n('FwdMessagesToChats', [sentToPeerIds.size])];
       }
 
-      if(langPackKey && story?.onSent) {
+      if(story?.onSent) {
         story.onSent(i18n(langPackKey, langPackArguments));
-      } else if(langPackKey) {
+      } else {
         toastNew({langPackKey, langPackArguments});
-      }
-
-      // * after the toast of those sent to, which would take its place
-      if(failure) toastError(failure, 'forward error', managers);
-
-      if(!openChat && succeeded.length !== chosen.length) {
-        handle.deselect(succeeded.map(({key}) => key));
-        throw new Error();
       }
     };
   }

@@ -11,7 +11,7 @@ import InputField from '@components/inputField';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
 import captureChatSending from '@components/chat/captureChatSending';
-import confirmationPopup from '@components/confirmationPopup';
+import confirmDiscard from '@components/confirmDiscard';
 import {toastNew} from '@components/toast';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
@@ -368,14 +368,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
   const isConfirmationNeededOnClose = () => {
     if(!hasChanges?.()) return false;
 
-    return confirmationPopup({
-      titleLangKey: 'CancelTodoAlertTitle',
-      descriptionLangKey: 'CancelTodoAlertText',
-      button: {
-        langKey: 'Discard',
-        isDanger: true
-      }
-    });
+    return confirmDiscard('CancelTodoAlertTitle', 'CancelTodoAlertText');
   };
 
   createPopup(() => (

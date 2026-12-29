@@ -507,7 +507,7 @@ test.each([
 
 describe('another message chosen while one is edited', () => {
   function editing(typed: string) {
-    const read = vi.fn((_peerId: PeerId, _mid: number) => new Promise(() => {}));
+    const read = vi.fn((_peerId: PeerId, _mid: number) => new Promise<unknown>(() => {}));
     const showDiscard = vi.fn((_onDiscard: () => void) => {});
     const input = Object.assign(Object.create(ChatInput.prototype), {
       chat: {peerId: 42, getMessage: () => ({_: 'message', mid: 2, peerId: 42, message: 'Other', pFlags: {}})},
@@ -517,39 +517,40 @@ describe('another message chosen while one is edited', () => {
       getCurrentInputAsDraft: () => ({_: 'draftMessage', date: 1, message: typed, pFlags: {}}),
       managers: {appMessagesManager: {getMessageByPeer: read}},
       getReplyTo: (): undefined => undefined,
+      getMiddleware: () => () => false,
+      messageInput: document.createElement('div'),
       stopAiSendStyle: vi.fn(),
       confirmDiscardEditing: showDiscard
     });
     return {input, read, showDiscard};
   }
 
-  test('to be answered: a changed edit is dropped only once that is confirmed', () => {
-    const {input, read, showDiscard} = editing('Text, corrected');
-    void input.initMessageReply({replyToMsgId: 2});
-    expect(read).not.toHaveBeenCalled();
-    expect(showDiscard).toHaveBeenCalledTimes(1);
-
-    showDiscard.mock.calls[0][0]();
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(showDiscard).toHaveBeenCalledTimes(1);
-  });
-
-  test('to be edited: the same', () => {
+  test('to be edited: a changed edit is dropped only once that is confirmed', () => {
     const {input, showDiscard} = editing('Text, corrected');
     void input.initMessageEditing(2);
     expect(input.stopAiSendStyle).not.toHaveBeenCalled();
     expect(showDiscard).toHaveBeenCalledTimes(1);
+
+    showDiscard.mock.calls[0][0]();
+    expect(input.stopAiSendStyle).toHaveBeenCalledTimes(1);
+    expect(showDiscard).toHaveBeenCalledTimes(1);
   });
 
-  test('nothing is asked over an edit with no changes, nor for a reply that comes by itself', () => {
-    const unchanged = editing('Text');
-    void unchanged.input.initMessageReply({replyToMsgId: 2});
-    const automatic = editing('Text, corrected');
-    void automatic.input.initMessageReply({replyToMsgId: 2}, true);
-    for(const {read, showDiscard} of [unchanged, automatic]) {
-      expect(read).toHaveBeenCalledTimes(1);
-      expect(showDiscard).not.toHaveBeenCalled();
-    }
+  test('to be edited: nothing is asked over an edit with no changes', () => {
+    const {input, showDiscard} = editing('Text');
+    void input.initMessageEditing(2);
+    expect(input.stopAiSendStyle).toHaveBeenCalledTimes(1);
+    expect(showDiscard).not.toHaveBeenCalled();
+  });
+
+  test('to be answered: nothing is asked, and the edit stays', async() => {
+    const {input, read, showDiscard} = editing('Text, corrected');
+    read.mockResolvedValue({_: 'message', mid: 2, pFlags: {}});
+    input.setTopInfo = vi.fn();
+    await input.initMessageReply({replyToMsgId: 2});
+    expect(showDiscard).not.toHaveBeenCalled();
+    expect(input.setTopInfo).not.toHaveBeenCalled();
+    expect(input.editMsgId).toBe(1);
   });
 });
 

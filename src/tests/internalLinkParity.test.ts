@@ -1089,12 +1089,21 @@ describe('links naming a username nobody has', () => {
     ['a story album link', 'im', 'https://t.me/nobody_here/a/5'],
     ['a link adding a bot to a group', 'im', 'https://t.me/nobody_here?startgroup=go']
   ])('say so for %s', async(_, handler, href) => {
-    mocks.resolveUsername.mockRejectedValue({type: 'USERNAME_NOT_OCCUPIED'});
+    mocks.resolveUsername.mockRejectedValue(apiError('USERNAME_NOT_OCCUPIED'));
 
     await expect(click(handler, href)).resolves.toBeUndefined();
 
     expect(mocks.resolveUsername).toHaveBeenCalledWith('nobody_here');
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'NoUsernameFound'});
+  });
+
+  // * as tdesktop does for any 400 (SessionNavigation::resolveUsername)
+  test.each(['USERNAME_INVALID', 'CONNECTION_LAYER_INVALID'])('say so when the server answers %s', async(type) => {
+    mocks.resolveUsername.mockRejectedValue(apiError(type));
+
+    await click('boost', 'https://t.me/boost/nobody_here');
+
+    expect(mocks.toastNew.mock.calls).toEqual([[{langPackKey: 'NoUsernameFound'}]]);
   });
 });
 

@@ -1,4 +1,4 @@
-import partition from '@helpers/array/partition';
+import noop from '@helpers/noop';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {Chat, MissingInvitee, User} from '@layer';
 import {FormatterArguments, LangPackKey, i18n, join} from '@lib/langPack';
@@ -58,23 +58,6 @@ export async function handleMissingInvitees(
   }
 
   if(!canShow()) return;
-  if(!canShareLink) {
-    // * Premium can still add some of them, and is offered below for those alone
-    const [premiumInvitees, linkInvitees] = partition(missingInvitees, (invitee) => !!invitee.pFlags.premium_would_allow_invite);
-    const {length} = linkInvitees;
-    if(length) {
-      const who = length > 1 ? length : await wrapPeerTitle({peerId: linkInvitees[0].user_id.toPeerId(false)});
-      if(!canShow()) return;
-      toastNew({
-        langPackKey: 'InviteViaLink.CantShare',
-        langPackArguments: [length, who],
-        duration: 10000
-      });
-    }
-
-    if(!premiumInvitees.length) return;
-    missingInvitees = premiumInvitees;
-  }
 
   const premiumRequireIds: Set<PeerId> = new Set();
   const canInviteAsPremiumIds: Set<PeerId> = new Set();
@@ -93,13 +76,21 @@ export async function handleMissingInvitees(
 
   const hasPremiumSection = canInviteAsPremiumIds.size > 0;
 
-  const getTitle = (peerId: PeerId) => wrapPeerTitle({peerId, onlyFirstName: true});
-  const length = missingInviteeIds.length;
-  const title = length > 1 ? undefined : await getTitle(hasPremiumSection ? [...canInviteAsPremiumIds][0] : missingInviteeIds[0]);
+  const cantSendMessages = premiumRequireIds.size === missingInviteeIds.length;
+  // * those only the link would bring are still named, with nothing to choose or send, as in tdesktop
+  const cantShareLink = !canShareLink && !(cantSendMessages && hasPremiumSection);
 
-  if(!isLive()) return;
+  const getPeopleArgs = async(peerIds: PeerId[]): Promise<FormatterArguments> => [
+    peerIds.length,
+    peerIds.length > 1 ? peerIds.length : await wrapPeerTitle({peerId: peerIds[0], onlyFirstName: true})
+  ];
+  const [peopleArgs, premiumArgs, isBroadcast] = await Promise.all([
+    getPeopleArgs(missingInviteeIds),
+    hasPremiumSection ? getPeopleArgs([...canInviteAsPremiumIds]) : undefined,
+    cantShareLink && managers.appChatsManager.isBroadcast(chatId)
+  ]);
 
-  const cantSendMessages = !canShareLink || premiumRequireIds.size === missingInviteeIds.length;
+  if(!canShow()) return;
 
   const onPremiumClick = () => {
     hotReloadGuard.showPremiumPopup();
@@ -110,7 +101,8 @@ export async function handleMissingInvitees(
   const onCountUpdate = (count: number) => {
     footerButton.replaceChildren(i18n(cantSendMessages ? 'InviteViaLink.Premium.Subscribe' : (count ? 'InviteViaLink.Send' : 'InviteViaLink.Skip')));
   };
-  const initial = missingInviteeIds.filter((peerId) => !premiumRequireIds.has(peerId));
+  const initial = cantShareLink ? [] : missingInviteeIds.filter((peerId) => !premiumRequireIds.has(peerId));
+  const linkTitleLangKey: LangPackKey = cantShareLink ? 'InviteViaLink.CantShare.Title' : 'InviteViaLink.Title';
   const popup = showPickUserPopup(
     {
       peerType: ['custom'],
@@ -123,8 +115,7 @@ export async function handleMissingInvitees(
           return;
         }
 
-        const length = peerIds.length;
-        if(!length) {
+        if(!peerIds.length) {
           return;
         }
 
@@ -143,12 +134,12 @@ export async function handleMissingInvitees(
 
         toastNew({
           langPackKey: 'InviteViaLink.LinkShared',
-          langPackArguments: [length, length > 1 ? length : await getTitle(peerIds[0])]
+          langPackArguments: await getPeopleArgs(peerIds)
         });
       },
       onChange: onCountUpdate,
-      multiSelect: true,
-      titleLangKey: hasPremiumSection ? 'InviteViaLink.Premium' : 'InviteViaLink.Title',
+      multiSelect: !cantShareLink,
+      titleLangKey: hasPremiumSection ? 'InviteViaLink.Premium' : linkTitleLangKey,
       initial,
       headerSearch: false,
       noSearch: true,
@@ -158,17 +149,24 @@ export async function handleMissingInvitees(
         callback: () => popup.finalize()
       },
       chatRightsActions: ['send_messages'],
-      autoHeight: cantSendMessages,
+      autoHeight: cantSendMessages && !cantShareLink,
       managers
     }
   );
 
-  onCountUpdate(initial.length);
+  let cantShareText: HTMLElement | undefined;
+  if(cantShareLink) {
+    cantShareText = i18n(isBroadcast ? 'InviteViaLink.CantShareChannel' : 'InviteViaLink.CantShare', peopleArgs);
+    if(popup.selector) popup.selector.freezed = true;
+  } else {
+    onCountUpdate(initial.length);
+  }
+
   if(hasPremiumSection) {
     const container = document.createElement('div');
     container.classList.add('popup-add-members-premium-container');
 
-    const subtitle = i18n('InviteViaLink.Premium.Subtitle', [length, title || length]);
+    const subtitle = i18n('InviteViaLink.Premium.Subtitle', premiumArgs);
     subtitle.classList.add('popup-add-members-premium-subtitle');
 
     container.append(
@@ -176,10 +174,10 @@ export async function handleMissingInvitees(
     );
 
     if(!cantSendMessages) {
-      const header = i18n('InviteViaLink.Title');
+      const header = i18n(linkTitleLangKey);
       header.classList.add('popup-add-members-premium-header');
 
-      const subtitle2 = i18n('InviteViaLink.Premium.Subtitle2');
+      const subtitle2 = cantShareText ?? i18n('InviteViaLink.Premium.Subtitle2');
       subtitle2.classList.add('popup-add-members-premium-subtitle');
 
       const premiumButton = Button(`btn-primary popup-gift-premium-confirm action-button shimmer`, {text: 'InviteViaLink.Premium.Subscribe'});
@@ -187,7 +185,7 @@ export async function handleMissingInvitees(
 
       container.append(
         premiumButton,
-        DelimiterWithText({langKey: 'PremiumOr'}) as HTMLElement,
+        ...(cantShareLink ? [] : [DelimiterWithText({langKey: 'PremiumOr'}) as HTMLElement]),
         header,
         subtitle2
       );
@@ -199,7 +197,7 @@ export async function handleMissingInvitees(
 
     popup.selector?.section.content.prepend(container);
   } else {
-    const subtitle = i18n('InviteViaLink.Subtitle', [length, title || length]);
+    const subtitle = cantShareText ?? i18n('InviteViaLink.Subtitle', peopleArgs);
     subtitle.classList.add('popup-add-members-subtitle');
     popup.selector?.section.content.prepend(subtitle);
   }
@@ -211,7 +209,17 @@ export function showAddMembersError(err: ApiError, isBroadcast: boolean) {
     return;
   }
 
-  toastError(err, 'add members error', undefined, getAddMembersErrorLangKey(err, isBroadcast));
+  const descriptionLangKey = getAddMembersErrorLangKey(err, isBroadcast);
+  // * a 406 is explained by the server itself
+  if(descriptionLangKey === 'Error.AnError' || err.code === 406) {
+    toastError(err, 'add members error');
+    return;
+  }
+
+  confirmationPopup({
+    descriptionLangKey,
+    button: {langKey: 'OK', isCancel: true}
+  }).catch(noop);
 }
 
 export default async function addChatUsers({
@@ -332,22 +340,13 @@ export default async function addChatUsers({
   const canInviteViaLink = hasRights(chat, 'invite_links') && !(isBroadcast && getPeerActiveUsernames(chat).length);
 
   const tab = slider.createTab(hotReloadGuard.tabs.AppAddMembersTab);
-  const shareInviteLink = async() => {
-    const isLive = tab.middlewareHelper.get();
-    try {
-      const url = await managers.appProfileManager.getChatInviteLink(id);
-      const {default: shareUrlToPeers} = await import('@components/popups/shareUrl');
-      if(!isLive()) return;
-      shareUrlToPeers({url, multiSelect: true, toastKey: 'InviteLinkSentSingle', toastKeyForMany: 'InviteLinkSentMany'});
-    } catch(err) {
-      if(isLive()) toastError(err as ApiError, 'chat invite link failed', managers);
-    }
-  };
+  const openInviteLinks = () => slider.createTab(hotReloadGuard.tabs.AppChatInviteLinksTab).open({chatId: id});
 
   tab.open({
     type: 'channel',
     skippable,
-    excludePeerIds: new Set(participants.map(getParticipantPeerId)),
+    exceptSelf: true,
+    lockedPeerIds: new Set(participants.map(getParticipantPeerId)),
     takeOut: (peerIds) => {
       if(isBroadcast && peerIds.some((peerId) => (apiManagerProxy.getUser(peerId.toUserId()) as User.user)?.pFlags?.bot)) {
         // * the button waits while it goes, so that a second press does not offer the bot again; the tab stays
@@ -365,7 +364,7 @@ export default async function addChatUsers({
 
       return false;
     },
-    onInviteViaLink: canInviteViaLink ? shareInviteLink : undefined,
+    onInviteViaLink: canInviteViaLink ? openInviteLinks : undefined,
     title: isBroadcast ? 'ChannelAddSubscribers' : 'GroupAddMembers',
     placeholder: 'SendMessageTo'
   });

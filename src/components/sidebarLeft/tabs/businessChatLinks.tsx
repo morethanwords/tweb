@@ -1,5 +1,6 @@
 import {createMemo, createResource, createSignal, For, JSX, Show} from 'solid-js';
 import confirmationPopup from '@components/confirmationPopup';
+import confirmDiscard from '@components/confirmDiscard';
 import InputField from '@components/inputField';
 import MediaHeader from '@components/mediaHeader';
 import Row from '@components/rowTsx';
@@ -16,6 +17,7 @@ import {MarkupTooltipTypes} from '@components/chat/markupTooltip';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import {setDirection} from '@helpers/dom/setInnerHTML';
+import deepEqual from '@helpers/object/deepEqual';
 import {BusinessChatLink, User} from '@layer';
 import {i18n} from '@lib/langPack';
 import type {PreloadedLottieAsset} from '@lib/lottie/lottieLoader';
@@ -94,18 +96,35 @@ async function editLinkMessage(
     inputField.setValueSilently({text: link.message, entities: link.entities ?? []});
   }
 
+  const getMessage = () => editor.getRichValue(true, false);
+  const initialMessage = getMessage();
+  // * the popup's own buttons close it with no question, Cancel too, as in tdesktop
+  let isAnswered = false;
+  const isConfirmationNeededOnClose = () => {
+    if(isAnswered || deepEqual(getMessage(), initialMessage)) return false;
+
+    return confirmDiscard('BusinessLinkDiscardChangesTitle', 'BusinessLinkDiscardChangesMessage');
+  };
+
   try {
     await confirmationPopup({
       titleLangKey: link ? 'BusinessLinkEditTitle' : 'BusinessLinkNewTitle',
       descriptionLangKey: 'BusinessLinksIntro',
       inputField,
+      isConfirmationNeededOnClose,
+      cancelButton: {
+        langKey: 'Cancel',
+        callback: () => {
+          isAnswered = true;
+        }
+      },
       button: {
         langKey: link ? 'Save' : 'Create',
         // * refused, it leaves the popup up with the text
         callback: async() => {
-          const {value, entities} = editor.getRichValue(true);
+          const {value, entities} = getMessage();
           editor.setEditable(false); // what is typed while it is being saved would close with the popup
-          const isSaved = await save({message: value, entities});
+          const isSaved = isAnswered = await save({message: value, entities});
           if(!isSaved) editor.setEditable(true);
           return isSaved;
         }

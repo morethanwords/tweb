@@ -315,16 +315,16 @@ test.each([
   ['a message already here', {_: 'user', id: 5, pFlags: {}}, {pFlags: {unread: true}}, {}, undefined],
   ['a message that has not come yet', {_: 'user', id: 5, pFlags: {}}, undefined, {}, 88],
   ['a mention in a group', {_: 'chat', id: 5, pFlags: {}}, {pFlags: {mentioned: true}}, {}, 88],
-  ['a direct message to a channel', {_: 'channel', id: 5, pFlags: {monoforum: true}}, {pFlags: {}, saved_peer_id: {_: 'peerUser', user_id: 8}}, {}, 88],
+  ['a direct message to a channel', {_: 'channel', id: 5, pFlags: {monoforum: true}}, {pFlags: {}, saved_peer_id: {_: 'peerUser', user_id: 8}}, {}, undefined, 8],
   ['a post of a channel', {_: 'channel', id: 5, pFlags: {broadcast: true}}, {pFlags: {mentioned: true}}, {}, undefined],
   ['a forum\'s message with no topic named', {_: 'channel', id: 5, pFlags: {forum: true}}, {pFlags: {}}, {}, 88],
   ['a forum\'s message in its topic', {_: 'channel', id: 5, pFlags: {forum: true}}, {pFlags: {}}, {topic_id: '11'}, undefined]
-])('a pressed push of %s opens the chat where it is to be read from', async(_, peer, message, custom, lastMsgId) => {
+])('a pressed push of %s opens the chat where it is to be read from', async(_, peer, message, custom, lastMsgId, monoforumThreadId?: number) => {
   await start();
   const peerId = peer._ === 'user' ? 5 : -5;
   const op = vi.fn();
   rootScope.managers = {
-    appPeersManager: {getPeer: async() => peer},
+    appPeersManager: {getPeer: async() => peer, canManageDirectMessages: async() => true},
     appMessagesIdsManager: {generateMessageId: async(id: number) => id},
     appMessagesManager: {getMessageByPeer: async() => message && {...message, peerId}}
   } as any;
@@ -333,7 +333,7 @@ test.each([
     accountNumber: 1, user_id: 100, custom: {peerId: '' + peerId, msg_id: '88', ...custom}
   } as any);
   await vi.waitFor(() => expect(op).toHaveBeenCalled());
-  expect(op.mock.lastCall![0].lastMsgId).toBe(lastMsgId);
+  expect(op.mock.lastCall![0]).toMatchObject({lastMsgId, monoforumThreadId});
 });
 
 test('a browser still blinks while idle and sends unread chats to the web badge', async() => {

@@ -3,17 +3,14 @@ import '@helpers/peerIdPolyfill';
 import {render} from 'solid-js/web';
 import type {JSX} from 'solid-js';
 import type {AdminLog} from '@appManagers/appChatsManager';
-import type {CommittedFilters} from '@components/sidebarRight/tabs/adminRecentActions/filters';
-import {installLocalStrings} from '@/tests/helpers/localLangPack';
 
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
   getAdminLogs: vi.fn(),
-  commit: undefined as unknown as (filters: CommittedFilters | null) => void
+  confirmationPopup: vi.fn(async(_options: object) => {})
 }));
 
-// * no workers to start for what only lays text out
-vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
+vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
 vi.mock('solid-transition-group', () => ({
   Transition: (props: {children: JSX.Element}) => props.children
 }));
@@ -28,16 +25,15 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [
 vi.mock('@stores/appSettings', () => ({setAppSettings: vi.fn()}));
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => false}}));
 vi.mock('@components/ripple', () => ({default: vi.fn()}));
-vi.mock('@components/buttonIconTsx', () => ({ButtonIconTsx: (): null => null}));
+vi.mock('@components/buttonIconTsx', () => ({
+  ButtonIconTsx: (props: {icon: string, onClick: () => void}) => <button class={props.icon} onClick={() => props.onClick()} />
+}));
 vi.mock('@components/dynamicVirtualList', () => ({
   DynamicVirtualList: (props: {list: AdminLog[]}) => <div class="log">{props.list.length}</div>
 }));
 vi.mock('@components/sidebarRight/tabs/adminRecentActions/expandToggleButton', () => ({ExpandToggleButton: (): null => null}));
 vi.mock('@components/sidebarRight/tabs/adminRecentActions/filters', () => ({
-  Filters: (props: {onCommit: typeof mocks.commit}): null => {
-    mocks.commit = props.onCommit;
-    return null;
-  }
+  Filters: (): null => null
 }));
 vi.mock('@components/sidebarRight/tabs/adminRecentActions/logEntriesResolver', () => ({groupToIconMap: {}, resolveLogEntry: vi.fn()}));
 vi.mock('@components/sidebarRight/tabs/adminRecentActions/logEntry', () => ({LogEntry: (): null => null}));
@@ -67,8 +63,6 @@ const open = (isBroadcast: boolean, count: number) => {
 
 const waitFor = (selector: string) => vi.waitFor(() => expect(root.querySelector(selector)).not.toBeNull());
 
-beforeAll(() => installLocalStrings());
-
 afterEach(() => {
   dispose?.();
   document.body.replaceChildren();
@@ -76,27 +70,15 @@ afterEach(() => {
 });
 
 test.each([
-  [false, 'This is a list of all service actions taken by the group\'s members and admins in the last 48 hours.'],
-  [true, 'This is a list of all service actions taken by the channel\'s admins in the last 48 hours.']
-])('a log with entries says after them how far back it goes (a channel: %s)', async(isBroadcast, text) => {
-  open(isBroadcast, 2);
-  await waitFor('.log');
-  const log = root.querySelector('.log')!;
-  expect(root.textContent).toContain(text);
-  expect(log.nextElementSibling?.textContent).toBe(text);
-});
+  ['a group', false, 2, '.log', 'EventLogInfoDetail'],
+  ['a channel', true, 2, '.log', 'EventLogInfoDetailChannel'],
+  ['a group with nothing done in it', false, 0, '.placeholder', 'EventLogInfoDetail']
+])('how far back the log of %s goes is said by the button in its header', async(_name, isBroadcast, count, shown, text) => {
+  open(isBroadcast, count);
+  await waitFor(shown);
+  expect(root.querySelector(shown)!.nextElementSibling).toBeNull();
+  expect(mocks.confirmationPopup).not.toHaveBeenCalled();
 
-test('a filtered log is not called a list of all actions', async() => {
-  open(false, 2);
-  await waitFor('.log');
-  mocks.commit({search: 'pinned'});
-  await vi.waitFor(() => expect(mocks.getAdminLogs).toHaveBeenCalledTimes(2));
-  await waitFor('.log');
-  expect(root.textContent).not.toContain('48 hours');
-});
-
-test('an empty log leaves the period to its placeholder', async() => {
-  open(false, 0);
-  await waitFor('.placeholder');
-  expect(root.textContent).not.toContain('48 hours');
+  mocks.tab.header.querySelector('.help').click();
+  expect(mocks.confirmationPopup).toHaveBeenCalledExactlyOnceWith({descriptionLangKey: text, button: {langKey: 'OK', isCancel: true}});
 });

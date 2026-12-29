@@ -1,10 +1,8 @@
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message} from '@layer';
-import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
 import {logger, LogTypes} from '@lib/logger';
-import {makeMessagesManager, peerId as sendPeerId} from '@/tests/helpers/messageSending';
 import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
 import {makeHistoryStorage} from '@/tests/helpers/messagesHistory';
 
@@ -103,15 +101,14 @@ describe('a topic of a bot\'s forum', () => {
     expect((await edit)?.mid).toBe(3);
   });
 
-  test('that cannot be made fails what waited for it, and goes', async() => {
-    const error = {type: 'USER_IS_BLOCKED'};
-    const {manager, create, queued, dumpTemporaryTopic, cancelPendingMessage, onMessagesSendError} = setup(() => Promise.reject(error));
+  // * as Android does (BotForumHelper.beforeSendingFinalRequest, sendWithoutTopic)
+  test('that cannot be made goes, and what waited for it is sent without a topic', async() => {
+    const {manager, create, queued, dumpTemporaryTopic, cancelPendingMessage, onMessagesSendError} = setup(() => Promise.reject({type: 'USER_IS_BLOCKED'}));
 
     await create();
-    await pause(0);
 
-    expect(queued.send).not.toHaveBeenCalled();
-    expect(onMessagesSendError).toHaveBeenCalledWith([queued], error);
+    expect(queued.send).toHaveBeenCalledOnce();
+    expect(onMessagesSendError).not.toHaveBeenCalled();
     expect(cancelPendingMessage).toHaveBeenCalledWith('11');
     expect(dumpTemporaryTopic).toHaveBeenCalled();
     expect((manager as any).pendingNewBotforumTopics[peerId]).toBeUndefined();
@@ -143,38 +140,6 @@ describe('a topic of a bot\'s forum', () => {
     await failing;
 
     expect((manager as any).pendingNewBotforumTopics[peerId]).toBe(replacement);
-  });
-
-  test('that cannot be made fails a send still preparing for it, rather than sending it to the message before', async() => {
-    const error = {type: 'USER_IS_BLOCKED'};
-    const {manager, create, onMessagesSendError} = setup(() => Promise.reject(error));
-    (manager as any).getMonoforumThreadId = (): undefined => undefined;
-    await create();
-
-    const preparing = {_: 'message', id: 1.0003, mid: 1.0003, peerId, peer_id: {_: 'peerUser', user_id: 99}, pFlags: {is_outgoing: true}, random_id: '12', send: vi.fn(), promise: deferredPromise<void>()} as any as Message.message;
-    manager.beforeMessageSending(preparing, {replyToMsgId: 1.0001, noOutgoingMessage: true, processAfter: (callback) => callback()});
-
-    expect(preparing.send).not.toHaveBeenCalled();
-    expect(onMessagesSendError).toHaveBeenCalledWith([preparing], error, undefined);
-    await expect(preparing.promise).rejects.toBe(error);
-
-    const otherPeerId = (100 as UserId).toPeerId(false);
-    const other = {_: 'message', id: 1.0003, mid: 1.0003, peerId: otherPeerId, peer_id: {_: 'peerUser', user_id: 100}, pFlags: {is_outgoing: true}, random_id: '13', send: vi.fn()} as any as Message.message;
-    manager.beforeMessageSending(other, {replyToMsgId: 1.0001, noOutgoingMessage: true, processAfter: (callback) => callback()});
-    expect(other.send).toHaveBeenCalledOnce();
-  });
-
-  test('a text sent hands the temporary topic it took as its reply on to the check above', async() => {
-    const {manager} = makeMessagesManager();
-    const checkSendOptions = vi.mocked(manager.checkSendOptions).getMockImplementation()!;
-    vi.mocked(manager.checkSendOptions).mockImplementation(async(options) => {
-      options.replyToMsgId = 1.0001;
-      return checkSendOptions(options);
-    });
-
-    await manager.sendText({peerId: sendPeerId, text: 'hi', forceOrdinary: true});
-
-    expect(manager.beforeMessageSending).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({replyToMsgId: 1.0001}));
   });
 });
 

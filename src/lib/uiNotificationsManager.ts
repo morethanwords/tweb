@@ -98,9 +98,14 @@ function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccoun
 
 /** The rest open the chat at its first unread message, as in tdesktop: at the newest one those above it would be read unseen */
 function opensAtMessage(message: MyMessage, isBroadcast: boolean, isOwnScheduled: boolean) {
-  // * the first unread of a channel's direct messages may be another person's
-  const isDirectMessage = message.peerId!.isAnyChat() && !!message.saved_peer_id;
-  return !isBroadcast && !!(isOwnScheduled || message.pFlags.out || isDirectMessage || (message.pFlags.mentioned && message.peerId!.isAnyChat()));
+  return !isBroadcast && !!(isOwnScheduled || message.pFlags.out || (message.pFlags.mentioned && message.peerId!.isAnyChat()));
+}
+
+/** Who answers for a channel is written to by many: the click opens the one who wrote */
+async function getDirectMessagesThreadId(managers: AppManagers, peerId: PeerId, {saved_peer_id: savedPeerId}: MyMessage) {
+  return peerId.isAnyChat() && savedPeerId && await managers.appPeersManager.canManageDirectMessages(peerId) ?
+    getPeerId(savedPeerId) :
+    undefined;
 }
 
 function wrapUserName(user: User.user) {
@@ -379,16 +384,17 @@ export class UiNotificationsManager {
     }
 
     let lastMsgId = +custom.msg_id || undefined;
+    let monoforumThreadId = custom.monoforum_thread_id?.toPeerId();
     // * a forum's topic is found by the message
     if(lastMsgId && (threadId || peer._ !== 'channel' || !peer.pFlags.forum)) {
       const mid = await managers.appMessagesIdsManager.generateMessageId(lastMsgId, peer._ === 'channel' ? peer.id : undefined);
       const message = await managers.appMessagesManager.getMessageByPeer(peerId, mid);
+      if(message) monoforumThreadId ??= await getDirectMessagesThreadId(managers, peerId, message);
       if(isSessionLeaving(session)) return;
       // * a message that has not come yet is not counted as unread either: without it the chat would open at its end
       if(message && !opensAtMessage(message, peer._ === 'channel' && !!peer.pFlags.broadcast, isOwnScheduledMessage(message, rootScope.myId))) lastMsgId = undefined;
     }
 
-    const monoforumThreadId = custom.monoforum_thread_id?.toPeerId();
     return this.openChat({peerId, threadId, monoforumThreadId}, () => hotReloadGuard.appImManager.op({
       peer,
       lastMsgId,
@@ -533,11 +539,7 @@ export class UiNotificationsManager {
 
     const isDifferentAccount = accountNumber !== getCurrentAccount();
 
-    // * who answers for a channel is written to by many: the click opens the one who wrote
-    const savedPeerId = message.saved_peer_id;
-    const monoforumThreadId = isAnyChat && savedPeerId && await account.managers.appPeersManager.canManageDirectMessages(peerId) ?
-      getPeerId(savedPeerId) :
-      undefined;
+    const monoforumThreadId = await getDirectMessagesThreadId(account.managers, peerId, message);
 
     const opensMessage = opensAtMessage(message, isBroadcast, isScheduled);
     notification.onclick = () => {

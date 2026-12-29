@@ -1280,7 +1280,7 @@ type AppAddMembersTabPayload = {
   channelParticipantsPeerId?: PeerId;
   peerLoader?: AppAddMembersPeerLoader;
   exceptSelf?: boolean;
-  excludePeerIds?: Set<PeerId>;
+  lockedPeerIds?: Set<PeerId>;
   filterPeerTypeBy?: IsPeerType[] | FilterPeerTypeByFunc;
   limit?: number;
   limitCallback?: () => void;

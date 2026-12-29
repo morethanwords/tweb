@@ -61,11 +61,21 @@ vi.mock('@helpers/date', async(importOriginal) => ({
   ...await importOriginal<object>(),
   formatFullSentTime: () => document.createElement('span')
 }));
-vi.mock('@components/appSelectPeers', () => ({default: class {}}));
-vi.mock('@components/sidebarRight/tabs/statistics', () => ({
-  MoreButton: (props: {count: number, callback: () => void}) => (
-    <button class="show-more" onClick={() => props.callback()}>{props.count}</button>
-  )
+vi.mock('@components/appSelectPeers', () => ({
+  default: class {
+    public section = {};
+    public scrollable = {
+      container: document.createElement('div'),
+      onScrollOffset: 300,
+      attachBorderListeners: () => {},
+      prepend: (...nodes: Node[]) => this.scrollable.container.prepend(...nodes)
+    };
+
+    constructor({appendTo, onFirstRender}: {appendTo: HTMLElement, onFirstRender: () => void}) {
+      appendTo.append(this.scrollable.container);
+      onFirstRender();
+    }
+  }
 }));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/toastError', () => ({default: vi.fn()}));
@@ -445,6 +455,7 @@ describe('the requests to join by one link', () => {
   let ChatInviteLinkTab: typeof import('@components/sidebarRight/tabs/chatInviteLink')['default'];
   beforeAll(async() => {
     stubBrowserGlobals();
+    vi.stubGlobal('IntersectionObserver', ManualIntersectionObserverMock);
     ChatInviteLinkTab = (await import('@components/sidebarRight/tabs/chatInviteLink')).default;
   }, 60_000);
 
@@ -456,7 +467,8 @@ describe('the requests to join by one link', () => {
   const importer = (userId: number) => ({_: 'chatInviteImporter', pFlags: {requested: true}, user_id: userId, date: 100000 - userId});
 
   // * the server gives those still waiting, after the one named as the offset
-  const open = async(requested: number) => {
+  const open = async(requested: number, usage?: number) => {
+    ManualIntersectionObserverMock.reset();
     let waiting = userIds(1, requested);
     getChatInviteImporters = vi.fn().mockImplementation(async({offsetUserId = 0, limit}: {offsetUserId?: number, limit: number}) => ({
       count: waiting.length,
@@ -465,7 +477,7 @@ describe('the requests to join by one link', () => {
     container = document.createElement('div');
     document.body.append(container);
     mocks.tab = {
-      payload: {chatId: CHAT_ID, chatInvite: {...invite(1), requested}, menuButtons: [], actions: {}},
+      payload: {chatId: CHAT_ID, chatInvite: {...invite(1), requested, usage}, menuButtons: [], actions: {}},
       managers: {
         appChatsManager: {
           isBroadcast: async() => false,
@@ -476,7 +488,8 @@ describe('the requests to join by one link', () => {
         appChatInvitesManager: {getChatInviteImporters}
       },
       container: document.createElement('div'),
-      scrollable: {container, append: (...nodes: Node[]) => container.append(...nodes)},
+      content: container,
+      scrollable: {container, append: (...nodes: Node[]) => container.append(...nodes), onScrollOffset: 300},
       middlewareHelper: getMiddleware(),
       listenerSetter: new ListenerSetter()
     };
@@ -486,7 +499,6 @@ describe('the requests to join by one link', () => {
 
   const rows = () => [...mocks.contextMenu.listenTo.children] as HTMLElement[];
   const shown = () => rows().map((row) => +row.dataset.peerId!);
-  const moreButton = () => container.querySelector<HTMLElement>('.show-more');
   const accept = async(row: HTMLElement) => {
     mocks.contextMenu.findElement({target: row});
     await mocks.contextMenu.buttons[0].onClick();
@@ -498,37 +510,57 @@ describe('the requests to join by one link', () => {
     document.body.replaceChildren();
   });
 
-  test('those past the first page come by a button that says how many are left', async() => {
-    await open(PAGE + 20);
+  test('those past the first page come as the end of the list nears, a page at a time', async() => {
+    await open(PAGE * 2 + 20);
     expect(shown()).toEqual(userIds(1, PAGE));
-    expect(moreButton()?.textContent).toBe('20');
+    const [observer] = ManualIntersectionObserverMock.instances;
+    expect(observer.options).toMatchObject({root: container, rootMargin: '0px 0px 300px'});
+    const [end] = observer.targets;
+    expect(end.previousElementSibling).toBe(mocks.contextMenu.listenTo);
+    expect(getChatInviteImporters).toHaveBeenCalledOnce();
 
-    moreButton()!.click();
-    await vi.waitFor(() => expect(shown()).toEqual(userIds(1, PAGE + 20)));
+    fireObserver(observer, true);
+    fireObserver(observer, true);
+    await vi.waitFor(() => expect(shown()).toEqual(userIds(1, PAGE * 2)));
+    expect(getChatInviteImporters).toHaveBeenCalledTimes(2);
     expect(getChatInviteImporters).toHaveBeenLastCalledWith(expect.objectContaining({
       link: invite(1).link,
       requested: true,
       offsetDate: importer(PAGE).date,
       offsetUserId: PAGE
     }));
-    await vi.waitFor(() => expect(moreButton()).toBeNull());
-    expect(getChatInviteImporters).toHaveBeenCalledTimes(2);
+
+    await vi.waitFor(() => {
+      fireObserver(observer, true);
+      expect(shown()).toEqual(userIds(1, PAGE * 2 + 20));
+    });
+    await vi.waitFor(() => expect(observer.targets.size).toBe(0));
+    expect(end.isConnected).toBe(false);
+    expect(getChatInviteImporters).toHaveBeenCalledTimes(3);
   });
 
-  test('those past the first page come by themselves once everyone in it is answered', async() => {
+  test('those past the first page are still found once everyone in it is answered', async() => {
     await open(PAGE + 20);
     for(const row of rows()) {
       await accept(row);
     }
 
+    fireObserver(ManualIntersectionObserverMock.instances[0], true);
     await vi.waitFor(() => expect(shown()).toEqual(userIds(PAGE + 1, PAGE + 20)));
-    await vi.waitFor(() => expect(moreButton()).toBeNull());
     expect(getChatInviteImporters).toHaveBeenCalledTimes(2);
   });
 
-  test('a page that holds them all has no button', async() => {
-    await open(PAGE);
-    expect(shown()).toEqual(userIds(1, PAGE));
-    expect(moreButton()).toBeNull();
+  test('with people who have joined below, the end nears in the scroll the two lists share', async() => {
+    await open(PAGE + 20, 3);
+    const [observer] = ManualIntersectionObserverMock.instances;
+    const {root} = observer.options!;
+    expect(root).not.toBe(container);
+    expect(root!.contains(mocks.contextMenu.listenTo)).toBe(true);
+  });
+
+  test('a page that holds them all asks for no other', async() => {
+    await open(PAGE - 1);
+    expect(shown()).toEqual(userIds(1, PAGE - 1));
+    expect(ManualIntersectionObserverMock.instances).toEqual([]);
   });
 });

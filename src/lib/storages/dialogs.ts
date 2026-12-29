@@ -84,6 +84,8 @@ export type ForumTopicsPaginationOffsets = {
 
 export const GLOBAL_FOLDER_ID: REAL_FOLDER_ID = undefined as unknown as REAL_FOLDER_ID;
 
+const MAX_MESSAGES_TO_DELETE_MY_TOPIC = 10;
+
 export default class DialogsStorage extends AppManager {
   private storage: AppStoragesManager['storages']['dialogs'];
 
@@ -681,7 +683,8 @@ export default class DialogsStorage extends AppManager {
 
   public getFolderUnreadCount(
     filterId: number,
-    excludeCollapsedCommunityPeers = false
+    excludeCollapsedCommunityPeers = false,
+    exceptPeerId?: PeerId
   ) {
     const folder = this.getFolder(filterId);
     if(excludeCollapsedCommunityPeers) {
@@ -706,8 +709,8 @@ export default class DialogsStorage extends AppManager {
     }
 
     return {
-      unreadUnmutedCount: folder.unreadUnmutedPeerIds.size,
-      unreadCount: folder.unreadPeerIds.size,
+      unreadUnmutedCount: folder.unreadUnmutedPeerIds.size - +folder.unreadUnmutedPeerIds.has(exceptPeerId!),
+      unreadCount: folder.unreadPeerIds.size - +folder.unreadPeerIds.has(exceptPeerId!),
       unreadMentionsCount: folder.unreadMentionsPeerIds.size
     };
   }
@@ -716,10 +719,11 @@ export default class DialogsStorage extends AppManager {
    * The folder's unread messages, a forum's those of its loaded topics. A chat with none, only marked as unread, counts
    * as one (`Folder.unreadMessagesCount` leaves the forums out and does not tell the muted chats apart)
    */
-  public getFolderUnreadMessagesCount(filterId: number, includeMuted: boolean) {
+  public getFolderUnreadMessagesCount(filterId: number, includeMuted: boolean, exceptPeerId?: PeerId) {
     const {unreadPeerIds, unreadUnmutedPeerIds} = this.getFolder(filterId);
     let count = 0;
     for(const peerId of includeMuted ? unreadPeerIds : unreadUnmutedPeerIds) {
+      if(peerId === exceptPeerId) continue;
       const dialog = this.getDialogOnly(peerId);
       const topics = this.appPeersManager.isForum(peerId) && !dialog?.pFlags.view_forum_as_messages ?
         this.getFolder(peerId).dialogs as ForumTopic[] :
@@ -1792,8 +1796,7 @@ export default class DialogsStorage extends AppManager {
         threadId: topicId,
         draft: dialog.draft,
         cloud: true,
-        askedAt: draftsAskedAt,
-        topMessage: message
+        askedAt: draftsAskedAt
       });
     } else {
       dialog.savedPeerId = savedPeerId;
@@ -2609,6 +2612,18 @@ export default class DialogsStorage extends AppManager {
     return hasOwnAdminRight(this.appChatsManager.getChat(chatId), 'manage_topics');
   }
 
+  /** One's own topic goes with everything in it: only while it is known whole, short, and holds nothing of others (desktop) */
+  private canDeleteMyTopic({peerId, id}: ForumTopic) {
+    const slice = this.appMessagesManager.getHistoryStorage(peerId!, id).history.first;
+    if(!slice.isEnd(SliceEnd.Both)) {
+      return false;
+    }
+
+    const mids = slice.filter((mid) => mid !== id);
+    return mids.length <= MAX_MESSAGES_TO_DELETE_MY_TOPIC &&
+      mids.every((mid) => this.appMessagesManager.getMessageByPeer(peerId!, mid)?.pFlags.out);
+  }
+
   /** What a topic's menu may offer. Pinning takes the admin's right even for one's own topic, deleting takes the right to delete messages */
   public getTopicRights(topic: ForumTopic) {
     const canManage = this.canManageTopic(topic);
@@ -2618,9 +2633,9 @@ export default class DialogsStorage extends AppManager {
       canManage,
       canPin: canManage && (!isChat || this.canManageAllTopics(peerId!.toChatId())),
       // * one still being made has no id at the server yet
-      canDelete: topic.id !== GENERAL_TOPIC_ID && !isTempId(topic.id) && (
-        !!topic.pFlags.my ||
-        (isChat ? this.appChatsManager.hasRights(peerId!.toChatId(), 'delete_messages') : canManage)
+      canDelete: topic.id !== GENERAL_TOPIC_ID && !isTempId(topic.id) && (isChat ?
+        this.appChatsManager.hasRights(peerId!.toChatId(), 'delete_messages') || (!!topic.pFlags.my && this.canDeleteMyTopic(topic)) :
+        canManage
       )
     };
   }

@@ -11,7 +11,7 @@ export default function isNotificationOfOpenChat(message: ChatPlace & {hasTopics
   const openThreadId = open.threadId || (isChat && open.monoforumThreadId) || undefined;
   return message.accountNumber === open.accountNumber &&
     message.peerId === open.peerId &&
-    // * a chat with no topics, open whole, has every message in it: also a reply, whose thread is no thread of the chat
+    // * a chat open whole has every message in it: also a reply, whose thread is no thread of the chat
     (message.threadId === openThreadId || (isChat && !openThreadId && !message.hasTopics)) &&
     !open.idle;
 }

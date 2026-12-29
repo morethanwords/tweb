@@ -119,6 +119,7 @@ import getFileMimeType from '@helpers/files/getFileMimeType';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import toastCopyRestricted from '@components/chat/toastCopyRestricted';
 import getChatMigratedTo from '@appManagers/utils/peers/getChatMigratedTo';
+import getForumLayout from '@appManagers/utils/chats/getForumLayout';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
@@ -802,7 +803,8 @@ export class AppImManager extends EventListenerBase<{
         const threadId = isInSight ? undefined : getMessageThreadId(options.message, {isForum, isBotforum});
 
         if(isNotificationOfOpenChat(
-          {accountNumber, peerId, threadId, hasTopics: isForum || isBotforum},
+          // * tdesktop notifies of the topics of a forum open whole only if it shows them as a list, not as tabs
+          {accountNumber, peerId, threadId, hasTopics: isForum && getForumLayout(this.chat.peer as MTChat) === 'list'},
           {
             accountNumber: getCurrentAccount(),
             peerId: this.chat.peerId,

@@ -49,10 +49,11 @@ function setup({stake = STAKE, balance = '5000000000', ephemeral = false, sugges
   const sendStakeDice = vi.fn().mockResolvedValue(undefined);
   const prepareStarsForPayment = vi.fn().mockResolvedValue(undefined);
   const updateLocalStarsBalance = vi.fn();
+  const getStarsStatusTon = vi.fn(async(_overwrite?: boolean) => ({balance: {_: 'starsTonAmount', amount: balance}}));
   const refreshFullPeer = vi.fn();
   mocks.managers = {
     appMessagesManager: {getEmojiGameInfo, sendStakeDice},
-    appPaymentsManager: {getStarsStatusTon: async() => ({balance: {_: 'starsTonAmount', amount: balance}}), updateLocalStarsBalance},
+    appPaymentsManager: {getStarsStatusTon, updateLocalStarsBalance},
     appProfileManager: {refreshFullPeer}
   };
   const chat: any = {
@@ -83,7 +84,7 @@ function setup({stake = STAKE, balance = '5000000000', ephemeral = false, sugges
     (args![link === 'change' ? 1 : 2] as HTMLElement).click();
     await vi.advanceTimersByTimeAsync(0);
   };
-  return {chat, getEmojiGameInfo, sendStakeDice, prepareStarsForPayment, updateLocalStarsBalance, refreshFullPeer, offer, press};
+  return {chat, getEmojiGameInfo, sendStakeDice, prepareStarsForPayment, getStarsStatusTon, updateLocalStarsBalance, refreshFullPeer, offer, press};
 }
 
 beforeEach(() => {
@@ -136,13 +137,23 @@ describe('the stake offered on a dice', () => {
     expect(mocks.showStarsPopup).not.toHaveBeenCalled();
   });
 
-  it('has the balance asked for again once it is sent', async() => {
-    const {offer, press, sendStakeDice, updateLocalStarsBalance} = setup();
+  it('goes by the balance known already, which is asked for again once it is sent', async() => {
+    const {offer, press, sendStakeDice, getStarsStatusTon} = setup();
     await offer();
     await press('send');
 
-    expect(updateLocalStarsBalance).toHaveBeenCalledTimes(2);
-    expect(updateLocalStarsBalance.mock.invocationCallOrder[1]).toBeGreaterThan(sendStakeDice.mock.invocationCallOrder[0]);
+    expect(getStarsStatusTon.mock.calls).toEqual([[], [true]]);
+    expect(getStarsStatusTon.mock.invocationCallOrder[1]).toBeGreaterThan(sendStakeDice.mock.invocationCallOrder[0]);
+  });
+
+  it('has the balance asked for again as its popup opens', async() => {
+    const {offer, press, getStarsStatusTon, updateLocalStarsBalance} = setup();
+    await offer();
+    expect(getStarsStatusTon).not.toHaveBeenCalled();
+    await press('change');
+
+    expect(getStarsStatusTon.mock.calls).toEqual([[true]]);
+    expect(updateLocalStarsBalance).toHaveBeenCalledTimes(1);
   });
 
   it('sends the amount chosen in the popup', async() => {

@@ -115,7 +115,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
         if(checkboxField.input.disabled) {
           const checked = checkboxField.checked;
           nested.forEach((field) => {
-            if(field.checkboxField) {
+            if(field.checkboxField && !field.restrictionText) {
               field.checkboxField.checked = !checked;
             }
           });

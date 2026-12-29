@@ -16,8 +16,22 @@ const {mirroredChats, apiManagerProxy} = vi.hoisted(() => {
   return {mirroredChats, apiManagerProxy: {getChat: (id: ChatId) => mirroredChats[id]}};
 });
 vi.mock('@lib/apiManagerProxy', () => ({default: apiManagerProxy}));
-const {showLimitPopup, confirmationPopup} = vi.hoisted(() => ({showLimitPopup: vi.fn(), confirmationPopup: vi.fn()}));
+const {limitPopup, showLimitPopup, selector, confirmationPopup} = vi.hoisted(() => {
+  const limitPopup = {buttons: [{}] as {callback?: () => Promise<void>}[], onCloseAfterTimeout: (close: VoidFunction) => limitPopup.close = close, close: undefined as VoidFunction | undefined};
+  return {
+    limitPopup,
+    showLimitPopup: vi.fn((_type: string, popupRef: (popup: object) => void) => popupRef(limitPopup)),
+    selector: {options: undefined as any, chosen: [] as PeerId[], renderResultsFunc: vi.fn()},
+    confirmationPopup: vi.fn()
+  };
+});
 vi.mock('@components/confirmationPopup', () => ({default: confirmationPopup}));
+vi.mock('@components/popups/limit', () => ({default: showLimitPopup}));
+vi.mock('@components/wrappers/peerTitle', () => ({default: async({peerId}: {peerId: PeerId}) => 'title of ' + peerId}));
+vi.mock('@components/appSelectPeers', () => ({default: function(options: any) {
+  selector.options = options;
+  return {scrollable: {attachBorderListeners: () => {}}, renderResultsFunc: selector.renderResultsFunc, getSelected: () => selector.chosen};
+}}));
 
 let ChatType: typeof import('@components/sidebarRight/tabs/chatType')['default'];
 let renderSolidJSTab: typeof import('@components/solidJsTabs/scaffoldSolidJSTab')['renderSolidJSTab'];
@@ -26,7 +40,7 @@ beforeAll(async() => {
   stubBrowserGlobals();
   ChatType = (await import('@components/sidebarRight/tabs/chatType')).default;
   ({renderSolidJSTab} = await import('@components/solidJsTabs/scaffoldSolidJSTab'));
-  (await import('@lib/solidjs/hotReloadGuardProvider')).registerHotReloadGuard({apiManagerProxy, showLimitPopup} as any);
+  (await import('@lib/solidjs/hotReloadGuardProvider')).registerHotReloadGuard({apiManagerProxy} as any);
 }, 60_000);
 
 let dispose: VoidFunction;
@@ -35,12 +49,14 @@ afterEach(() => {
   document.body.replaceChildren();
   toastNew.mockClear();
   showLimitPopup.mockClear();
+  selector.renderResultsFunc.mockClear();
   confirmationPopup.mockReset();
 });
 
 const CHAT_ID = 300 as ChatId;
 
-async function open(chat: Partial<Chat.channel>, {invites = [], linkedChatId, getChatInviteLink}: {
+async function open(chat: Partial<Chat.channel>, {invites = [], linkedChatId, getChatInviteLink, isBroadcast = false}: {
+  isBroadcast?: boolean,
   linkedChatId?: ChatId,
   invites?: number[] | Promise<number[]>,
   getChatInviteLink?: () => Promise<string>
@@ -52,7 +68,7 @@ async function open(chat: Partial<Chat.channel>, {invites = [], linkedChatId, ge
     title: 'Group',
     date: 0,
     ...chat,
-    pFlags: {megagroup: true, creator: true, ...chat.pFlags}
+    pFlags: {...(isBroadcast ? {broadcast: true} : {megagroup: true}), creator: true, ...chat.pFlags}
   } as Chat.channel;
 
   const chatFull = {
@@ -67,7 +83,7 @@ async function open(chat: Partial<Chat.channel>, {invites = [], linkedChatId, ge
   } as ChatFull.channelFull;
 
   const appChatsManager = {
-    isBroadcast: async() => false,
+    isBroadcast: async() => isBroadcast,
     toggleJoinRequest: vi.fn(),
     toggleJoinToSend: vi.fn(),
     checkUsername: vi.fn(async() => true),
@@ -112,9 +128,13 @@ async function open(chat: Partial<Chat.channel>, {invites = [], linkedChatId, ge
   const saveButton = content.querySelector<HTMLElement>('.btn-corner')!;
   const canSave = () => saveButton.classList.contains('is-visible');
 
+  const approval = isBroadcast ? 'ChannelSettingsJoinRequestChannel' : 'ChannelSettingsJoinRequest';
+  const isApprovalShown = () => !findRow(approval).closest('.hide');
+
   return {
-    approvalShown: !findRow('ChannelSettingsJoinRequest').closest('.hide'),
-    approvalOn: getSwitch('ChannelSettingsJoinRequest').checked,
+    isApprovalShown,
+    approvalShown: isApprovalShown(),
+    approvalOn: getSwitch(approval).checked,
     saveShown: canSave(),
     canSave,
     content,
@@ -145,6 +165,21 @@ function updateChat(changes: Partial<Chat.channel>) {
 
 const ownUsername: Username = {_: 'username', pFlags: {editable: true, active: true}, username: 'mygroup'};
 const giftUsername: Username = {_: 'username', pFlags: {active: true}, username: 'gift'};
+
+describe('a channel\'s type screen', () => {
+  test('has the approval switch only while the channel is private', async() => {
+    const shown = await open({username: 'publicchannel'}, {isBroadcast: true});
+    expect(shown).toMatchObject({approvalShown: false, saveShown: false});
+    shown.choose('private');
+    expect(shown.isApprovalShown()).toBe(true);
+    shown.choose('public');
+    expect(shown.isApprovalShown()).toBe(false);
+  });
+
+  test('has the approval switch for a private channel', async() => {
+    expect(await open({pFlags: {join_request: true}}, {isBroadcast: true})).toMatchObject({approvalShown: true, approvalOn: true, saveShown: false});
+  });
+});
 
 describe('a group\'s type screen', () => {
   test('shows a public group\'s approval of new members on, with nothing to save', async() => {
@@ -300,26 +335,83 @@ describe('a group\'s type screen', () => {
     expect(shown.close).not.toHaveBeenCalled();
   });
 
-  test('tells of the limit when the link is saved', async() => {
-    const shown = await open({});
-    shown.choose('public');
-    shown.typeLink('newgroup');
-    await vi.waitFor(() => expect(shown.canSave()).toBe(true));
-    shown.appChatsManager.updateUsername.mockRejectedValue({type: 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH'});
-    shown.pressSave();
-    await vi.waitFor(() => expect(showLimitPopup).toHaveBeenCalledExactlyOnceWith('links'));
-    expect(toastNew).not.toHaveBeenCalled();
-    expect(shown.close).not.toHaveBeenCalled();
-  });
+  describe('over the limit of public links', () => {
+    const OLD_GROUP = (301 as ChatId).toPeerId(true), OLD_CHANNEL = (302 as ChatId).toPeerId(true);
+    const makeChannelPrivate = vi.fn(async() => true);
 
-  test('tells of the limit of public links and goes back to private', async() => {
-    const shown = await open({});
-    shown.appChatsManager.checkUsername.mockRejectedValue({type: 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH'});
-    shown.choose('public');
-    shown.typeLink('newgroup');
-    await vi.waitFor(() => expect(showLimitPopup).toHaveBeenCalledExactlyOnceWith('links'));
-    expect(shown.content.querySelector<HTMLInputElement>('input[type=radio][value=private]')!.checked).toBe(true);
-    expect(shown.content.querySelector('input[name=group-public-link]')!.closest('.hide')).not.toBeNull();
+    beforeEach(() => {
+      makeChannelPrivate.mockClear();
+      rootScope.managers = {appChatsManager: {
+        getAdminedPublicChannels: async() => [
+          {_: 'channel', id: 301, pFlags: {megagroup: true}, username: 'oldgroup'},
+          {_: 'channel', id: 302, pFlags: {broadcast: true}, username: 'oldchannel'},
+          {_: 'channel', id: 303, pFlags: {megagroup: true}}
+        ],
+        makeChannelPrivate
+      }} as any;
+    });
+
+    /** The limit is told of with one's public chats, and the links of the chosen ones are given up */
+    const revoke = async(...chosen: PeerId[]) => {
+      await vi.waitFor(() => expect(selector.renderResultsFunc).toHaveBeenCalledExactlyOnceWith([OLD_GROUP, OLD_CHANNEL]));
+      expect(showLimitPopup).toHaveBeenCalledExactlyOnceWith('links', expect.any(Function));
+      expect(toastNew).not.toHaveBeenCalled();
+      selector.chosen = chosen;
+      selector.options.onChange(chosen.length);
+      return limitPopup.buttons[0].callback!();
+    };
+
+    test('a link given up lets the new one be saved', async() => {
+      const shown = await open({});
+      shown.choose('public');
+      shown.typeLink('newgroup');
+      await vi.waitFor(() => expect(shown.canSave()).toBe(true));
+      shown.appChatsManager.updateUsername.mockRejectedValueOnce({type: 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH'});
+      shown.pressSave();
+      await revoke(OLD_GROUP);
+
+      expect(confirmationPopup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        descriptionLangKey: 'RevokeLinkAlert',
+        descriptionLangArgs: ['t.me/oldgroup', 'title of ' + OLD_GROUP]
+      }));
+      expect(makeChannelPrivate.mock.calls).toEqual([[301]]);
+      await vi.waitFor(() => expect(shown.close).toHaveBeenCalled());
+      expect(shown.appChatsManager.updateUsername.mock.calls).toEqual([[CHAT_ID, 'newgroup'], [CHAT_ID, 'newgroup']]);
+    });
+
+    const typeOverLimit = async() => {
+      const shown = await open({});
+      shown.appChatsManager.checkUsername.mockRejectedValueOnce({type: 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH'});
+      shown.choose('public');
+      shown.typeLink('newgroup');
+      await vi.waitFor(() => expect(showLimitPopup).toHaveBeenCalled());
+      expect(shown.content.querySelector<HTMLInputElement>('input[type=radio][value=private]')!.checked).toBe(true);
+      expect(shown.content.querySelector('input[name=group-public-link]')!.closest('.hide')).not.toBeNull();
+      return shown;
+    };
+
+    test('the group goes back to private, and is public with the same link once others are given up', async() => {
+      const shown = await typeOverLimit();
+      await revoke(OLD_GROUP, OLD_CHANNEL);
+      expect(confirmationPopup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({descriptionLangKey: 'RevokeLinksAlert'}));
+      expect(makeChannelPrivate.mock.calls).toEqual([[301], [302]]);
+      await vi.waitFor(() => expect(shown.canSave()).toBe(true));
+      expect(shown.content.querySelector<HTMLInputElement>('input[type=radio][value=public]')!.checked).toBe(true);
+      expect(shown.appChatsManager.checkUsername.mock.calls).toEqual([[CHAT_ID, 'newgroup'], [CHAT_ID, 'newgroup']]);
+    });
+
+    test('nothing is given up unless it is confirmed, and the group stays private when the popup is closed', async() => {
+      const shown = await typeOverLimit();
+      confirmationPopup.mockRejectedValueOnce(undefined);
+      await expect(revoke(OLD_CHANNEL)).rejects.toBeUndefined();
+      expect(confirmationPopup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({descriptionLangKey: 'RevokeLinkAlertChannel'}));
+      limitPopup.close!();
+      await pause(0);
+      expect(makeChannelPrivate).not.toHaveBeenCalled();
+      expect(shown.canSave()).toBe(false);
+      expect(shown.appChatsManager.checkUsername).toHaveBeenCalledOnce();
+      expect(toastNew).not.toHaveBeenCalled();
+    });
   });
 
   test('says nothing of the limit once the screen was left', async() => {

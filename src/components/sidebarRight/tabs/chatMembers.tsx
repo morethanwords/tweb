@@ -61,19 +61,7 @@ const ChatMembers: Component = () => {
       middleware: tab.middlewareHelper.get(),
       peerId: chatId.toPeerId(true),
       channelParticipantsUpdateFilter: (participant) => !!participant,
-      onSelect: async(peerId) => {
-        const {appImManager, appSidebarLeft, appSidebarRight} = hotReloadGuard;
-        const {slider} = tab;
-        if(slider !== appSidebarLeft) {
-          // the right column keeps its tabs over the profile of the next chat, and the list is of the group being left;
-          // a profile in a popup goes with it, and what is not saved there would be lost unasked
-          const profile = appSidebarRight.sharedMediaTab;
-          const closed = await (profile && slider.getHistory().includes(profile) ? slider.closeTabsUntilTab(profile) : slider.closeAllTabsNaturally());
-          if(!closed) return;
-        }
-
-        appImManager.setInnerPeer({peerId});
-      }
+      onSelect: (peerId) => void hotReloadGuard.showPeerProfilePopup({peerId})
     });
 
     selector = _selector;

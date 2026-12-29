@@ -2,6 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, test, vi} from 'vitest';
 import deferredPromise from '@helpers/cancellablePromise';
 import {getMiddleware} from '@helpers/middleware';
+import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import '@helpers/peerIdPolyfill';
 import {REPLIES_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 
@@ -358,6 +359,48 @@ describe('selector folder paging', () => {
   it('goes on to the next page when the rights leave none of the first one\'s chats', async() => {
     expect(await getOffsets({chatRightsActions: ['send_plain'], filterByRights: async() => false})).toEqual([0, 100]);
   });
+});
+
+it('shows those already in the group ticked, and leaves them out of the choice when pressed', async() => {
+  const [member, other] = [1, 2].map((id) => id.toPeerId());
+  const middlewareHelper = getMiddleware();
+  registerHotReloadGuard({appDialogsManager: {
+    createChatList: () => document.createElement('ul'),
+    addDialogNew: ({peerId, container}: {peerId: PeerId, container: HTMLElement}) => {
+      const row = document.createElement('a');
+      row.className = 'row';
+      row.dataset.peerId = '' + peerId;
+      container.append(row);
+      return {container: row, dom: {containerEl: row, lastMessageSpan: document.createElement('span')}};
+    }
+  } as any});
+  const selector = new AppSelectPeers({
+    appendTo: document.body,
+    managers: {} as any,
+    middleware: middlewareHelper.get(),
+    peerType: ['contacts'],
+    lockedPeerIds: new Set([member]),
+    getSubtitleForElement: () => document.createElement('span'),
+    noSearch: true,
+    noPlaceholder: true,
+    noInstantLoad: true
+  });
+  await selector.renderResultsFunc([member, other]);
+
+  const [memberRow, otherRow] = [...selector.list.children] as HTMLElement[];
+  expect([memberRow, otherRow].map((row) => {
+    const {checked, disabled} = row.querySelector('input')!;
+    return {checked, disabled, ariaDisabled: row.getAttribute('aria-disabled')};
+  })).toEqual([
+    {checked: true, disabled: true, ariaDisabled: 'true'},
+    {checked: false, disabled: false, ariaDisabled: null}
+  ]);
+
+  simulateClickEvent(memberRow);
+  simulateClickEvent(otherRow);
+  await vi.waitFor(() => expect(selector.getSelected()).toEqual([other]));
+  expect(memberRow.querySelector('input')!.checked).toBe(true);
+  middlewareHelper.destroy();
 });
 
 describe('selector channel members paging', () => {

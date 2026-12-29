@@ -578,7 +578,7 @@ type NewBotforumTopic = {
   tempId: number,
   beforeMessageSendCallbacks: Array<() => void>,
   queuedMessages: Message.message[],
-  /** Settles once the messages queued for the topic have gone, rejects when it could not be made */
+  /** Resolves once the messages queued for the topic have gone, also when it could not be made: they go without `newId` then */
   made: CancellablePromise<void>
 };
 
@@ -779,7 +779,6 @@ export class AppMessagesManager extends AppManager {
   } = {};
 
   private pendingNewBotforumTopics: Record<PeerId, NewBotforumTopic> = {};
-  private failedBotforumTopics: Map<FullMid, ApiError> = new Map();
 
   public sendSmthLazyLoadQueue = new LazyLoadQueueBase(10);
   private conversationPreviewLoadQueue = new LazyLoadQueueBase(4);
@@ -1175,7 +1174,6 @@ export class AppMessagesManager extends AppManager {
     this.references = {};
     this.resetTranscriptions(!init);
     this.pendingNewBotforumTopics = {};
-    this.failedBotforumTopics = new Map();
     this.pendingEditingMessages = new Map();
     this.ephemeralMidsByPeerId = new Map();
     this.anchoredEphemerals = new Map();
@@ -3720,7 +3718,6 @@ export class AppMessagesManager extends AppManager {
     this.beforeMessageSending(message, {
       isScheduled: !!options.scheduleDate || undefined,
       threadId: options.threadId,
-      replyToMsgId: options.replyToMsgId,
       clearDraft: options.clearDraft,
       sequential: true,
       confirmedPaymentResult: options.confirmedPaymentResult
@@ -4086,7 +4083,6 @@ export class AppMessagesManager extends AppManager {
       isGroupedItem: options.isGroupedItem,
       isScheduled: !!options.scheduleDate || undefined,
       threadId: options.threadId,
-      replyToMsgId: options.replyToMsgId,
       clearDraft: options.clearDraft,
       processAfter: options.processAfter,
       noOutgoingMessage: !!activeEphemeralContext && !ephemeralPlaceholder,
@@ -4598,6 +4594,7 @@ export class AppMessagesManager extends AppManager {
         replyToStoryId: options.replyToStoryId,
         replyToQuote: options.replyToQuote,
         threadId: options.threadId,
+        newBotforumTopic: options.newBotforumTopic,
         sendAsPeerId: options.sendAsPeerId,
         mediaTempId: isSingleMessageForAlbum ? preserveMediaTempId + idx : undefined,
         groupedMessage,
@@ -5213,7 +5210,6 @@ export class AppMessagesManager extends AppManager {
     this.beforeMessageSending(message, {
       isScheduled: !!options.scheduleDate || undefined,
       threadId: options.threadId,
-      replyToMsgId: options.replyToMsgId,
       clearDraft: options.clearDraft,
       sequential: true,
       noOutgoingMessage,
@@ -5347,22 +5343,23 @@ export class AppMessagesManager extends AppManager {
       peerId &&
       this.appPeersManager.isBotforum(peerId) &&
       this.appPeersManager.canManageBotforumTopics(peerId) &&
-      !options.replyToMsgId &&
+      // * a part of what is being sent (a file of it, the rest of a long text) goes where the whole does, and asks for no topic again after a refusal
+      (options.newBotforumTopic ? options.newBotforumTopic === this.pendingNewBotforumTopics[peerId] : !options.replyToMsgId) &&
       (!options.threadId || isTempId(options.threadId))
     ) {
       options.threadId = undefined;
       const pendingTopic = this.getPendingOrCreateBotforumTopic({peerId, title: fitSymbols(options.text || TOPIC_TITLE_DEFAULT, TOPIC_TITLE_MAX_LENGTH)});
 
-      if(!options.replyToMsgId) {
-        options.replyToMsgId = pendingTopic.tempId;
-        pendingTopic.beforeMessageSendCallbacks.push(() => {
-          options.threadId = pendingTopic.newId;
-          options.replyToMsgId = pendingTopic.newId;
-          if(options.replyTo?._ === 'inputReplyToMessage' && pendingTopic.newId !== undefined) {
-            options.replyTo.reply_to_msg_id = pendingTopic.newId;
-          }
-        });
-      }
+      options.newBotforumTopic = pendingTopic;
+      options.replyToMsgId = pendingTopic.tempId;
+      pendingTopic.beforeMessageSendCallbacks.push(() => {
+        options.threadId = pendingTopic.newId;
+        options.replyToMsgId = pendingTopic.newId;
+        if(options.replyTo?._ === 'inputReplyToMessage') {
+          if(pendingTopic.newId) options.replyTo.reply_to_msg_id = pendingTopic.newId;
+          else options.replyTo = undefined;
+        }
+      });
     }
 
     options.replyToMsgId = this.getThreadReplyToMsgId(options);
@@ -5372,7 +5369,7 @@ export class AppMessagesManager extends AppManager {
     return this.getCommonThingsForSending();
   }
 
-  public beforeMessageSending(message: Message.message, options: Pick<MessageSendingParams, 'threadId' | 'replyToMsgId' | 'savedReaction' | 'confirmedPaymentResult'> & Partial<{
+  public beforeMessageSending(message: Message.message, options: Pick<MessageSendingParams, 'threadId' | 'savedReaction' | 'confirmedPaymentResult'> & Partial<{
     isGroupedItem: boolean,
     isScheduled: boolean,
     clearDraft: boolean,
@@ -5484,12 +5481,7 @@ export class AppMessagesManager extends AppManager {
         }
         if(DO_NOT_SEND_MESSAGES) return;
 
-        const topicError = options.replyToMsgId && this.failedBotforumTopics.get(makeFullMid(peerId, options.replyToMsgId));
-        if(topicError) {
-          // * prepared for a topic that could not be made: fails like those that waited for it, not sent as a reply to the temporary id
-          this.toggleError(message, topicError);
-          message.promise?.reject(topicError);
-        } else if(this.pendingNewBotforumTopics[peerId] && !options.threadId) {
+        if(this.pendingNewBotforumTopics[peerId] && !options.threadId) {
           this.pendingNewBotforumTopics[peerId].queuedMessages.push(message);
         } else if(SEND_MESSAGES_TO_PAID_QUEUE || options.confirmedPaymentResult?.canUndo) {
           this.paidMessagesQueue.add(peerId, {
@@ -6846,14 +6838,7 @@ export class AppMessagesManager extends AppManager {
     ));
 
     if(options.newBotforumTopic) {
-      try {
-        await options.newBotforumTopic.made;
-      } catch(err) {
-        this.releaseUnsentStars(options.confirmedPaymentResult, newMessages.length);
-        this.onMessagesSendError(newMessages, err as ApiError);
-        throw err;
-      }
-
+      await options.newBotforumTopic.made;
       options.threadId = options.replyToMsgId = options.newBotforumTopic.newId;
     }
 
@@ -11526,7 +11511,6 @@ export class AppMessagesManager extends AppManager {
     this.rootScope.dispatchEvent('botforum_pending_topic_created', {peerId, tempId});
 
     const pendingTopic = this.pendingNewBotforumTopics[peerId];
-    pendingTopic.made.catch(noop);
     const finish = () => {
       dumpTemporaryTopic();
       if(this.pendingNewBotforumTopics[peerId] === pendingTopic) {
@@ -11562,21 +11546,18 @@ export class AppMessagesManager extends AppManager {
         await this.dialogsStorage.getForumTopicById(peerId, pendingTopic.newId);
       }
     } catch(error) {
-      // * the topic is not made: what waited for it fails, and the next send makes a topic anew
       this.log.error('botforum topic error:', error);
-      this.failedBotforumTopics.set(makeFullMid(peerId, tempId), error as ApiError);
-      finish();
-      this.cancelPendingMessage(randomId);
-      this.onMessagesSendError(queuedMessages, error as ApiError);
-      this.rootScope.dispatchEvent('messages_pending');
-      this.rootScope.dispatchEvent('botforum_pending_topic_failed', {peerId, tempId});
-      pendingTopic.made.reject(error as ApiError);
-      return;
     }
 
-    this.rootScope.dispatchEvent('botforum_pending_topic_created', {peerId, tempId, newId: pendingTopic.newId});
-
-    finish();
+    if(pendingTopic.newId) {
+      this.rootScope.dispatchEvent('botforum_pending_topic_created', {peerId, tempId, newId: pendingTopic.newId});
+      finish();
+    } else {
+      // * what waited for the topic goes without one, as in Android's BotForumHelper, and the next send asks for a topic anew
+      finish();
+      this.cancelPendingMessage(randomId);
+      this.rootScope.dispatchEvent('botforum_pending_topic_failed', {peerId, tempId});
+    }
 
     beforeMessageSendCallbacks.forEach((callback) => callback());
     queuedMessages.forEach((message) => {

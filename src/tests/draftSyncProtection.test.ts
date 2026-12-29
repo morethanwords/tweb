@@ -3,7 +3,7 @@ import {AppDraftsManager} from '@appManagers/appDraftsManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import deferredPromise from '@helpers/cancellablePromise';
 import tsNow from '@helpers/tsNow';
-import type {InputRichMessage, Message, Peer, Update} from '@layer';
+import type {InputRichMessage, Peer, Update} from '@layer';
 import {draftMessage} from '@/tests/helpers/drafts';
 import {captureDraftUpdates} from '@/tests/helpers/draftUpdates';
 
@@ -43,7 +43,7 @@ async function setup({serverTimeLag = 0, monoforumId, store = {}}: {serverTimeLa
     }},
     dialogsStorage: {getDialogOnly: () => ({top_message: 1})},
     rootScope: {myId: (1 as UserId).toPeerId(false), dispatchEvent},
-    timeManager: {getServerTimeOffset: () => -serverTimeLag, getServerTime: () => tsNow(true) - serverTimeLag, toServerTime: (date: number) => date - serverTimeLag}
+    timeManager: {getServerTimeOffset: () => -serverTimeLag, getServerTime: () => tsNow(true) - serverTimeLag}
   });
 
   (manager as unknown as {after(): void}).after();
@@ -465,14 +465,14 @@ test('clears a monoforum thread\'s draft when the server says it is gone', async
 describe('a draft typed with no network, after a reload', () => {
   const TYPED_AFTER = 60e3;
 
-  async function reloadUnsaved(serverTimeLag = 0) {
+  async function reloadUnsaved() {
     const store: Record<string, unknown> = {};
-    const before = await setup({store, serverTimeLag});
+    const before = await setup({store});
     const olderDate = tsNow(true);
     await vi.advanceTimersByTimeAsync(TYPED_AFTER);
     before.invokeApi.mockReturnValueOnce(deferredPromise<unknown>());
     void before.save('Typed offline');
-    return {store, olderDate, after: await setup({store, serverTimeLag})};
+    return {store, olderDate, after: await setup({store})};
   }
 
   test('stays over the older one the server has, whatever brings it', async() => {
@@ -500,27 +500,6 @@ describe('a draft typed with no network, after a reload', () => {
     const {after: {receive, text}} = await reloadUnsaved();
     receive('Newer', tsNow(true) + 5);
     expect(text()).toBe('Newer');
-  });
-
-  test('goes when it was sent from another device meanwhile, and stays when something else was', async() => {
-    const same = 'Typed offline';
-    const mine = {pFlags: {out: true}};
-    // * Saved Messages carry no `out` flag
-    const inSaved = {pFlags: {}, fromId: (1 as UserId).toPeerId(false)};
-    for(const [message, left, sender, sentAfter, serverTimeLag] of [
-      [same, undefined, mine, 5, 0],
-      [same, undefined, inSaved, 5, 0],
-      ['Something else', same, mine, 5, 0],
-      [same, same, {pFlags: {}, fromId: PEER_ID}, 5, 0],
-      // * the draft's date is the server's, the message's is the device's
-      [same, undefined, mine, 5, -60],
-      [same, same, mine, -30, 60]
-    ] as const) {
-      const {after: {manager, text}} = await reloadUnsaved(serverTimeLag);
-      const topMessage = {_: 'message', ...sender, date: tsNow(true) + sentAfter, message} as Message.message;
-      manager.saveDraft({peerId: PEER_ID, draft: undefined, cloud: true, askedAt: manager.getDraftsClock(), topMessage});
-      expect(text()).toBe(left);
-    }
   });
 
   test('stays too when the server answered that it has not saved it', async() => {
@@ -567,6 +546,24 @@ describe('a draft typed with no network, after a reload', () => {
     const {after: {updates, text}} = await reloadUnsaved();
     updates.receive({peer: PEER, draft: {_: 'draftMessageEmpty'}});
     expect(text()).toBeUndefined();
+  });
+
+  test('does not come back once it is sent with the network back, its own save answered after that', async() => {
+    const {manager, invokeApi, read, save, text} = await setup();
+    const request = deferredPromise<unknown>();
+    invokeApi.mockReturnValueOnce(request);
+    const saving = save('Typed offline');
+    await vi.advanceTimersByTimeAsync(TYPED_AFTER);
+
+    manager.clearDraft({peerId: PEER_ID});
+    request.resolve(true);
+    await saving;
+    manager.saveDraft({peerId: PEER_ID, draft: undefined, cloud: true, askedAt: manager.getDraftsClock()});
+    invokeApi.mockResolvedValue({_: 'updates', users: [], chats: [], updates: []});
+    await vi.advanceTimersByTimeAsync(RECONCILE_DELAY);
+    await manager.addMissedDialogs();
+    expect(text()).toBeUndefined();
+    expect(invokeApi.mock.calls.filter(([method]) => method === 'messages.saveDraft')).toHaveLength(1);
   });
 
   test('goes once sent, and once saved is the server\'s to replace', async() => {

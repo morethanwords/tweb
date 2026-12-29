@@ -1,4 +1,5 @@
 import labelControl from '@helpers/dom/labelControl';
+import setAriaDisabled from '@helpers/dom/setAriaDisabled';
 import Modes from '@config/modes';
 import type {ChatRights} from '@appManagers/appChatsManager';
 import type {Dialog} from '@appManagers/appMessagesManager';
@@ -166,6 +167,8 @@ export default class AppSelectPeers {
   private limitCallback: () => void;
 
   private excludePeerIds: Set<PeerId>;
+  /** Shown ticked and not to be pressed: those already in the group people are added to */
+  private lockedPeerIds?: Set<PeerId>;
   public getPeerIdFromKey?: (key: string | PeerId) => PeerId;
   public heightContainer: HTMLElement;
 
@@ -216,6 +219,7 @@ export default class AppSelectPeers {
     checkboxSide?: 'right' | 'left',
     noPlaceholder?: boolean,
     excludePeerIds?: AppSelectPeers['excludePeerIds'],
+    lockedPeerIds?: AppSelectPeers['lockedPeerIds'],
     excludeMonoforums?: boolean,
     excludeBotforums?: boolean,
     placeholderSizes?: ConstructorParameters<typeof DialogsPlaceholder>[0],
@@ -446,7 +450,7 @@ export default class AppSelectPeers {
         (!target.classList.contains('row') && !target.classList.contains('btn-primary'))
       ) return;
       cancelEvent(e);
-      if(this.freezed) return;
+      if(this.freezed || target.classList.contains('is-disabled')) return;
 
       let key: PeerId | string = target.dataset.peerId!;
       key = key.isPeerId() ? key.toPeerId() : key;
@@ -1261,13 +1265,21 @@ export default class AppSelectPeers {
         dialogElement.media?.classList.add(ROW_SELECTION_MEDIA_CLASS);
       }
 
+      const isLocked = !!this.lockedPeerIds?.has(key);
+      if(isLocked) {
+        dom.containerEl.classList.add('is-disabled');
+        setAriaDisabled(dom.containerEl, true);
+      }
+
       if(this.multiSelect !== 'disabled') {
-        const selected = this.selected.has(key);
+        const selected = isLocked || this.selected.has(key);
         const checkbox = this.checkbox(selected, undefined, dom.titleSpan);
         if(this.design === 'square') {
           checkbox.classList.add(ROW_SELECTION_CHECKBOX_CLASS);
         }
-        checkboxes.push({key, input: checkbox.querySelector('input')!});
+        const input = checkbox.querySelector('input')!;
+        if(isLocked) input.disabled = true;
+        else checkboxes.push({key, input});
         if(this.checkboxSide === 'right') {
           dom.containerEl.classList.add(ROW_WITH_CHECKBOX_CLASS);
           dom.containerEl.append(checkbox);

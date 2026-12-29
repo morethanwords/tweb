@@ -29,7 +29,6 @@ export class StarGiftPriceInputFieldClass extends InputField {
     this.container.append(this.icon, this.approxLabel)
 
     this.setIcon('stars')
-    this.setApproxText('≈$0.00')
   }
 
   public setIcon(icon: 'ton' | 'stars') {
@@ -64,11 +63,11 @@ export function StarGiftPriceInputField(props: {
 
   createEffect(on(() => [props.ton, props.value], ([ton, valueStr]) => {
     const rate = ton ? appConfig.ton_usd_rate : appConfig.stars_usd_sell_rate_x1000;
-    if(!rate) {
+    const value = Number(valueStr);
+    if(!rate || !value) {
       inputRef.setApproxText('');
       return;
     }
-    const value = Number(valueStr);
     const usd = ton ? rate * value : rate / 1000 * value / 100;
     inputRef.setApproxText(`≈${paymentsWrapCurrencyAmount(usd * 100, 'USD', false, false, true)}`);
   }));

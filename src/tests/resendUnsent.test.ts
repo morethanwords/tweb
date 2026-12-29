@@ -55,9 +55,9 @@ test('a poll whose picture did not upload is not offered to be sent again', asyn
 
 test.each([
   ['refused for its price', apiError('ALLOW_PAYMENT_REQUIRED_20', 403), 'PaidMessages.FailedToPayForMessage'],
-  ['refused for another reason', apiError('CHAT_WRITE_FORBIDDEN', 403), 'PaidMessages.FailedToPayForMessage'],
+  ['refused for another reason', apiError('CHAT_WRITE_FORBIDDEN', 403), 'PaidMessages.YouPaidToSendMessages'],
   ['sent', undefined, 'PaidMessages.YouPaidToSendMessages']
-])('a paid message %s says whether it was paid for', async(_, error, key) => {
+])('a paid message %s says it was not paid for only when Stars were what it lacked', async(_, error, key) => {
   const bubble = document.createElement('div');
   await addPaidServiceMessage({
     isAnyGroup: false,

@@ -9,24 +9,23 @@ vi.mock('@components/sidebarLeft/tabs/autoDeleteMessages/customTimePopup/content
 }));
 
 import showAutoDeleteMessagesCustomTimePopup from '@components/sidebarLeft/tabs/autoDeleteMessages/customTimePopup';
-import {customTimeOptions} from '@components/sidebarLeft/tabs/autoDeleteMessages/options';
 
 const DAY = 86400;
 
 test.each([
-  ['two months set on iOS', 60 * DAY],
-  ['half a year set on iOS', 180 * DAY],
-  ['a week', 7 * DAY]
-])('%s: the wheel opens on a period it has, not on Never', (_, period) => {
+  ['two months set on iOS', 60, 62],
+  ['four months set on iOS', 120, 124],
+  ['half a year set on iOS', 180, 186],
+  ['a week', 7, 7],
+  ['a period close to a week, which the wheel does not have', 7.5, 7.5]
+])('%s: the wheel opens on it', (_, days, shownDays) => {
   feedProps.mockClear();
   showAutoDeleteMessagesCustomTimePopup({
     descriptionLangKey: 'AutoDeleteMessages.InfoChat',
-    period,
+    period: days * DAY,
     HotReloadGuard: (() => {}) as any,
     onFinish: () => {}
   });
 
-  const {initialPeriod} = feedProps.mock.calls[0][0];
-  expect(customTimeOptions.map(({value}) => value)).toContain(initialPeriod);
-  expect(Math.abs(initialPeriod - period)).toBeLessThanOrEqual(6 * DAY);
+  expect(feedProps.mock.calls[0][0].initialPeriod).toBe(shownDays * DAY);
 });

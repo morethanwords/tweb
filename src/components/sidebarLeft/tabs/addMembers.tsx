@@ -29,7 +29,7 @@ const AddMembersTab = () => {
     channelParticipantsPeerId,
     peerLoader,
     exceptSelf,
-    excludePeerIds,
+    lockedPeerIds,
     filterPeerTypeBy,
     limit,
     limitCallback,
@@ -81,7 +81,7 @@ const AddMembersTab = () => {
     sectionNameLangPackKey: peersSectionLangKey,
     exceptSelf: exceptSelf ??
       (isPrivacy || !!channelParticipantsPeerId || !!peerLoader),
-    excludePeerIds,
+    lockedPeerIds,
     filterPeerTypeBy: filterPeerTypeBy ??
       (isPrivacy ? ['isAnyGroup', 'isUser'] : undefined),
     managers: tab.managers,

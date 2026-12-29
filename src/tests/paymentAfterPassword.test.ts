@@ -6,9 +6,14 @@ import deferredPromise from '@helpers/cancellablePromise';
 
 const mocks = vi.hoisted(() => ({
   confirmCard: undefined as ((tmpPassword: any) => void) | undefined,
-  enterCard: undefined as ((entered: any) => void) | undefined
+  enterCard: undefined as ((entered: any) => void) | undefined,
+  toastNew: vi.fn()
 }));
 
+vi.mock('@components/toast', async(importOriginal) => ({
+  ...await importOriginal<typeof import('@components/toast')>(),
+  toastNew: mocks.toastNew
+}));
 vi.mock('@environment/touchSupport', () => ({default: true}));
 vi.mock('@components/popups/paymentCardConfirmation', () => ({
   default: (options: any) => {
@@ -88,6 +93,12 @@ test('a password that is no longer good is asked for again at once', async() => 
   await pay(async() => Promise.reject({code: 400, type: 'TMP_PASSWORD_INVALID'}));
   await enterPassword();
   await vi.waitFor(() => expect(mocks.confirmCard).toBeDefined());
+});
+
+test('a bot that did not answer in time: the card is said not to have been billed', async() => {
+  await pay(async() => Promise.reject({code: 400, type: 'BOT_PRECHECKOUT_TIMEOUT'}));
+  await enterPassword();
+  expect(mocks.toastNew).toHaveBeenCalledWith(expect.objectContaining({langPackKey: 'PaymentPrecheckoutTimeoutCard'}));
 });
 
 test('a card entered while the saved one was being refused is not charged without a press', async() => {

@@ -6,6 +6,9 @@ import rootScope from '@lib/rootScope';
 import {toastNew} from '@components/toast';
 import showFeatureDetailsPopup from '@components/popups/featureDetails';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import type SidebarSlider from '@components/slider';
+import type {SetStoreFunction} from 'solid-js/store';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export async function createPasskey() {
   const managers = bindManagersToSession(rootScope.managers);
@@ -21,6 +24,32 @@ export async function createPasskey() {
     console.error('passkey error', err);
     toastNew({langPackKey: 'Passkey.CreationError'});
     throw err;
+  }
+}
+
+/** The screen of the passkeys, or with none yet the offer to create one, as tdesktop's `ShowPasskeys` */
+export async function openPasskeys(
+  slider: SidebarSlider,
+  [passkeys, setPasskeys]: [Passkey[], SetStoreFunction<Passkey[]>],
+  highlightCreate?: boolean
+) {
+  const open = () => {
+    const tab = slider.createTab(hotReloadGuard.tabs.AppPasskeysTab);
+    return tab.open({passkeys, setPasskeys}).then(() => tab);
+  };
+
+  if(!passkeys.length) {
+    showPasskeyPopup((passkey) => {
+      setPasskeys([passkey]);
+      open();
+    });
+    return;
+  }
+
+  const tab = await open();
+  if(highlightCreate) {
+    const {highlightSettingsEntry} = await import('@lib/settingsSearch/highlight');
+    highlightSettingsEntry(tab, 'Privacy.Passkey.Create');
   }
 }
 

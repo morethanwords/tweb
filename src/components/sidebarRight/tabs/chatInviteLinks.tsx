@@ -21,7 +21,7 @@ import Section, {appendSectionContent} from '@components/section';
 import UsernameRow from '@components/usernameRow';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {wrapLeftDuration} from '@components/wrappers/wrapDuration';
-import {ChatInvite, ChatInviteActions, ChatInviteLink, getChatInviteLinksInitArgs, getChatInvitesLoader, isActiveInvite} from './chatInviteLinkShared';
+import {ChatInvite, ChatInviteActions, ChatInviteLink, getChatInviteLinksInitArgs, getChatInvitesLoader, isActiveInvite, watchListEnd} from './chatInviteLinkShared';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {mountSolidComponent, wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
@@ -29,7 +29,6 @@ import type {AppChatInviteLinkTab, AppChatInviteLinksTab} from '@components/soli
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import toastError from '@components/toastError';
 import ScrollableLoader from '@helpers/scrollableLoader';
-import lastItem from '@helpers/array/lastItem';
 import {getServerTime} from '@stores/serverTime';
 import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
 
@@ -624,39 +623,6 @@ const ChatInviteLinks: Component = () => {
       }
     };
 
-    const watchActiveLinksEnd = () => {
-      const end = document.createElement('div');
-      additionalLinksContent.after(end);
-      let loading = false;
-      const observer = new IntersectionObserver((entries) => {
-        if(loading || !lastItem(entries)?.isIntersecting) {
-          return;
-        }
-
-        loading = true;
-        invitesLoader.loadMore(false).then((invites) => {
-          loading = false;
-          if(!middleware()) {
-            return;
-          }
-
-          appendInvites(false, invites);
-          observer.unobserve(end);
-          if(invitesLoader.isEnd(false)) {
-            observer.disconnect();
-            end.remove();
-          } else {
-            // Reobserve the sentinel so a short page that leaves it in range can trigger another load without a scroll.
-            observer.observe(end);
-          }
-        }, () => {
-          loading = false;
-        });
-      }, {root: tab.scrollable.container, rootMargin: `0px 0px ${tab.scrollable.onScrollOffset}px`});
-      observer.observe(end);
-      middleware.onDestroy(() => observer.disconnect());
-    };
-
     const getPrimaryInvite = async(invites: ChatInvite[]): Promise<ChatInvite | undefined> => {
       if(adminId) {
         return invites[0];
@@ -696,7 +662,19 @@ const ChatInviteLinks: Component = () => {
       onRevokedLinksUpdate();
 
       if(!invitesLoader.isEnd(false)) {
-        watchActiveLinksEnd();
+        watchListEnd({
+          list: additionalLinksContent,
+          scrollable: tab.scrollable,
+          middleware,
+          loadMore: async() => {
+            const invites = await invitesLoader.loadMore(false);
+            if(middleware()) {
+              appendInvites(false, invites);
+            }
+
+            return invitesLoader.isEnd(false);
+          }
+        });
       }
 
       if(!invitesLoader.isEnd(true)) {

@@ -22,7 +22,6 @@ import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import {BotMenuButton, BotPreviewMedia, ChannelParticipant, Chat, ChatFull, ChatParticipant, ChatParticipants, Document, Message, MessageMedia, MessagesChats, MessagesFilter, Peer, Photo, StoryItem, Update, User, UserFull, UsersUsers, WebPage} from '@layer';
 import SortedUserList, {SortedUserListRank} from '@components/sortedUserList';
 import findUpTag from '@helpers/dom/findUpTag';
-import mediaSizes from '@helpers/mediaSizes';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import handleTabSwipe from '@helpers/dom/handleTabSwipe';
 import windowSize from '@helpers/windowSize';
@@ -126,7 +125,6 @@ import {getMediaTypeForProfileTab, orderMediaTabsByMain, orderMediaTabsForPeer, 
 import {supportsSharedMediaScrollDate} from '@components/sharedMediaScrollDate';
 import createSharedMediaScrollDateBadge from '@components/sharedMediaScrollDateBadge';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-import type appSidebarRight from '@components/sidebarRight';
 import type AppMediaViewer from '@components/mediaViewer';
 import openMediaViewerAt from '@components/mediaViewer/openAt';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -2270,14 +2268,7 @@ export default class AppSearchSuper {
             return;
           }
 
-          let promise: Promise<any> = Promise.resolve();
-          if(this.slider === hotReloadGuard.appSidebarRight && mediaSizes.isMobile) {
-            promise = (this.slider as typeof appSidebarRight).toggleSidebar(false);
-          }
-
-          promise.then(() => {
-            hotReloadGuard.appImManager.setInnerPeer({peerId});
-          });
+          void hotReloadGuard.showPeerProfilePopup({peerId});
         });
         mediaTab.itemsTab?.append(membersList.list);
         this.afterPerforming(1, mediaTab);

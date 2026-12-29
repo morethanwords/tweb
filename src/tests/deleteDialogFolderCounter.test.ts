@@ -1,5 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {useOfflineTestClient} from './api/harness';
+import rootScope from '@lib/rootScope';
+import watchMainUnreadBadge from '@helpers/watchMainUnreadBadge';
 
 describe('folder unread counter on dialog deletion', () => {
   const getClient = useOfflineTestClient();
@@ -161,5 +163,38 @@ describe('folder unread counter on dialog deletion', () => {
 
     expect(archive.inPeerIds).toBe(true);
     expect(main.inPeerIds).toBe(false);
+  });
+
+  test.each([
+    ['chats', false, 1],
+    ['messages', true, 4]
+  ])('the main counter in %s leaves the open chat out', async(_, countMessages, others) => {
+    const {managers} = getClient();
+    const dialogsStorage: any = managers.dialogsStorage;
+    const {peerId} = makeUserDialog(777001, 3);
+    makeChannelDialog(7654322, 4);
+    const folder = dialogsStorage.getFolder(FOLDER_ID_ALL);
+    for(const id of [...folder.unreadPeerIds]) {
+      if(id !== peerId && id !== (7654322 as any).toPeerId(true)) dialogsStorage.dropDialogOnDeletion(id);
+    }
+
+    let openPeerId: PeerId | undefined = peerId;
+    const onCount = vi.fn();
+    const {ask, stop} = watchMainUnreadBadge(
+      managers as any,
+      () => ({includeMuted: true, includeMutedFolders: true, countMessages}),
+      onCount,
+      () => openPeerId
+    );
+    await ask();
+    expect(onCount).toHaveBeenLastCalledWith(others);
+    onCount.mockClear();
+    rootScope.dispatchEventSingle('folder_unread', folder);
+    await vi.waitFor(() => expect(onCount).toHaveBeenLastCalledWith(others));
+
+    openPeerId = undefined;
+    await ask();
+    expect(onCount).toHaveBeenLastCalledWith(countMessages ? others + 3 : others + 1);
+    stop();
   });
 });

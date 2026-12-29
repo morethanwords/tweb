@@ -3,6 +3,10 @@ import onQuoteClick, {OWN_PRESS_CLASS, keepFoldCutControlsInert} from '@helpers/
 import styles from '@components/instantViewStyles';
 import {RICH_TEXT_BUTTON_ATTRIBUTE} from '@lib/richTextProcessor/richTextButtons';
 
+const copyFromElement = vi.hoisted(() => vi.fn());
+vi.mock('@helpers/dom/copyFromElement', () => ({default: copyFromElement}));
+vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
+
 function makeQuote(state: 'is-truncated' | 'is-expanded') {
   const quote = document.createElement('blockquote');
   quote.className = `quote-like-collapsable ${state}`;
@@ -84,11 +88,38 @@ describe('a link the fold of a folded quote cuts', () => {
   });
 });
 
-test('code in a quote folds and unfolds it where nothing copies the code: a caption, a translation, an ordinary post in News', () => {
-  const quote = makeQuote('is-truncated');
-  quote.innerHTML = '<code class="monospace-text">1<br>2<br>3<br>4</code>';
-  expect(press(quote, quote.querySelector('code')!)).toEqual({handled: true, prevented: true});
-  expect(quote.classList.contains('is-expanded')).toBe(true);
+describe('code in a quote: of a caption, a translation, an ordinary post in News', () => {
+  const makeCodeQuote = (state: Parameters<typeof makeQuote>[0]) => {
+    const quote = makeQuote(state);
+    quote.innerHTML = '<code class="monospace-text">npm i</code>';
+    return {quote, code: quote.querySelector('code')!};
+  };
+  beforeEach(() => copyFromElement.mockClear());
+
+  test.each(['is-truncated', 'is-expanded'] as const)('is copied, and leaves a quote that %s as it is', (state) => {
+    const {quote, code} = makeCodeQuote(state);
+    expect(press(quote, code)).toEqual({handled: true, prevented: true});
+    expect(copyFromElement).toHaveBeenCalledExactlyOnceWith(code);
+    expect(quote.classList.contains(state)).toBe(true);
+  });
+
+  test('is not copied from a protected message', () => {
+    const {quote, code} = makeCodeQuote('is-truncated');
+    const post = document.createElement('article');
+    post.className = 'no-forwards';
+    document.body.append(post);
+    post.append(quote);
+    expect(press(quote, code)).toEqual({handled: false, prevented: false});
+    expect(copyFromElement).not.toHaveBeenCalled();
+  });
+
+  test('is not copied by the press that ends its selection', () => {
+    const {quote, code} = makeCodeQuote('is-expanded');
+    window.getSelection()!.selectAllChildren(code);
+    expect(press(quote, code)).toEqual({handled: false, prevented: false});
+    expect(copyFromElement).not.toHaveBeenCalled();
+    window.getSelection()!.removeAllRanges();
+  });
 });
 
 test('code in a quote of a page is copied by the page, and leaves the quote as it is', () => {
@@ -98,7 +129,9 @@ test('code in a quote of a page is copied by the page, and leaves the quote as i
   page.className = styles.InstantView;
   document.body.append(page);
   page.append(quote);
+  copyFromElement.mockClear();
   expect(press(quote, quote.querySelector('.code-header-name')!)).toEqual({handled: false, prevented: false});
+  expect(copyFromElement).not.toHaveBeenCalled();
   expect(quote.classList.contains('is-expanded')).toBe(true);
 });
 

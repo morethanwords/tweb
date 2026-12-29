@@ -153,7 +153,7 @@ const ChatUserPermissions: Component = () => {
         rights: editingAdmin ? initialAdminRights : undefined,
         chat,
         canEdit: _canEditAdmin,
-        // a group's story rights have no box here and would be taken away by any save
+        // a right with no box here (topics, while the group has none) would be taken away by any save
         preserveUnhandledRights: isAdmin && isChannel,
         existingRights: existingAdminRights,
         isBot: !!user?.pFlags.bot

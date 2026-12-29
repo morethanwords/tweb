@@ -777,6 +777,8 @@ export default class ChatInput {
   private isButtonNeeded?: boolean;
   /** What was in the field before an edit, in a chat that keeps no draft (`isFieldDraft`) to restore it from */
   private fieldBeforeEdit?: DraftMessage.draftMessage;
+  /** The reply chosen during an edit: the edit stays, and the reply comes up once it is over, as in tdesktop */
+  private replyAfterEdit?: ChatInputReplyTo;
   private inputHelperNavigationItem: NavigationItem;
   private placeholderParamsMiddlewareHelper: MiddlewareHelper;
   private placeholderParams: Parameters<ChatInput['updateMessageInputPlaceholder']>[0];
@@ -2623,7 +2625,7 @@ export default class ChatInput {
     return this.canSendPlain() && !this.isFieldReplaced;
   }
 
-  /** A reply begun by a gesture now would take the typed edit away and itself be behind the button */
+  /** A reply begun by a gesture now would come up once the edit is over, behind the button */
   public get isEditInPlaceOfButton() {
     return !!(this.editMsgId && this.isButtonNeeded);
   }
@@ -3383,7 +3385,7 @@ export default class ChatInput {
 
     this.lastTimeType = 0;
     this.startParam = undefined;
-    this.fieldBeforeEdit = undefined;
+    this.fieldBeforeEdit = this.replyAfterEdit = undefined;
 
     if(this.toggleControlButtonDisability) {
       this.toggleControlButtonDisability();
@@ -5274,6 +5276,7 @@ export default class ChatInput {
     sendingFew,
     textOverflow,
     scheduled,
+    withTitle,
     chat: knownChat,
     emoticonsDropdown: _emoticonsDropdown
   }: {
@@ -5285,6 +5288,8 @@ export default class ChatInput {
     sendingFew?: boolean,
     textOverflow?: boolean,
     scheduled?: boolean,
+    /** Names the chat, when it is one of several chosen */
+    withTitle?: boolean,
     emoticonsDropdown?: EmoticonsDropdown
   }) {
     if(peerId.isUser()) {
@@ -5328,7 +5333,7 @@ export default class ChatInput {
       element,
       vertical: 'top',
       container: container || element.parentElement,
-      textElement,
+      ...(withTitle ? {textElement: await wrapPeerTitle({peerId}), subtitleElement: textElement} : {textElement}),
       onClose: () => {
         onClose?.();
         _emoticonsDropdown.setIgnoreMouseOut('tooltip', false);
@@ -5982,7 +5987,8 @@ export default class ChatInput {
     collapseInputField,
     onSending
   }: {
-    sendingParams: MessageSendingParams,
+    /** An array for the same to several chats: all are checked and paid for together, before the first of them gets anything */
+    sendingParams: MessageSendingParams | MessageSendingParams[],
     inputField?: InputFieldAnimated,
     collapseInputField?: () => void,
     onSending?: (textMessages: number) => void,
@@ -5999,6 +6005,9 @@ export default class ChatInput {
     // * the managers of the chat the message is sent from: a send still on its way when the tab switches
     // * to another account goes out from the account it was written in
     const {managers} = slowModeParams;
+    const targets = Array.isArray(sendingParams) ? sendingParams : [sendingParams];
+    const targetPeerIds = targets.map(({peerId}) => peerId ?? slowModeParams.peerId);
+    const [{suggestedPost, scheduleDate}] = targets;
     forwarding = ephemeral ? undefined : copy(forwarding);
     let {value, entities} = inputField ?
       getRichValueWithCaret(inputField.input, true, false) :
@@ -6049,7 +6058,7 @@ export default class ChatInput {
       }
     }
     const trimmedValue = value.trim();
-    if(richMessage && sendingParams.suggestedPost?.hasMedia) {
+    if(richMessage && suggestedPost?.hasMedia) {
       toastNew({langPackKey: 'RichMessage.Error.MediaUnsupported'});
       return false;
     }
@@ -6078,23 +6087,29 @@ export default class ChatInput {
     // Queued sends still need an accurate result so their composer is cleared,
     // while retaining the scheduled view's existing payment/slow-mode policy.
     const immediateChecks = chatType !== ChatType.Scheduled && !ephemeral;
-    if(immediateChecks && await this.showSlowModeTooltipIfNeeded({
-      ...slowModeParams,
-      sendingFew: messageCount > 1,
-      textOverflow,
-      scheduled: !!sendingParams.scheduleDate
-    })) return false;
-
-    let preparedPaymentResult: Awaited<ReturnType<PaidMessagesInterceptor['prepareStarsForPayment']>>;
-    if(messageCount && immediateChecks) {
-      const promise = paidMessageInterceptor ?
-        paidMessageInterceptor.prepareStarsForPayment(messageCount) :
-        PaidMessagesInterceptor.prepareStarsForPayment({peerId: sendingParams.peerId ?? slowModeParams.peerId, messageCount});
-      preparedPaymentResult = await promise;
+    if(immediateChecks) for(const peerId of new Set(targetPeerIds)) {
+      if(await this.showSlowModeTooltipIfNeeded({
+        ...slowModeParams,
+        peerId,
+        // * several topics of one group can be chosen
+        sendingFew: messageCount * targetPeerIds.filter((targetPeerId) => targetPeerId === peerId).length > 1,
+        textOverflow,
+        scheduled: !!scheduleDate,
+        withTitle: targets.length > 1
+      })) return false;
     }
 
-    if(preparedPaymentResult === PAYMENT_REJECTED) return false;
-    sendingParams.confirmedPaymentResult = preparedPaymentResult;
+    let payment: Awaited<ReturnType<PaidMessagesInterceptor['prepareStarsForPayment'] | typeof PaidMessagesInterceptor['prepareStarsForPeers']>>;
+    if(messageCount && immediateChecks) {
+      payment = paidMessageInterceptor ?
+        await paidMessageInterceptor.prepareStarsForPayment(messageCount) :
+        await PaidMessagesInterceptor.prepareStarsForPeers(targetPeerIds, managers, messageCount);
+    }
+
+    if(payment === PAYMENT_REJECTED) return false;
+    targets.forEach((target, idx) => {
+      target.confirmedPaymentResult = payment instanceof Map ? payment.get(targetPeerIds[idx]) : payment;
+    });
 
     const forwardedAlone = new Map<string, Message.message>();
     const lookups: Promise<void>[] = [];
@@ -6111,65 +6126,67 @@ export default class ChatInput {
     }
     await Promise.all(lookups);
 
-    const sendsText = !!(richMessage || trimmedValue || sendingParams.suggestedPost?.hasMedia);
+    const sendsText = !!(richMessage || trimmedValue || suggestedPost?.hasMedia);
     if(sendsText || messageCount) {
       onSending?.(sendsText ? textMessageCount || 1 : 0);
     }
 
-    if(sendsText) {
-      // * with media after it, the text is sent part by part from here, and a part that is a dice emoji as
-      // * the dice: sendText queues the parts after the first, and a dice, a step later, and the media sent
-      // * alongside came between them
-      const parts = media && !richMessage ? splitStringByLength(value, MAX_LENGTH) : [value];
-      let offset = 0;
-      parts.forEach((part, index) => {
-        const start = offset;
-        offset += part.length;
-        const dice = diceEmojis?.includes(part.trim()) && part.trim();
-        if(dice) {
-          managers.appMessagesManager.sendOther({...sendingParams, inputMedia: {_: 'inputMediaDice', emoticon: dice}});
-          return;
-        }
-
-        managers.appMessagesManager.sendText({
-          ...sendTextParams,
-          ...sendingParams,
-          text: part,
-          entities: parts.length > 1 ? sliceMessageEntities(entities, start, part.length) : entities,
-          richMessage,
-          noWebPage: richMessage ? true : sendTextParams.noWebPage,
-          webPage: richMessage || index ? undefined : sendTextParams.webPage,
-          webPageOptions: richMessage ? undefined : sendTextParams.webPageOptions,
-          invertMedia: richMessage ? undefined : sendTextParams.invertMedia
-        });
-      });
-    }
-
-    if(media) {
-      managers.appMessagesManager.sendOther({...sendingParams, inputMedia: media});
-    }
-
-    if(forwarding) {
-      for(const fromPeerId in forwarding) {
-        const mids = forwarding[fromPeerId.toPeerId()];
-        const msg = forwardedAlone.get(fromPeerId);
-        if(msg) {
-          if(msg.pFlags?.fakeForSavedMusic) {
-            const doc = (msg.media as MessageMedia.messageMediaDocument).document as MyDocument;
-            managers.appMessagesManager.sendOther({
-              ...sendingParams,
-              inputMedia: {_: 'inputMediaDocument', id: getDocumentInput(doc), pFlags: {}}
-            });
-            continue;
+    for(const sendingParams of targets) {
+      if(sendsText) {
+        // * with media after it, the text is sent part by part from here, and a part that is a dice emoji as
+        // * the dice: sendText queues the parts after the first, and a dice, a step later, and the media sent
+        // * alongside came between them
+        const parts = media && !richMessage ? splitStringByLength(value, MAX_LENGTH) : [value];
+        let offset = 0;
+        parts.forEach((part, index) => {
+          const start = offset;
+          offset += part.length;
+          const dice = diceEmojis?.includes(part.trim()) && part.trim();
+          if(dice) {
+            managers.appMessagesManager.sendOther({...sendingParams, inputMedia: {_: 'inputMediaDice', emoticon: dice}});
+            return;
           }
-        }
 
-        managers.appMessagesManager.forwardMessages({
-          ...forwardParams,
-          ...sendingParams,
-          fromPeerId: fromPeerId.toPeerId(),
-          mids
-        }).catch(noop); // * said on `message_error` (showSendError)
+          managers.appMessagesManager.sendText({
+            ...sendTextParams,
+            ...sendingParams,
+            text: part,
+            entities: parts.length > 1 ? sliceMessageEntities(entities, start, part.length) : entities,
+            richMessage,
+            noWebPage: richMessage ? true : sendTextParams.noWebPage,
+            webPage: richMessage || index ? undefined : sendTextParams.webPage,
+            webPageOptions: richMessage ? undefined : sendTextParams.webPageOptions,
+            invertMedia: richMessage ? undefined : sendTextParams.invertMedia
+          });
+        });
+      }
+
+      if(media) {
+        managers.appMessagesManager.sendOther({...sendingParams, inputMedia: media});
+      }
+
+      if(forwarding) {
+        for(const fromPeerId in forwarding) {
+          const mids = forwarding[fromPeerId.toPeerId()];
+          const msg = forwardedAlone.get(fromPeerId);
+          if(msg) {
+            if(msg.pFlags?.fakeForSavedMusic) {
+              const doc = (msg.media as MessageMedia.messageMediaDocument).document as MyDocument;
+              managers.appMessagesManager.sendOther({
+                ...sendingParams,
+                inputMedia: {_: 'inputMediaDocument', id: getDocumentInput(doc), pFlags: {}}
+              });
+              continue;
+            }
+          }
+
+          managers.appMessagesManager.forwardMessages({
+            ...forwardParams,
+            ...sendingParams,
+            fromPeerId: fromPeerId.toPeerId(),
+            mids
+          }).catch(noop); // * said on `message_error` (showSendError)
+        }
       }
     }
 
@@ -7119,7 +7136,7 @@ export default class ChatInput {
     return result;
   }
 
-  public async initMessageReply(replyTo: ChatInputReplyTo, automatic?: boolean, discardEdit?: boolean) {
+  public async initMessageReply(replyTo: ChatInputReplyTo, automatic?: boolean) {
     if(!automatic) this.chat.themeChooser?.close();
     if(deepEqual(this.getReplyTo(), replyTo)) {
       return;
@@ -7127,10 +7144,6 @@ export default class ChatInput {
 
     const {replyToMsgId, replyToQuote, replyToPollOption} = replyTo;
     if(!replyToMsgId) {
-      return;
-    }
-
-    if(!automatic && !discardEdit && this.asksToDiscardEdit(() => this.initMessageReply(replyTo, automatic, true))) {
       return;
     }
 
@@ -7143,6 +7156,12 @@ export default class ChatInput {
     if(isEphemeralMessage(message) && message.pFlags.out) {
       return;
     }
+
+    if(!automatic && this.editMsgId) {
+      this.replyAfterEdit = replyTo;
+      return;
+    }
+
     this.replyIsEphemeral = isEphemeralMessage(message);
 
     this.setSavedReplyToPollOption(replyToMsgId, replyToPollOption, message);
@@ -7323,9 +7342,12 @@ export default class ChatInput {
     // the field takes its plain schema back before it is cleared and the draft is restored: a
     // restore begun in the editor that is about to be replaced would be dropped as stale
     this.richMessageInput?.requireRich(false);
+    let replyAfterEdit: ChatInputReplyTo | undefined;
     if(this.helperType === 'edit' && type !== 'edit') {
       const {fieldBeforeEdit} = this;
-      this.fieldBeforeEdit = undefined;
+      // * another helper put in the edit's place takes the reply's too
+      if(!type && !this.isFieldOfAnotherChat()) replyAfterEdit = this.replyAfterEdit;
+      this.fieldBeforeEdit = this.replyAfterEdit = undefined;
       if(this.isFieldOfAnotherChat()) {
         // * the edit's chat is being left (`Chat.onChangePeer`) and is still on screen: the next one's draft waits for its
         // * own opening, and the field left empty is not saved over this one's draft if it is come back to
@@ -7333,7 +7355,7 @@ export default class ChatInput {
         this.fieldRefill = this.captureFieldRefill();
       } else {
         this.clearInput();
-        if(fieldBeforeEdit) void this.setDraft(fieldBeforeEdit, false, true);
+        if(fieldBeforeEdit) void this.setDraft(replyAfterEdit ? {...fieldBeforeEdit, reply_to: undefined} : fieldBeforeEdit, false, true);
       }
     }
 
@@ -7390,6 +7412,8 @@ export default class ChatInput {
     }
 
     if(!type) this.inputState.set({isReplying: false});
+    // * its message is asked for before the chat's draft is: the draft finds the reply chosen and leaves out its own (`setDraft`)
+    if(replyAfterEdit) void this.initMessageReply(replyAfterEdit);
   }
 
   private t() {

@@ -65,23 +65,17 @@ export const allTimeOptionsForAutoDeleteIcon = [
   ...customTimeOptions
 ];
 
-export function findBestMatchingOption<T extends Option>(period: number, options: T[]) {
-  const threshold = 0.1;
-  const isCloseTo = (period: number, targetPeriod: number) => targetPeriod > 0 && Math.abs(period - targetPeriod) / targetPeriod < threshold;
-
-  for(const option of options) {
-    if(isCloseTo(period, option.value)) return option;
-  }
-
-  return null;
-}
+// * iOS sets the even months as 30 days each (60, 120, 180), Web A all of them
+const isOptionPeriod = ({value, duration, type}: DetailedOption, period: number) => (
+  period === value || (type === DurationType.Months && period === oneDayInSeconds * 30 * duration)
+);
 
 export function findMatchingCustomOption(period: number) {
-  return findBestMatchingOption(period, customTimeOptions);
+  return customTimeOptions.find((option) => isOptionPeriod(option, period));
 }
 
 export function findMatchingAutoDeleteIconOption(period: number) {
-  return findBestMatchingOption(period, allTimeOptionsForAutoDeleteIcon);
+  return allTimeOptionsForAutoDeleteIcon.find((option) => isOptionPeriod(option, period));
 }
 
 export function findExistingOrCreateCustomOption(period: number): Option {

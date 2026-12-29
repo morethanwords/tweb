@@ -1,5 +1,6 @@
 import assumeType from '@helpers/assumeType';
 import {Message} from '@layer';
+import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 import {i18n} from '@lib/langPack';
 
 import wrapPeerTitle from '@components/wrappers/peerTitle';
@@ -29,7 +30,7 @@ export default function addPaidServiceMessage({isAnyGroup, bubble, message, our,
     const messageCount = groupedMessages?.length || 1;
     const totalStars = paidStars * messageCount;
 
-    const i18nElement = message.error ?
+    const i18nElement = message.error && RepayRequestHandler.canHandleError(message.error) ?
       i18n('PaidMessages.FailedToPayForMessage', [messageCount, i18n('Stars', [totalStars])]) :
       our ?
         i18n('PaidMessages.YouPaidToSendMessages', [messageCount, i18n('Stars', [totalStars])]) :
