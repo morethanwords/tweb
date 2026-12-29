@@ -73,6 +73,18 @@ describe('AppMediaPlaybackController.setSingleMedia', () => {
     source.destroy();
   });
 
+  it('leaves the Stop key to the viewer the video is open in', async() => {
+    const {controller} = await setup();
+    const video = document.createElement('video');
+    video.currentTime = 42;
+    const onStop = vi.fn();
+    controller.setMedia = vi.fn(() => controller.playingMedia = video);
+    controller.setSingleMedia({media: video, message: {}, onStop});
+    controller.browserStop({action: 'stop'});
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(video.currentTime).toBe(42);
+  });
+
   it('does not start another track when the one that was paused is gone', async() => {
     const {controller} = await setup();
     const release = controller.setSingleMedia();

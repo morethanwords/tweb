@@ -2286,7 +2286,8 @@ export default class AppMediaViewerBase<
                 _: 'messageMediaDocument',
                 pFlags: {},
                 document: media as MyDocument
-              })
+              }),
+              onStop: () => void this.closeWhenIdle().catch(noop)
             });
           }
         };

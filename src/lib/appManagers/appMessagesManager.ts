@@ -688,6 +688,7 @@ type UploadMediaFileArgs =
     peerId: PeerId;
     uploadingFileName: string;
     file: File | Blob;
+    isGroupedItem?: boolean;
 
     onUploadDeferred?: (deferred: CancellablePromise<any>) => void;
     onThumbnailUploadDeferred?: (deferred: CancellablePromise<any>) => void;
@@ -2804,6 +2805,7 @@ export class AppMessagesManager extends AppManager {
             peerId,
             ...pickKeys(sendFileDetails, ['thumb', 'spoiler']),
             file,
+            isGroupedItem: !!message.grouped_id,
             uploadingFileName: uploadingFileName!,
             fileType,
             apiFileName,
@@ -2894,7 +2896,7 @@ export class AppMessagesManager extends AppManager {
     sentDeferred.notifyAll?.({done: 0, total: file.size});
   }
 
-  public async uploadMediaFile({peerId, file, uploadingFileName, fileType, apiFileName, attachType, attributes, thumb, spoiler, actionName, onUploadDeferred, onThumbnailUploadDeferred}: UploadMediaFileArgs) {
+  public async uploadMediaFile({peerId, file, uploadingFileName, fileType, apiFileName, attachType, attributes, thumb, spoiler, isGroupedItem, actionName, onUploadDeferred, onThumbnailUploadDeferred}: UploadMediaFileArgs) {
     const uploadPromise = this.apiFileManager.upload({file, fileName: uploadingFileName});
     onUploadDeferred?.(uploadPromise);
 
@@ -2932,7 +2934,8 @@ export class AppMessagesManager extends AppManager {
           mime_type: fileType,
           pFlags: {
             force_file: actionName === 'sendMessageUploadDocumentAction' || undefined,
-            spoiler: spoiler || undefined
+            spoiler: spoiler || undefined,
+            nosound_video: (isGroupedItem && attachType === 'video') || undefined
           },
           attributes
         };
@@ -4008,8 +4011,8 @@ export class AppMessagesManager extends AppManager {
                   pFlags: {
                     force_file: actionName === 'sendMessageUploadDocumentAction' || undefined,
                     spoiler: options.spoiler || undefined,
-                    // * the server rejects a silent paid video without this flag (it takes it for a GIF)
-                    nosound_video: (options.stars && attachType === 'video') || undefined
+                    // * without this flag the server takes a silent video for a GIF, which neither paid media nor an album can hold
+                    nosound_video: ((options.stars || options.isGroupedItem) && attachType === 'video') || undefined
                   },
                   attributes
                 };
@@ -11866,6 +11869,9 @@ export class AppMessagesManager extends AppManager {
       this.updateMessageRepliesIfNeeded(message, true);
       // * before the check below: a history loaded meanwhile may have the message already, and the chat its old background
       this.updateChatBackgroundOnNewMessage(message);
+      if(message.pFlags.out) {
+        this.appUsersManager.raiseTopPeer(peerId, message.date);
+      }
     }
 
     const mid = message.mid!;

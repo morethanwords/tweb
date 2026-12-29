@@ -29,10 +29,11 @@ vi.mock('@lib/rootScope', () => ({default: {
 vi.mock('@helpers/objectUrl', () => ({pinObjectURL: () => () => {}}));
 vi.mock('@lib/appDownloadManager', () => ({default: {downloadMediaURL: () => Promise.resolve()}}));
 vi.mock('@components/animationIntersector', () => ({default: {toggleMediaPause: () => {}}}));
-vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => ''}));
+vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => 'Alice'}));
 
 import {AppMediaPlaybackController, MediaItem, MediaListLoader, MediaListLoaderFactory} from '@components/appMediaPlaybackController';
 import ListLoader from '@helpers/listLoader';
+import SearchListLoader from '@helpers/searchListLoader';
 import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
 import type {Message} from '@layer';
 import {NULL_PEER_ID} from '@appManagers/constants';
@@ -556,6 +557,163 @@ describe('ids of locally built audio messages', () => {
     expect(() => controller.next()).not.toThrow();
     expect(controller.getPlayingDetails()?.doc.id).toBe(song2.id);
   }, 60_000);
+});
+
+describe('the Stop key', () => {
+  it('stops the track and leaves it in the player, for Play to start it over', () => {
+    const {media} = renderMessageRow(voiceMessage(MIDS[0]));
+    openList(MIDS[0], [], []);
+    media.play();
+    Object.defineProperty(media, 'currentTime', {value: 42, configurable: true, writable: true});
+    const onClose = vi.fn();
+    controller.addEventListener('stop', onClose);
+
+    controller.browserStop({action: 'stop'});
+    expect(media.paused).toBe(true);
+    expect(media.currentTime).toBe(0);
+    expect(onClose).not.toHaveBeenCalled();
+
+    controller.browserPlay({action: 'play'});
+    expect(played).toEqual([MIDS[0], MIDS[0]]);
+  });
+});
+
+describe('a song alone in its chat', () => {
+  const song = documentMessage(MIDS[0], {id: 'song', type: 'audio', mime_type: 'audio/mpeg'});
+
+  // a chat whose search for music finds this song alone, from whichever end it is read
+  const searchManagers = {
+    appMessagesIdsManager: {incrementMessageId: async(mid: number, increment: number) => mid + increment},
+    appMessagesManager: {
+      getHistory: async({offsetId, backLimit}: {offsetId?: number, backLimit?: number}) => {
+        if(backLimit) await new Promise((resolve) => setTimeout(resolve, 20));
+        const found = backLimit ? song.mid! >= (offsetId || 0) : !offsetId || song.mid! < offsetId;
+        const messages = found ? [song] : [];
+        return {count: 1, history: messages.map(({mid}) => mid), messages};
+      },
+      filterMessagesByInputFilterFromStorage: async(_filter: string, mids: number[]) => mids.includes(song.mid!) ? [song] : []
+    }
+  };
+
+  it.each([
+    ['plays again with Repeat all on', true, [MIDS[0], MIDS[0]], 0],
+    ['closes the player with it off', false, [MIDS[0]], 1]
+  ])('%s', async(_name, round, expected, closed) => {
+    mirror.set(`${PEER_ID}_history_${song.mid}`, song);
+    const {media} = renderMessageRow(song);
+    let list: SearchListLoader<MediaItem> | undefined;
+    controller.setSearchContext({peerId: PEER_ID, inputFilter: {_: 'inputMessagesFilterMusic'}, useSearch: true});
+    controller.setTargets({peerId: PEER_ID, mid: song.mid!}, undefined, undefined, (options) => {
+      return list = new SearchListLoader<MediaItem>({...options, managers: searchManagers as any});
+    });
+    media.play();
+    // the search, read from the other end of the chat, has come round to the song
+    await vi.waitFor(() => expect(list!.getPrevious(true).concat(list!.getNext(true)).map(({mid}) => mid)).toEqual([song.mid]));
+
+    const onClose = vi.fn();
+    controller.addEventListener('stop', onClose);
+    controller.round = round;
+    // as the browser does at the end of a track: it is paused by then
+    media.pause();
+    (controller as any).onEnded();
+
+    expect(played).toEqual(expected);
+    expect(onClose).toHaveBeenCalledTimes(closed);
+  });
+
+  it('comes after the last one of two with Repeat all on', async() => {
+    const songs = [MIDS[0], MIDS[1]].map((mid) => documentMessage(mid, {id: 'song' + mid, type: 'audio', mime_type: 'audio/mpeg'}));
+    songs.forEach((message) => mirror.set(`${PEER_ID}_history_${message.mid}`, message));
+    const managers = {
+      ...searchManagers,
+      appMessagesManager: {
+        getHistory: async({offsetId, backLimit}: {offsetId?: number, backLimit?: number}) => {
+          const messages = songs.filter(({mid}) => backLimit ? mid! >= (offsetId || 0) : !offsetId || mid! < offsetId).reverse();
+          return {count: songs.length, history: messages.map(({mid}) => mid), messages};
+        },
+        filterMessagesByInputFilterFromStorage: async(_filter: string, mids: number[]) => songs.filter(({mid}) => mids.includes(mid!))
+      }
+    };
+    renderMessageRow(songs[0]);
+    const {media} = renderMessageRow(songs[1]);
+    let list: SearchListLoader<MediaItem> | undefined;
+    controller.setSearchContext({peerId: PEER_ID, inputFilter: {_: 'inputMessagesFilterMusic'}, useSearch: true});
+    controller.setTargets({peerId: PEER_ID, mid: songs[1].mid!}, undefined, undefined, (options) => {
+      return list = new SearchListLoader<MediaItem>({...options, managers: managers as any});
+    });
+    media.play();
+    await vi.waitFor(() => expect(list!.getPrevious(false).map(({mid}) => mid)).toEqual([MIDS[0]]));
+    await vi.waitFor(() => expect(list!.getPrevious(true).length).toBeGreaterThan(1));
+    expect(list!.getNext(true)).toEqual([]);
+
+    controller.round = true;
+    media.pause();
+    (controller as any).onEnded();
+    expect(played).toEqual([MIDS[1], MIDS[0]]);
+  });
+
+  it('is not taken for alone when the older songs failed to load and are known from the other end', async() => {
+    const songs = [MIDS[1], MIDS[0]].map((mid) => documentMessage(mid, {id: 'song' + mid, type: 'audio', mime_type: 'audio/mpeg'}));
+    songs.forEach((message) => mirror.set(`${PEER_ID}_history_${message.mid}`, message));
+    const managers = {
+      ...searchManagers,
+      appMessagesManager: {
+        getHistory: async({offsetId, backLimit}: {offsetId?: number, backLimit?: number}) => {
+          if(!backLimit) throw new Error('no network');
+          const messages = songs.filter(({mid}) => mid! >= (offsetId || 0));
+          return {count: songs.length, history: messages.map(({mid}) => mid), messages};
+        },
+        filterMessagesByInputFilterFromStorage: async(_filter: string, mids: number[]) => songs.filter(({mid}) => mids.includes(mid!))
+      }
+    };
+    const {media} = renderMessageRow(songs[0]);
+    renderMessageRow(songs[1]);
+    let list: SearchListLoader<MediaItem> | undefined;
+    controller.setSearchContext({peerId: PEER_ID, inputFilter: {_: 'inputMessagesFilterMusic'}, useSearch: true});
+    controller.setTargets({peerId: PEER_ID, mid: songs[0].mid!}, undefined, undefined, (options) => {
+      return list = new SearchListLoader<MediaItem>({...options, managers: managers as any});
+    });
+    media.play();
+    await vi.waitFor(() => expect(list!.getNext(true).map(({mid}) => mid)).toContain(MIDS[0]));
+    expect(list!.getNext(false).concat(list!.getPrevious(false))).toEqual([]);
+
+    controller.round = true;
+    media.pause();
+    (controller as any).onEnded();
+    expect(played).toEqual([MIDS[1], MIDS[0]]);
+  });
+});
+
+describe('the media panel of the system', () => {
+  afterEach(() => {
+    delete (navigator as any).mediaSession;
+    delete (globalThis as any).MediaMetadata;
+  });
+
+  it.each([
+    ['sender', undefined, 'Alice'],
+    ['author, not the one who forwarded it,', {_: 'messageFwdHeader', pFlags: {}, date: 0, from_name: 'Bob'}, 'Bob']
+  ])('names the %s of a video message that has a thumbnail', async(_name, fwdFrom, title) => {
+    const mediaSession: {metadata: {title: string, artwork: unknown[]} | null} = {metadata: null};
+    Object.defineProperty(navigator, 'mediaSession', {value: mediaSession, configurable: true});
+    (globalThis as any).MediaMetadata = class {
+      constructor(init: object) {
+        Object.assign(this, init);
+      }
+    };
+
+    const message = documentMessage(MIDS[0], {id: 'round', type: 'round', mime_type: 'video/mp4'});
+    (message as any).media.document.thumbs = [{_: 'photoSize', type: 'm', w: 320, h: 320, size: 1}];
+    if(fwdFrom) (message as any).fwd_from = fwdFrom;
+    const {media} = renderMessageRow(message);
+    Object.defineProperty(media, 'readyState', {value: 4, configurable: true});
+    openList(MIDS[0], [], []);
+    media.play();
+
+    await vi.waitFor(() => expect(mediaSession.metadata).toBeTruthy());
+    expect(mediaSession.metadata!.title).toBe(title);
+    expect(mediaSession.metadata!.artwork).toEqual([{src: 'blob:round', sizes: '320x320', type: 'image/jpeg'}]);
+  });
 });
 
 describe('a play the browser refuses', () => {

@@ -293,6 +293,84 @@ describe('a live stream a link points at', () => {
   });
 });
 
+describe('the call of a chat, asked for from the chat itself', () => {
+  function watchStream() {
+    const instance = {chatId: CHAT_ID, call: {id: '123'}, accountNumber: getCurrentAccount()};
+    vi.spyOn(rtmpCallsController, 'currentCall', 'get').mockReturnValue(instance as any);
+    return instance;
+  }
+
+  function makeChatHost(call: any) {
+    const {host, managers} = makeHost(call);
+    Object.assign(managers.appGroupCallsManager, {getGroupCallFull: vi.fn(async() => call)});
+    Object.assign(managers, {
+      appChatsManager: {hasRights: async() => true},
+      appProfileManager: {getChatFull: async() => ({_: 'channelFull', call})}
+    });
+    return Object.assign(host, {
+      chooseJoinAsAndLeaveCurrentCall: vi.fn(async(): Promise<PeerId | undefined> => undefined),
+      discardCurrentCall: vi.fn(async() => {})
+    });
+  }
+
+  test.each([
+    ['its video chat', undefined],
+    ['the message of its video chat', '123']
+  ])('is shown when the user is in it already: %s neither ends it nor joins it again', async(_, groupCallId) => {
+    const host = makeChatHost(CALL);
+    const current = inVideoChat({chatId: CHAT_ID, id: '123'});
+
+    await AppImManager.prototype.joinGroupCall.call(host as any, PEER_ID, groupCallId);
+
+    expect(mocks.showOngoingCall).toHaveBeenCalledTimes(1);
+    expect(mocks.showOngoingCall).toHaveBeenCalledWith(current);
+    expect(host.chooseJoinAsAndLeaveCurrentCall).not.toHaveBeenCalled();
+    expect(current.hangUp).not.toHaveBeenCalled();
+    expect(joinGroupCall).not.toHaveBeenCalled();
+  });
+
+  test('is shown for a message or a link that names an earlier one', async() => {
+    const host = makeChatHost({...CALL, id: '555'});
+    const current = inVideoChat({chatId: CHAT_ID, id: '555'});
+    const rejoinWithInviteHash = vi.spyOn(groupCallsController, 'rejoinWithInviteHash').mockResolvedValue(undefined);
+
+    await AppImManager.prototype.joinGroupCall.call(host as any, PEER_ID, '123');
+    await joinCallFromLink(host, '123', 'speaker');
+
+    expect(mocks.showOngoingCall.mock.calls).toEqual([[current], [current]]);
+    expect(toastNew).not.toHaveBeenCalled();
+    // * the invite is to the earlier call
+    expect(rejoinWithInviteHash).not.toHaveBeenCalled();
+    expect(joinGroupCall).not.toHaveBeenCalled();
+  });
+
+  test('is shown when it is the stream the user watches already', async() => {
+    const host = makeChatHost(STREAM);
+    const current = watchStream();
+
+    await AppImManager.prototype.joinLiveStream.call(host as any, PEER_ID);
+    await AppImManager.prototype.joinGroupCall.call(host as any, PEER_ID, '123');
+
+    expect(mocks.showOngoingCall.mock.calls).toEqual([[current], [current]]);
+    expect(host.discardCurrentCall).not.toHaveBeenCalled();
+    expect(host.chooseJoinAsAndLeaveCurrentCall).not.toHaveBeenCalled();
+    expect(host.watchLiveStream).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['another chat', {chatId: 88 as ChatId, accountNumber: 0}],
+    ['this chat on another account', {chatId: CHAT_ID, accountNumber: 1}]
+  ])('is a call to join when the user is in the one of %s', async(_, {chatId, accountNumber}) => {
+    const host = makeChatHost(CALL);
+    inVideoChat({chatId, id: '123', accountNumber: getCurrentAccount() + accountNumber});
+
+    await AppImManager.prototype.joinGroupCall.call(host as any, PEER_ID);
+
+    expect(mocks.showOngoingCall).not.toHaveBeenCalled();
+    expect(host.chooseJoinAsAndLeaveCurrentCall).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('calling a person', () => {
   test('who is in a call with us already shows that call', async() => {
     const {host} = makeHost(CALL);

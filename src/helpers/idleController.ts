@@ -1,9 +1,9 @@
-import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import EventListenerBase from '@helpers/eventListenerBase';
 import {IS_PREVIEW} from '@config/debug';
 import {getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 
-const FOCUS_EVENT_NAME = IS_TOUCH_SUPPORTED ? 'touchstart' : 'mousemove';
+// * both: a laptop with a touch screen is used with a mouse too
+const POINTER_EVENT_NAMES = ['touchstart', 'mousemove'] as const;
 const DO_NOT_IDLE = IS_PREVIEW; // the preview window is never focused — don't let it look idle
 
 export class IdleController extends EventListenerBase<{
@@ -27,6 +27,15 @@ export class IdleController extends EventListenerBase<{
   };
   private onActive = () => {
     this.isIdle = false;
+  };
+  private onPointer = (e: Event) => {
+    // * a mouse passing over a window without the focus: no blur would follow to turn it idle again
+    if(e.type === 'mousemove' && !this.boundWindow.document.hasFocus()) {
+      return;
+    }
+
+    this.unbindPointer(this.boundWindow);
+    this.onActive();
   };
 
   constructor() {
@@ -67,19 +76,23 @@ export class IdleController extends EventListenerBase<{
     });
   }
 
+  private unbindPointer(win: Window) {
+    POINTER_EVENT_NAMES.forEach((name) => win.removeEventListener(name, this.onPointer));
+  }
+
   private bindWindow(win: Window, isSwitch: boolean) {
     const prev = this.boundWindow;
     if(prev) {
       prev.removeEventListener('blur', this.onBlur);
       prev.removeEventListener('focus', this.onActive);
-      prev.removeEventListener(FOCUS_EVENT_NAME, this.onActive);
+      this.unbindPointer(prev);
       prev.removeEventListener('keydown', this.onActive, {capture: true});
     }
 
     this.boundWindow = win;
     win.addEventListener('blur', this.onBlur);
     win.addEventListener('focus', this.onActive);
-    win.addEventListener(FOCUS_EVENT_NAME, this.onActive, {once: true, passive: true});
+    POINTER_EVENT_NAMES.forEach((name) => win.addEventListener(name, this.onPointer, {passive: true}));
     // * a key pressed is activity too: a page that started in the window in use hears of no focus, and used with
     // * the keyboard alone (a passcode typed) it would count as idle all along
     win.addEventListener('keydown', this.onActive, {once: true, passive: true, capture: true});

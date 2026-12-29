@@ -4832,6 +4832,9 @@ export default class ChatBubbles {
         return;
       }
 
+      // the second click of a double one, while the viewer the first one opened is not drawn yet
+      if((e as MouseEvent)?.detail > 1 && (window as any).appMediaViewer) return true;
+
       // A cross-chat search must page through its results only. Live messages and adjacent media in the open
       // chat don't belong to that list.
       const {isOtherChatsSearch} = this.chat;
@@ -5722,12 +5725,16 @@ export default class ChatBubbles {
     };
   }
 
-  private pollExtendedMediaMessages() {
-    // polled only for what can be seen, as tdesktop: not a chat another is opened over, a column a phone has left, nor a hidden tab
+  /** Polled only for what can be seen, as tdesktop: not a chat another is opened over, a column a phone has left, nor a hidden tab */
+  private isPollingPaused() {
     const {appImManager} = this.chat;
     const isOffScreen = appImManager.chats.includes(this.chat) &&
       (appImManager.chat !== this.chat || !appImManager.isChatColumnShown());
-    if(isOffScreen || getAppWindow().document.hidden) {
+    return isOffScreen || getAppWindow().document.hidden;
+  }
+
+  private pollExtendedMediaMessages() {
+    if(this.isPollingPaused()) {
       return;
     }
 
@@ -7442,7 +7449,7 @@ export default class ChatBubbles {
       const fetchReactions = () => {
         if(!middleware()) return;
 
-        const rendered = this.getRenderedHistory(undefined, true);
+        const rendered = this.isPollingPaused() ? [] : this.getRenderedHistory(undefined, true);
         const map: Map<PeerId, Set<number>> = new Map();
         for(const fullMid of rendered) {
           let message = this.chat.getMessage(fullMid);
@@ -14019,16 +14026,14 @@ export default class ChatBubbles {
       const stickerDiv = document.createElement('div');
       stickerDiv.classList.add(BASE_CLASS + '-sticker');
 
-      const middleware = this.getMiddleware();
-
       const promises = Promise.all([
-        this.managers.appStickersManager.getGreetingSticker(),
-        this.managers.appProfileManager.getProfile(message.peerId.toUserId())
+        this.managers.appStickersManager.getGreetingSticker().catch((): undefined => undefined),
+        Promise.resolve(this.managers.appProfileManager.getProfile(message.peerId.toUserId())).catch((): undefined => undefined)
       ]);
       await promises.then(async([doc, userFull]) => {
         if(!middleware()) return;
 
-        const intro = userFull.business_intro;
+        const intro = userFull?.business_intro;
         if(intro) {
           const lines = wrapBusinessIntroLines(intro);
           if(title) elements[elements.indexOf(title)] = lines.title;

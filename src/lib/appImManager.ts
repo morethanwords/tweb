@@ -41,6 +41,7 @@ import PeerTitle from '@components/peerTitle';
 import {PopupPeerCheckboxOptions} from '@components/popups/peer';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 import keepLeftToRight from '@helpers/dom/keepLeftToRight';
 import {setLinkHandler} from '@helpers/addAnchorListener';
 import openTextLinkMenu from '@helpers/dom/openTextLinkMenu';
@@ -123,7 +124,6 @@ import getChatMigratedTo from '@appManagers/utils/peers/getChatMigratedTo';
 import getForumLayout from '@appManagers/utils/chats/getForumLayout';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import findUpClassName from '@helpers/dom/findUpClassName';
-import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import NBSP from '@helpers/string/nbsp';
@@ -348,6 +348,19 @@ function getStatusWording(nodes: Iterable<Node>) {
 const EMOJI_INTERACTION_MIN_INTERVAL = 200;
 const EMOJI_INTERACTION_MAX_DELAY = 2000;
 const EMOJI_INTERACTION_MAX_EFFECTS = 3;
+
+/**
+ * The video chat or the live stream of the chat the user is in already, on this account, is shown: nothing is asked and
+ * nothing joined again (tdesktop Instance::activateCurrentCall)
+ */
+function showCurrentCallOfChat(chatId: ChatId, {accountNumber}: CallAccount) {
+  const {groupCall} = groupCallsController;
+  const currentCall = groupCall && groupCallsController.isCurrentGroupCall(groupCall) ? groupCall : rtmpCallsController.currentCall;
+  if(currentCall && currentCall.accountNumber === accountNumber && currentCall.chatId === chatId) {
+    showOngoingCall(currentCall);
+    return currentCall;
+  }
+}
 
 export class AppImManager extends EventListenerBase<{
   chat_changing: (details: {from: Chat, to: Chat}) => void,
@@ -689,10 +702,7 @@ export class AppImManager extends EventListenerBase<{
       const isVisible = parentElement.classList.contains(SPOILER_VISIBLE);
       if(!isVisible) {
         cancelEvent(e);
-
-        if(CLICK_EVENT_NAME !== 'click') {
-          window.addEventListener('click', cancelEvent, {capture: true, once: true});
-        }
+        cancelClickOrNextIfNotClick(e);
       }
 
       showTextSpoiler(parentElement, !isVisible);
@@ -2651,6 +2661,10 @@ export class AppImManager extends EventListenerBase<{
     const {managers} = account;
     return this.callTransitions.run(async() => {
       const chatId = peerId.toChatId();
+      if(showCurrentCallOfChat(chatId, account)) {
+        return;
+      }
+
       const hasRights = await managers.appChatsManager.hasRights(chatId, 'manage_call');
       if(groupCallId) {
         const groupCall = await managers.appGroupCallsManager.getGroupCallFull(groupCallId);
@@ -2918,6 +2932,10 @@ export class AppImManager extends EventListenerBase<{
     // the account the stream is watched on: the tab can switch to another while this waits its turn
     const account = captureCallAccount(this.managers);
     return this.callTransitions.run(async() => {
+      if(showCurrentCallOfChat(peerId.toChatId(), account)) {
+        return;
+      }
+
       await this.discardCurrentCall(peerId, 'Live');
       await this.watchLiveStream(peerId, account);
     });
@@ -2955,26 +2973,14 @@ export class AppImManager extends EventListenerBase<{
     const account = captureCallAccount(this.managers);
     return this.callTransitions.run(async() => {
       const chatId = peerId.toChatId();
-      const call = await account.managers.appGroupCallsManager.getRunningGroupCall(chatId, groupCallId).catch((err): undefined => {
-        // a chat that cannot be had is one with no call to join
-        this.log.warn('the call of a link', err);
-        return undefined;
-      });
-      if(!call) {
-        toastNew({langPackKey: 'VoiceChat.LinkInvalid'});
-        return;
-      }
-
-      // the call the user is in already, on this account: shown, nothing asked (tdesktop
-      // Instance::activateCurrentCall), and its speaker invite used when an admin keeps us muted there
-      const isThisCall = (instance: Pick<CallAccount, 'accountNumber'> & {chatId: ChatId}, id: GroupCallId) => {
-        return instance.accountNumber === account.accountNumber && instance.chatId === chatId && String(id) === String(call.id);
-      };
-
-      const groupCall = groupCallsController.groupCall;
-      if(groupCall && groupCallsController.isCurrentGroupCall(groupCall) && isThisCall(groupCall, groupCall.id)) {
-        showOngoingCall(groupCall);
-        if(inviteHash) {
+      // before the link's own call is looked for: an earlier call of the chat is not running any more
+      const currentCall = showCurrentCallOfChat(chatId, account);
+      if(currentCall) {
+        // its speaker invite is used when an admin keeps us muted there; a stream has no one to speak: tdesktop makes
+        // no speaker invite for one
+        const {groupCall} = groupCallsController;
+        const isSameCall = groupCallId === undefined || String(groupCallId) === String(groupCall?.id);
+        if(inviteHash && groupCall && currentCall === groupCall && isSameCall) {
           await groupCallsController.rejoinWithInviteHash(groupCall, inviteHash).catch((err) => {
             this.log.error('rejoin with the invite of a link', err);
           });
@@ -2982,10 +2988,13 @@ export class AppImManager extends EventListenerBase<{
         return;
       }
 
-      // a stream has no one to speak: tdesktop makes no speaker invite for one
-      const liveCall = rtmpCallsController.currentCall;
-      if(liveCall && isThisCall(liveCall, liveCall.call.id)) {
-        showOngoingCall(liveCall);
+      const call = await account.managers.appGroupCallsManager.getRunningGroupCall(chatId, groupCallId).catch((err): undefined => {
+        // a chat that cannot be had is one with no call to join
+        this.log.warn('the call of a link', err);
+        return undefined;
+      });
+      if(!call) {
+        toastNew({langPackKey: 'VoiceChat.LinkInvalid'});
         return;
       }
 
@@ -4690,12 +4699,13 @@ export class AppImManager extends EventListenerBase<{
     const dooo = async(chatFull: ChatFull) => {
       let [subtitle, onlinesResult] = await Promise.all([
         getChatMembersString(chatId, undefined, undefined, undefined, chatFull),
-        this.managers.acknowledged.appProfileManager.getOnlines(chatId)
+        managers.acknowledged.appProfileManager.getOnlines(chatId)
       ]);
 
       return {
         cached: onlinesResult.cached,
-        result: onlinesResult.result.then((onlines) => {
+        // * the number of members is shown even when that of those online is refused
+        result: onlinesResult.result.catch(() => 0).then((onlines) => {
           if(onlines > 1) {
             const span = document.createElement('span');
 

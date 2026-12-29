@@ -134,6 +134,7 @@ export default class TTip {
     if(!this.tooltipOnHover) {
       this.drag = new TDrag({
         $el: this.$canvas,
+        listenerSetter: this.opts.chart.listenerSetter,
         onDragStart: (params) => {
           this.canvasPos = getElemPagePos(this.$canvas);
           this.dx = params.pageX - this.canvasPos.x;
@@ -240,6 +241,13 @@ export default class TTip {
     });
 
     delete this.detailCallbacks;
+  }
+
+  destroy() {
+    this.abortDetailCallbacks();
+    clearTimeout(this.showTimeout);
+    clearTimeout(this.bodyTimeout);
+    getOverlayRoot().removeEventListener('click', this.onBodyClick);
   }
 
   onTipClick = (e: Event) => {

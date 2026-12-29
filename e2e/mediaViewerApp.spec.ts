@@ -778,6 +778,20 @@ test.describe('the media viewer', () => {
     expect(opened, 'what the slide shows until the video plays').toEqual(['a picture']);
   });
 
+  test('a double click on a photo still being prepared opens one viewer', async({page}) => {
+    const {photo} = await openChatPhoto(page);
+    await page.evaluate(() => {
+      const decode = HTMLImageElement.prototype.decode;
+      HTMLImageElement.prototype.decode = async function(this: HTMLImageElement) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return decode.call(this);
+      };
+    });
+    await page.mouse.click(photo.x, photo.y, {clickCount: 2});
+    await expect(page.locator(`${VIEWER} .media-viewer-mover.center`)).toHaveCount(1);
+    await expect(page.locator('.media-viewer-whole')).toHaveCount(1);
+  });
+
   // The player's M is M alone: held with Cmd it minimizes the window on a Mac, which the player took for itself and muted the video.
   test('leaves M held with Ctrl, Cmd or Alt to the browser, and takes it alone', async({page}) => {
     await openInViewer(page, await findVideo(page));

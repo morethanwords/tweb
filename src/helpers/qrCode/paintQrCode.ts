@@ -1,3 +1,4 @@
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import pause from '@helpers/schedulers/pause';
 import textToSvgURL from '@helpers/textToSvgURL';
 
@@ -32,9 +33,13 @@ const logoUrlCache = new Map<string, Promise<string>>();
 function getLogoUrl(logoColor: string): Promise<string> {
   let url = logoUrlCache.get(logoColor);
   if(!url) {
-    url = fetch('assets/img/logo_padded.svg')
-    .then((res) => res.text())
-    .then((text) => textToSvgURL(text.replace(/(fill:).+?(;)/, `$1${logoColor}$2`)));
+    url = forgetFailedRequest(
+      fetch('assets/img/logo_padded.svg')
+      .then((res) => res.ok ? res.text() : Promise.reject(new Error(`QR logo: ${res.status}`)))
+      .then((text) => textToSvgURL(text.replace(/(fill:).+?(;)/, `$1${logoColor}$2`))),
+      () => logoUrlCache.get(logoColor),
+      () => logoUrlCache.delete(logoColor)
+    );
     logoUrlCache.set(logoColor, url);
   }
   return url;

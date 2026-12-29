@@ -3,6 +3,7 @@ import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import noop from '@helpers/noop';
+import rootScope from '@lib/rootScope';
 import type {Photo} from '@layer';
 
 const base = vi.hoisted(() => ({thumbnail: undefined as Promise<void> | undefined}));
@@ -11,6 +12,14 @@ vi.mock('@components/mediaViewer/base', () => ({
   default: class AppMediaViewerBase {
     public setMoverPromise: Promise<void>;
     public target: {element?: HTMLElement, photoId?: string};
+    public buttons = {delete: document.createElement('button')};
+    public content = {};
+    protected setBtnMenuToggle() {}
+    protected setListeners() {}
+    public close() {}
+
+    constructor(public listLoader: object) {}
+
     protected isAskedTooLate() {
       return false;
     }
@@ -78,4 +87,41 @@ test.each([
   expect(getPhoto.mock.calls.map(([id]) => id)).toEqual(['a']);
   expect(viewer.target.photoId).toBe('a');
   expect(viewer.photoActions).toEqual({photoId: 'a'});
+});
+
+test.each([
+  ['the public photo is taken off the profile, not out of the photos', 'public', 'public', {cleared: 1, deleted: []}],
+  ['the public photo set since the viewer opened stays', 'public', 'newer', {cleared: 0, deleted: [[['public']]]}],
+  ['any other photo of one\'s own is deleted', 'other', 'public', {cleared: 0, deleted: [[['other']]]}]
+])('%s', async(_, photoId, publicPhotoId, expected) => {
+  rootScope.myId = (1 as UserId).toPeerId();
+  const appProfileManager = {
+    // * the kept profile is minutes behind what another device did
+    getProfile: async(_id: UserId, override?: boolean) => ({fallback_photo: {id: override ? publicPhotoId : 'public'}}),
+    clearFallbackProfilePhoto: vi.fn(async() => {}),
+    deletePhotos: vi.fn(async(_ids: string[]) => {})
+  };
+  const viewer = Object.assign(new AppMediaViewerAvatar(rootScope.myId, 'public') as any, {managers: {appProfileManager}, target: {photoId}});
+
+  await viewer.onDeleteClick();
+
+  expect({
+    cleared: appProfileManager.clearFallbackProfilePhoto.mock.calls.length,
+    deleted: appProfileManager.deletePhotos.mock.calls
+  }).toEqual(expected);
+});
+
+test.each([
+  ['an earlier photo of one\'s bot is not offered to be deleted: that would take off the current one', 'a', true],
+  ['the current photo of one\'s bot is', 'b', false]
+] as const)('%s', async(_, photoId, hidden) => {
+  rootScope.myId = (2 as UserId).toPeerId();
+  const {viewer, resolvePhoto, showThumbnail} = setup();
+  viewer.openMedia({photoId});
+  await resolvePhoto(photoId);
+  showThumbnail();
+  await pause(0);
+
+  expect(viewer.buttons.delete.classList.contains('hide')).toBe(hidden);
+  expect(viewer.canDeletePhoto).toBe(!hidden);
 });

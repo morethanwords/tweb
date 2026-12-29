@@ -152,14 +152,42 @@ describe('AppCallsManager call_update routing', () => {
     ]);
     const {dispatchEvent, manager} = makeManager();
 
-    manager.saveCall(requested());
+    manager.saveCall({...requested(), pFlags: {video: true}});
 
     expect(mocks.invokeVoid).toHaveBeenCalledTimes(1);
     expect(mocks.invokeVoid).toHaveBeenCalledWith('callNotification', expect.objectContaining({
       callId: CALL_ID,
-      accountNumber: ACCOUNT
+      accountNumber: ACCOUNT,
+      video: true
     }), 'other');
     expect(dispatchEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('the tab an incoming call rings in', () => {
+  const makeTab = (source: string, idleStartTime: number, state: object = {}) => ({
+    source,
+    state: {id: 1, accountNumber: 1, idleStartTime, ...state}
+  });
+
+  const ringsIn = (...tabs: ReturnType<typeof makeTab>[]) => {
+    mocks.getTabs.mockReset().mockReturnValue(tabs);
+    mocks.invokeVoid.mockReset();
+    makeCallsManager({accountNumber: 1}).manager.saveCall({_: 'phoneCallRequested', pFlags: {}, id: '900', admin_id: '5', date: 1} as any);
+    expect(mocks.invokeVoid).toHaveBeenCalledOnce();
+    const [name, , source] = mocks.invokeVoid.mock.calls[0];
+    return [name, source];
+  };
+
+  it('is the one left last when none is in use', () => {
+    expect(ringsIn(makeTab('morning', 1000), makeTab('minute ago', 2000))).toEqual(['event', 'minute ago']);
+  });
+
+  it('is the one left last among those of other accounts when none shows the account', () => {
+    expect(ringsIn(
+      makeTab('morning', 1000, {accountNumber: 2}),
+      makeTab('minute ago', 2000, {accountNumber: 3})
+    )).toEqual(['callNotification', 'minute ago']);
   });
 });
 

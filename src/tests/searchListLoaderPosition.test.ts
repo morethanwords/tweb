@@ -4,7 +4,7 @@ import '@helpers/peerIdPolyfill';
 vi.mock('@lib/rootScope', () => ({
   default: {addEventListener: () => {}, removeEventListener: () => {}}
 }));
-vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {isForum: () => false, isBotforum: () => false}}));
 
 import SearchListLoader from '@helpers/searchListLoader';
 
@@ -152,6 +152,20 @@ describe('SearchListLoader places', () => {
     (loader as any).onHistoryDelete({peerId: PEER_ID, msgs: new Set([RESULTS[0]])});
     expect(await pending).toBeUndefined();
     expect(loader.getPosition(loader.current!)).toBeUndefined();
+  });
+});
+
+describe('SearchListLoader and a message that has just come', () => {
+  it.each([
+    ['takes it when it searches the chat', undefined, [170]],
+    ['leaves it when it was opened for its own items alone', false, []]
+  ])('%s', async(_name, useSearch, expected) => {
+    const {loader} = createLoader(true);
+    loader.setSearchContext({peerId: PEER_ID, inputFilter: {_: 'inputMessagesFilterEmpty'}, useSearch} as any);
+    (loader as any).loadedAllUp = true;
+
+    await (loader as any).onHistoryMultiappend(message(170));
+    expect(loader.next.map(({mid}) => mid)).toEqual(expected);
   });
 });
 

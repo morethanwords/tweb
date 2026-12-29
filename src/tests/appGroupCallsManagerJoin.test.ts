@@ -1053,18 +1053,24 @@ describe('AppGroupCallsManager participant fetch generations and versions', () =
     expect(cachedCall.pFlags.join_muted).toBe(true);
   });
 
-  it('keeps what this account may do in a call over an update that is the same for everyone', () => {
+  it('keeps the account\'s own place in a call when the server sends it without one (min)', () => {
     const manager = makeManager({apiResponse: buildUpdatesReply(null)});
-    const call = activeGroupCall('min-call', 'hash');
-    call.pFlags = {creator: true, can_change_messages_enabled: true, messages_enabled: true};
-    manager.saveGroupCall(call);
+    const own = activeGroupCall('min', 'hash');
+    Object.assign(own.pFlags, {creator: true, can_change_messages_enabled: true, schedule_start_subscribed: true, messages_enabled: true, join_muted: true});
+    own.invite_link = 'https://t.me/call/slug';
+    manager.saveGroupCall(own);
 
-    manager.saveGroupCall({...activeGroupCall('min-call', 'hash'), version: 2, pFlags: {min: true}});
-    expect(manager.getGroupCall('min-call')).toMatchObject({pFlags: {creator: true, can_change_messages_enabled: true}});
-    expect((manager.getGroupCall('min-call') as GroupCall.groupCall).pFlags.messages_enabled).toBeUndefined();
+    const min = activeGroupCall('min', 'hash');
+    min.pFlags.min = true;
+    min.title = 'New title';
+    const saved = manager.saveGroupCall(min) as GroupCall.groupCall;
+    expect(saved).toMatchObject({title: 'New title', invite_link: 'https://t.me/call/slug'});
+    expect(saved.pFlags).toMatchObject({creator: true, can_change_messages_enabled: true, schedule_start_subscribed: true});
+    expect(saved.pFlags.min).toBeFalsy();
+    expect(saved.pFlags.messages_enabled).toBeFalsy();
 
-    manager.saveGroupCall({...activeGroupCall('min-call', 'hash'), version: 3, pFlags: {}});
-    expect((manager.getGroupCall('min-call') as GroupCall.groupCall).pFlags).toEqual({});
+    manager.saveGroupCall(activeGroupCall('min', 'hash'));
+    expect(saved.pFlags.creator).toBeFalsy();
   });
 
   it('does not invalidate the main participant generation for presentation join or leave', async() => {
@@ -1338,6 +1344,18 @@ describe('AppGroupCallsManager accepted termination cleanup', () => {
   const acceptedTerminationCases = mutationCases.slice(0, 3);
   const directUpdateProcessingCases = mutationCases.slice(3);
 
+  it.each([
+    ['is done when the server has no presentation of ours', 'PARTICIPANT_PRESENTATION_MISSING', true],
+    ['fails when the server refuses it', 'GROUPCALL_FORBIDDEN', false]
+  ])('a presentation leave %s', async(_name, type, isDone) => {
+    const manager = makeManager({apiResponse: buildUpdatesReply(null)});
+    (manager as any).apiManager.invokeApi.mockRejectedValue({type});
+    const leaving = manager.leaveGroupCallPresentation({_: 'inputGroupCall', id: 'gone', access_hash: 'gone-hash'});
+
+    if(isDone) await expect(leaving).resolves.toBeUndefined();
+    else await expect(leaving).rejects.toEqual({type});
+  });
+
   it('does not report an accepted presentation leave as rejected when update processing fails', async() => {
     const processingError = new Error('local presentation update processing failed');
     const manager = makeManager({
@@ -1511,6 +1529,18 @@ describe('AppGroupCallsManager participant rows', () => {
     expect(cached.pFlags.muted_by_you).toBe(true);
     expect(cached.pFlags.volume_by_admin).toBeUndefined();
     expect(cached.volume).toBe(5000);
+  });
+
+  it('knows our own row when a min one arrives', () => {
+    const manager = makeManager({apiResponse: buildUpdatesReply(null)});
+    manager.saveGroupCall(activeGroupCall('rows', 'hash'));
+    manager.saveApiParticipant('rows', groupCallParticipant(42, 200, true));
+
+    manager.saveApiParticipant('rows', minRow(42, {source: 200, pFlags: {muted: true}}));
+
+    const cached = manager.getCachedParticipants('rows').get(42 as PeerId)!;
+    expect(cached.pFlags.muted).toBe(true);
+    expect(cached.pFlags.self).toBe(true);
   });
 
   it('applies an admin-set volume from a min row and lets a full row replace the personal fields', () => {

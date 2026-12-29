@@ -423,6 +423,7 @@ export default class GroupCallParticipantsElement {
   private contextMenu: GroupCallParticipantContextMenu;
   private managers: AppManagers;
   private scrollable: Scrollable;
+  private scrollableLoader: ScrollableLoader;
   private destroyed = false;
   private instanceGeneration = 0;
   private rowMutationGeneration = 0;
@@ -500,7 +501,7 @@ export default class GroupCallParticipantsElement {
       current.filter((peerId) => reassert || !previousSet.has(peerId)).forEach((peerId) => this.refreshRow(peerId));
     });
 
-    const scrollableLoader = new ScrollableLoader({
+    this.scrollableLoader = new ScrollableLoader({
       scrollable,
       getPromise: () => {
         return this.managers.appGroupCallsManager.getGroupCallParticipants(this.instance.id).then(({participants, isEnd}) => {
@@ -573,6 +574,8 @@ export default class GroupCallParticipantsElement {
 
       if(has) {
         this.sortedList.delete(peerId);
+        // the list may have been replaced with its first page
+        this.scrollableLoader.rearm();
       }
 
       return Promise.resolve();

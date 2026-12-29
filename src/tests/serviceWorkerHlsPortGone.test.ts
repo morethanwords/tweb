@@ -46,6 +46,17 @@ describe('a stream request to the MTProto worker of a tab that went', () => {
     invoke.mockRestore();
   });
 
+  test('asked for again while it waits, is not put together twice', async() => {
+    const {fetchAndConcatFileParts} = await import('@lib/hls/fetchAndConcatFileParts');
+    const invoke = vi.spyOn(serviceMessagePort, 'invoke').mockResolvedValue({bytes: new Uint8Array(1)} as any);
+    const params = {docId: '2', dcId: 2, accountNumber: 1 as const};
+    const ranges = [0, 1].map((idx) => ({offset: idx * 1024 * 1024, limit: 1024 * 1024}));
+    const [first, retry] = await Promise.all([1, 2].map(() => fetchAndConcatFileParts(params, ranges)));
+    expect(first.length).toBe(2);
+    expect(retry).toBe(first);
+    invoke.mockRestore();
+  });
+
   test('gives the player an error for a quality file, not a response that never comes', async() => {
     const {onHlsQualityFileFetch} = await import('@lib/hls/onHlsQualityFileFetch');
     const invoke = vi.spyOn(serviceMessagePort, 'invoke');

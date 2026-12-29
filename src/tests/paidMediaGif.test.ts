@@ -92,6 +92,20 @@ describe('paid media gif sending', () => {
     expect(sent.media.extended_media[0]._).toBe('inputMediaDocument');
   }, 60000);
 
+  it('keeps a silent video of a free album a video', async() => {
+    const {managers, peerId, makeFile, waitFor} = await setup();
+
+    managers.appMessagesManager.sendGrouped({
+      peerId,
+      isMedia: true,
+      sendFileDetails: [1, 2].map((n) => ({file: makeFile(`free${n}.mp4`), noSound: true, width: 64, height: 64, duration: 1}))
+    });
+
+    const uploaded = await waitFor('messages.uploadMedia');
+    expect(uploaded.media._).toBe('inputMediaUploadedDocument');
+    expect(uploaded.media.pFlags.nosound_video).toBe(true);
+  }, 60000);
+
   it('sends a paid album with gifs as silent videos', async() => {
     const {managers, peerId, makeFile, waitFor} = await setup();
 

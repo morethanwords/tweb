@@ -22,6 +22,22 @@ const manager = rootScope.managers.appStoriesManager as any;
 const story = (id: number) => ({_: 'storyItem', id, date: id, pFlags: {}} as any);
 type Page = {count: number, stories: any[]};
 
+describe('stories of a profile', () => {
+  it('are shown when only the albums are refused', async() => {
+    const onLoad = vi.fn();
+    const {store: [state, actions], dispose} = createRoot((dispose) => ({store: createStoriesStore({peerId: 1 as PeerId, pinned: true, manualLoad: true, onLoad}), dispose}));
+
+    manager.getPinnedStories.mockResolvedValueOnce({count: 1, stories: [story(1)]});
+    manager.getAlbums.mockRejectedValueOnce({type: 'PEER_ID_INVALID'});
+    await actions.load();
+
+    expect(state.ready).toBe(true);
+    expect(state.peers[0].stories).toHaveLength(1);
+    expect(onLoad).toHaveBeenCalledWith(true);
+    dispose();
+  });
+});
+
 describe('stories of a profile album', () => {
   it('a late page of the album left does not land in the album shown', async() => {
     const {store: [state, actions], dispose} = createRoot((dispose) => ({store: createStoriesStore({peerId: 1 as PeerId, pinned: true, manualLoad: true}), dispose}));

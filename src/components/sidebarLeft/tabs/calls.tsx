@@ -272,11 +272,14 @@ const Calls = () => {
       }
 
       addMessages(found.filter(isCallLogMessage));
+      return true;
     }, (error) => {
       log.error('loading the call log failed', error);
     }).finally(() => {
       loading = false;
-      if(!loaded()) {
+    }).then((isLoaded) => {
+      // * after a refusal only the next scroll asks again: asked right here, it would repeat without end
+      if(isLoaded && !loaded()) {
         tab.scrollable.checkForTriggers();
       }
     });
@@ -349,7 +352,7 @@ const Calls = () => {
     loadMore();
 
     // The first page is collected by the slider, so it resolves while the tab
-    // is still off screen — the `checkForTriggers` in `loadMore`'s `finally`
+    // is still off screen — the `checkForTriggers` at the end of `loadMore`
     // then measures a scrollable of zero height and fires nothing. Without
     // this kick a first page too short to overflow would never load a second.
     tab.shown.then(() => {

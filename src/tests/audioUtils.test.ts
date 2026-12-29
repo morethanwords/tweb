@@ -433,5 +433,24 @@ describe('audio tags and track documents', () => {
       expect(inputMedia.thumb).toMatchObject({id: 'cover'});
       expect(inputMedia.video_cover).toBeUndefined();
     });
+
+    test.each([true, undefined])('a video put in place of another is kept one without sound only in an album (%s)', async(isGroupedItem) => {
+      const {manager} = makeManager();
+      Object.assign(manager as any, {
+        apiFileManager: {upload: async() => ({_: 'inputFile', id: 'video', parts: 1, name: 'video', md5_checksum: ''})}
+      });
+      const inputMedia = await manager.uploadMediaFile({
+        peerId: (42 as UserId).toPeerId(false),
+        file: new File(['video'], 'video.mp4', {type: 'video/mp4'}),
+        uploadingFileName: 'video',
+        fileType: 'video/mp4',
+        apiFileName: 'video.mp4',
+        attachType: 'video',
+        attributes: [],
+        actionName: 'sendMessageUploadVideoAction',
+        isGroupedItem
+      }) as InputMedia.inputMediaUploadedDocument;
+      expect(inputMedia.pFlags.nosound_video).toBe(isGroupedItem);
+    });
   });
 });

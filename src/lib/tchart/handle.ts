@@ -27,6 +27,7 @@ export default class THandle {
 
     this.drag = new TDrag({
       $el: this.$canvas,
+      listenerSetter: this.opts.chart.listenerSetter,
       onDragStart: (params) => {
         this.canvasPos = getElemPagePos(this.$canvas);
         const dx = params.pageX - this.canvasPos.x;

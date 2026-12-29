@@ -5,6 +5,7 @@ import pause from '@helpers/schedulers/pause';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
 import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
+import {ChatType} from '@components/chat/chatType';
 import type {ConfirmedPaymentResult} from '@components/chat/paidMessagesInterceptor';
 import type {PopupStarsOptions} from '@components/popups/stars';
 import type {InputMedia, Message, PaymentsStarsStatus, User} from '@layer';
@@ -416,6 +417,9 @@ describe('The tab\'s held-back stars', () => {
     fake.rootScope.dispatchEvent('stars_balance', {balance: 90, fulfilledReservedStars: {[first]: 10}, ton: false});
 
     expect(stars()).toBe(80);
+
+    fake.rootScope.dispatchEvent('stars_balance', {balance: 10.3, ton: false});
+    expect(stars()).toBe(0.3);
   });
 });
 
@@ -489,7 +493,8 @@ describe('Stars held back in one tab of the account', () => {
 
   async function openPayingTab(
     repay: RepayRequestHandler,
-    confirm = (id: number, result: ConfirmedPaymentResult) => Promise.resolve(repay.confirmRepayRequest(id, result))
+    confirm = (id: number, result: ConfirmedPaymentResult) => Promise.resolve(repay.confirmRepayRequest(id, result)),
+    type = ChatType.Chat
   ) {
     const tab = await openTab();
     const {registerHotReloadGuard} = await import('@lib/solidjs/hotReloadGuardProvider');
@@ -500,7 +505,7 @@ describe('Stars held back in one tab of the account', () => {
     const peerId = (2 as UserId).toPeerId(false);
     tab.rootScope.managers.appStateManager = {getState: async() => ({trustedPaidMessagePrices: {[peerId]: 100}})};
     const sendQueuedPaidMessages = vi.fn();
-    const interceptor = new PaidMessagesInterceptor({peerId, starsAmount: 100} as any, {
+    const interceptor = new PaidMessagesInterceptor({peerId, type, starsAmount: 100} as any, {
       appMessagesManager: {
         confirmRepayRequest: confirm,
         sendQueuedPaidMessages,
@@ -540,6 +545,34 @@ describe('Stars held back in one tab of the account', () => {
 
     expect(typeof await interceptor.prepareStarsForPayment(1)).toBe('symbol');
     expect(showStarsPopup).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['go with the message when more were bought on another device', 500, 0],
+    ['are offered when the server has no more of them', 100, 1]
+  ])('fewer than its price, as far as the tab knows, %s', async(_, server, offers) => {
+    const {interceptor, rootScope, showStarsPopup} = await openPayingTab(makeRepay().repay);
+    confirmationPopup.mockReset().mockResolvedValue(false);
+    rootScope.managers.appPaymentsManager.getStarsStatus = async() => starsStatus(server);
+    vi.useFakeTimers();
+
+    try {
+      const paid = await interceptor.prepareStarsForPayment(3);
+      expect(showStarsPopup).toHaveBeenCalledTimes(offers);
+      if(offers) expect(typeof paid).toBe('symbol');
+      else expect(paid).toMatchObject({starsAmount: 100});
+      (interceptor as any).pendingUndoableMessage.abort();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a reply to a story, whose Undo nobody would see, goes at once', async() => {
+    const {interceptor, pending} = await openPayingTab(makeRepay().repay, undefined, ChatType.Stories);
+
+    expect(await interceptor.prepareStarsForPayment(1)).toMatchObject({starsAmount: 100, canUndo: false});
+    expect(pending.size).toBe(0);
+    interceptor.dispose();
   });
 
   it('a price raised over the one trusted is asked about again', async() => {

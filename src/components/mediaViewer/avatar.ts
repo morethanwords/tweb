@@ -126,7 +126,11 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
     }
 
     if(peerId === rootScope.myId) {
-      await managers.appProfileManager.deletePhotos([photoId as string]);
+      // as in tdlib: photos.deletePhotos does not remove the public photo. The request names no photo: one set since is not to go for it
+      const isPublic = photoId === this.fallbackPhotoId &&
+        (await managers.appProfileManager.getProfile(peerId.toUserId(), true)).fallback_photo?.id === photoId;
+      if(isPublic) await managers.appProfileManager.clearFallbackProfilePhoto();
+      else await managers.appProfileManager.deletePhotos([photoId as string]);
     } else if(peerId.isUser()) {
       await managers.appProfileManager.clearBotProfilePhoto(peerId.toUserId());
     } else {

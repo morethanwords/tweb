@@ -23,7 +23,7 @@ import {
   getUpdatesList,
   groupCallToInput
 } from '@lib/calls/helpers/groupCallUpdates';
-import {toTelegramSource} from '@lib/calls/utils';
+import {fromTelegramSource, toTelegramSource} from '@lib/calls/utils';
 import {CONFERENCE_PREVIEW_PARTICIPANTS_LIMIT, GROUP_CALL_PARTICIPANTS_LOAD_LIMIT} from '@lib/calls/constants';
 import pause from '@helpers/schedulers/pause';
 import filterUnique from '@helpers/array/filterUnique';
@@ -65,12 +65,12 @@ const MAX_CONFERENCE_ROSTER_PAGES = 20;
 const MAX_RTMP_STATE_MIGRATIONS = 3;
 // Match tdesktop's `kMaxInvitePerSlice` for `phone.inviteToGroupCall`.
 const MAX_INVITES_PER_REQUEST = 10;
-// what a `min` call leaves out, being the same for everyone (Android's TlUtils.applyGroupCallUpdate)
-const VIEWER_FLAGS = ['creator', 'can_change_join_muted', 'can_start_video', 'can_change_messages_enabled'] as const;
 
 // a `min` row carries no muted_by_you / volume for THIS viewer: keep the local ones (replacing the row wholesale reset a local mute and volume)
 function keepPersonalFieldsFromCachedParticipant(cached: GroupCallParticipant, min: GroupCallParticipant) {
   const {pFlags} = min;
+  // nor whether it is ours, and an admin's mute would not reach the microphone; another source is this account joining elsewhere (TDLib)
+  if(cached.pFlags.self && cached.source === min.source) pFlags.self = true;
   if(cached.pFlags.muted_by_you) pFlags.muted_by_you = true;
   else delete pFlags.muted_by_you;
   if(cached.pFlags.volume_by_admin) pFlags.volume_by_admin = true;
@@ -227,15 +227,24 @@ export class AppGroupCallsManager extends AppManager {
     const promise = (async() => {
       for(let attempt = 0; attempt < 2; ++attempt) {
         const generation = this.getParticipantFetchGeneration(id);
-        let result: PhoneGroupParticipants;
+        // * the first page replaces the list, and may lack somebody heard now
+        const unmutedSources = groupCall.participants_count > GROUP_CALL_PARTICIPANTS_LOAD_LIMIT ?
+          [...this.getCachedParticipants(id).values()]
+          .filter(({pFlags}) => !pFlags.muted && !pFlags.self)
+          .map(({source}) => fromTelegramSource(source)) :
+          [];
+        let result: PhoneGroupParticipants, unmuted: GroupCallParticipant[];
         try {
-          result = await this.apiManager.invokeApi('phone.getGroupParticipants', {
-            call: this.getGroupCallInput(id),
-            ids: [],
-            sources: [],
-            offset: '',
-            limit: GROUP_CALL_PARTICIPANTS_LOAD_LIMIT
-          });
+          [result, unmuted] = await Promise.all([
+            this.apiManager.invokeApi('phone.getGroupParticipants', {
+              call: this.getGroupCallInput(id),
+              ids: [],
+              sources: [],
+              offset: '',
+              limit: GROUP_CALL_PARTICIPANTS_LOAD_LIMIT
+            }),
+            this.getGroupCallParticipantsBySources(id, unmutedSources)
+          ]);
         } catch(err) {
           this.log.warn('participants resync after dropped update failed', {id}, err);
           return;
@@ -254,7 +263,12 @@ export class AppGroupCallsManager extends AppManager {
         this.saveParticipantVersion(id, result.version);
         this.appChatsManager.saveApiChats(result.chats);
         this.appUsersManager.saveApiUsers(result.users);
-        this.saveApiParticipants(id, result.participants);
+        const participants = [...result.participants, ...unmuted];
+        this.saveApiParticipants(id, participants);
+        // * those who left in the updates missed are in no row; the rest of a long list is loaded again by its scroll
+        this.dropAbsentParticipants(id, new Set(participants.map(({peer}) => getPeerId(peer))));
+        this.nextOffsets.set(id, result.participants.length >= result.count ? '' : result.next_offset);
+        this.setParticipantsCount(id, result.count);
         return;
       }
     })().finally(() => {
@@ -291,6 +305,15 @@ export class AppGroupCallsManager extends AppManager {
     if(groupCall._ === 'groupCallDiscarded') return;
     if(groupCall._ === 'groupCall' && update.version > groupCall.version) {
       groupCall.version = update.version;
+    }
+
+    // * those who are not in the loaded part of the list leave too; the same update again has counted them already
+    if(groupCall._ === 'groupCall' && (currentVersion === undefined || update.version > currentVersion)) {
+      const cached = this.getCachedParticipants(call.id);
+      const unknownLeft = update.participants.filter(({pFlags, peer}) => pFlags.left && !cached.has(getPeerId(peer))).length;
+      if(unknownLeft && groupCall.participants_count > 0) {
+        this.setParticipantsCount(call.id, Math.max(0, groupCall.participants_count - unknownLeft));
+      }
     }
 
     this.saveApiParticipants(call.id, update.participants);
@@ -547,7 +570,7 @@ export class AppGroupCallsManager extends AppManager {
 
   public async getGroupCallFull(id: GroupCallId, override?: boolean): Promise<GroupCall> {
     const call = this.getGroupCall(id);
-    if(call && call._ !== 'inputGroupCall' && !override) {
+    if(call && call._ !== 'inputGroupCall' && !(call._ === 'groupCall' && call.pFlags.min) && !override) {
       return call;
     }
 
@@ -612,6 +635,16 @@ export class AppGroupCallsManager extends AppManager {
     };
   }
 
+  /** A `min` call says nothing of the account's own place in it (the flags Android keeps), and any may leave out what has not changed. */
+  private keepOwnCallFields(oldCall: GroupCall.groupCall, call: GroupCall.groupCall) {
+    call.stream_dc_id ??= oldCall.stream_dc_id;
+    if(!call.pFlags.min || oldCall.pFlags.min) return;
+
+    const {can_change_join_muted, can_start_video, creator, can_change_messages_enabled, schedule_start_subscribed} = oldCall.pFlags;
+    Object.assign(call.pFlags, {can_change_join_muted, can_start_video, creator, can_change_messages_enabled, schedule_start_subscribed, min: undefined});
+    call.invite_link ??= oldCall.invite_link;
+  }
+
   public saveGroupCall(call: MyGroupCall, peerId?: PeerId) {
     const oldCall = this.groupCalls.get(call.id);
     if(call._ === 'groupCall' && oldCall && this.isParticipantVersionOlder(call.id, call.version)) {
@@ -623,10 +656,8 @@ export class AppGroupCallsManager extends AppManager {
     if(call._ === 'groupCallDiscarded' && oldCall?._ !== 'groupCallDiscarded') {
       this.invalidateParticipantFetches(call.id);
     }
-    if(call._ === 'groupCall' && call.pFlags.min && oldCall?._ === 'groupCall') {
-      for(const flag of VIEWER_FLAGS) {
-        if(oldCall.pFlags[flag]) call.pFlags[flag] = true;
-      }
+    if(call._ === 'groupCall' && oldCall?._ === 'groupCall') {
+      this.keepOwnCallFields(oldCall, call);
     }
     const shouldUpdate = call._ !== 'inputGroupCall' && (!oldCall || oldCall._ !== 'groupCallDiscarded');
     if(oldCall) {
@@ -908,8 +939,6 @@ export class AppGroupCallsManager extends AppManager {
       this.log.warn('conference roster walk did not complete', {id, pages: MAX_CONFERENCE_ROSTER_PAGES, got: normalizedParticipants.length});
     }
 
-    const cached = this.getCachedParticipants(id);
-
     // `left` rows are not roster membership (the chain, not the SFU, is the access list): counting one hides whoever it names. A peer's LAST row decides, rows apply in order
     const lastRows = new Map<string, GroupCallParticipant>();
     for(const participant of normalizedParticipants) {
@@ -925,27 +954,35 @@ export class AppGroupCallsManager extends AppManager {
 
     // only safe on a complete roster: with a truncated one "absent" means "on a page we never got"
     if(complete) {
-      // snapshot the entries first (saveApiParticipant mutates the map); identify ourselves by IDENTITY, not by the server's pFlags.self, or a row without it would make us synthesise a `left` for ourselves
-      for(const [peerId, participant] of [...cached]) {
-        if(peerId === selfPeerId || participant.pFlags.self || freshPeerIds.has(peerId)) {
-          continue;
-        }
-
-        this.saveApiParticipant(id, {
-          ...participant,
-          pFlags: {...participant.pFlags, left: true}
-        });
-      }
+      this.dropAbsentParticipants(id, freshPeerIds);
     }
 
+    this.setParticipantsCount(id, count);
 
-    // the server count is authoritative: polls carry no `just_joined`
-    if(groupCall.participants_count !== count) {
+    return {complete, userIds: freshUserIds};
+  }
+
+  private dropAbsentParticipants(id: GroupCallId, presentPeerIds: Set<PeerId>): void {
+    // snapshot the entries first (saveApiParticipant mutates the map); identify ourselves by IDENTITY, not by the server's pFlags.self, or a row without it would make us synthesise a `left` for ourselves
+    for(const [peerId, participant] of [...this.getCachedParticipants(id)]) {
+      if(peerId === this.rootScope.myId || participant.pFlags.self || presentPeerIds.has(peerId)) {
+        continue;
+      }
+
+      this.saveApiParticipant(id, {
+        ...participant,
+        pFlags: {...participant.pFlags, left: true}
+      });
+    }
+  }
+
+  // the server count is authoritative: polls carry no `just_joined`
+  private setParticipantsCount(id: GroupCallId, count: number): void {
+    const groupCall = this.getGroupCall(id);
+    if(groupCall?._ === 'groupCall' && groupCall.participants_count !== count) {
       groupCall.participants_count = count;
       this.rootScope.dispatchEvent('group_call_update', groupCall);
     }
-
-    return {complete, userIds: freshUserIds};
   }
 
   private processGroupCallTermination(call: InputGroupCall, updates: Updates): void {
@@ -1194,7 +1231,14 @@ export class AppGroupCallsManager extends AppManager {
   }
 
   public async leaveGroupCallPresentation(call: InputGroupCall): Promise<void> {
-    const updates = await this.apiManager.invokeApi('phone.leaveGroupCallPresentation', {call});
+    let updates: Updates;
+    try {
+      updates = await this.apiManager.invokeApi('phone.leaveGroupCallPresentation', {call});
+    } catch(error) {
+      // the server has none of ours any more, which is what was asked for (as TDLib)
+      if((error as ApiError)?.type === 'PARTICIPANT_PRESENTATION_MISSING') return;
+      throw error;
+    }
 
     try {
       this.apiUpdatesManager.processUpdateMessage(updates);

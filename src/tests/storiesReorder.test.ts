@@ -2,7 +2,8 @@ import {describe, expect, it, vi} from 'vitest';
 import AppStoriesManager from '@appManagers/appStoriesManager';
 import ApiManagerMethods from '@appManagers/apiManagerMethods';
 import putInOrder from '@helpers/array/putInOrder';
-import {StoryAlbum, StoryItem} from '@layer';
+import {Reaction, StoryAlbum, StoryItem} from '@layer';
+import {heart} from '@/tests/helpers/reactions';
 import '@helpers/peerIdPolyfill';
 
 const self = (1 as UserId).toPeerId();
@@ -21,7 +22,7 @@ const album = (album_id: number): StoryAlbum => ({_: 'storyAlbum', album_id, tit
 
 type Request = {method: string, params: any};
 
-function withServer(server: {albums: number[], stories: {[albumId: number]: number[]}}) {
+function withServer(server: {albums: number[], stories: {[albumId: number]: number[]}, pinnedToTop?: number[]}) {
   const dispatchEvent = vi.fn();
   const sent: Request[] = [];
   const held: Array<() => () => void> = [];
@@ -67,6 +68,13 @@ function withServer(server: {albums: number[], stories: {[albumId: number]: numb
         server.stories[params.album_id] = ids;
         return albumOf(params.album_id);
       }
+      case 'stories.togglePinnedToTop':
+        server.pinnedToTop = params.id;
+        return true;
+      case 'stories.getPinnedStories':
+        return {_: 'stories.stories', count: 0, stories: [] as any[], pinned_to_top: server.pinnedToTop, chats: [] as any[], users: [] as any[]};
+      case 'stories.getStoriesByID':
+        return {_: 'stories.stories', count: params.id.length, stories: params.id.map(storyOf), chats: [] as any[], users: [] as any[]};
     }
   };
 
@@ -97,8 +105,9 @@ function withServer(server: {albums: number[], stories: {[albumId: number]: numb
   Object.assign(manager, {
     apiManager,
     rootScope: {dispatchEvent},
-    appPeersManager: {peerId: self, getInputPeerById: () => ({_: 'inputPeerSelf'}), saveApiPeers: vi.fn()},
+    appPeersManager: {peerId: self, getInputPeerById: () => ({_: 'inputPeerSelf'}), getOutputPeer: () => ({_: 'peerUser'}), getPeerId: () => self, saveApiPeers: vi.fn()},
     appUsersManager: {isContact: () => true},
+    apiUpdatesManager: {processUpdateMessage: vi.fn(), processLocalUpdate: vi.fn()},
     appMessagesManager: {saveMessageMedia: vi.fn()},
     appDocsManager: {saveDoc: (doc: any) => doc},
     appPhotosManager: {savePhoto: (photo: any) => photo},
@@ -121,6 +130,21 @@ const settled = (manager: AppStoriesManager) => vi.waitFor(async() => {
     await list.queue;
     expect(list.pending).toBe(0);
   }
+});
+
+describe('an album made since the list was read', () => {
+  it('is found by reading the list again', async() => {
+    const server = {albums: [1], stories: {1: [1]} as {[albumId: number]: number[]}};
+    const {manager, cache, control} = withServer(server);
+    server.albums.push(2);
+    server.stories[2] = [3, 2];
+
+    const {count, stories} = await manager.getAlbumStories(self, 2, 30);
+    expect(count).toBe(2);
+    expect(stories.map(({id}) => id)).toEqual([3, 2]);
+    expect(control.sent.map((request) => request.method)).toEqual(['stories.getAlbums', 'stories.getAlbumStories']);
+    expect(cache.albumsOrder).toEqual([1, 2]);
+  });
 });
 
 describe('the order of an album', () => {
@@ -396,8 +420,8 @@ describe('the stories pinned to the top', () => {
     cache.pinnedStories = [3, 2, 1, 4];
     await manager.togglePinnedToTop(self, [3], false);
     await manager.togglePinnedToTop(self, [4], true);
-    expect([...cache.pinnedToTop.entries()]).toEqual([[2, 0], [1, 1], [4, 2]]);
-    expect(cache.pinnedStories).toEqual([2, 1, 4, 3]);
+    expect([...cache.pinnedToTop.entries()]).toEqual([[4, 0], [2, 1], [1, 2]]);
+    expect(cache.pinnedStories).toEqual([4, 2, 1, 3]);
   });
 
   it('names a story that is already pinned once when it is pinned again', async() => {
@@ -407,7 +431,132 @@ describe('the stories pinned to the top', () => {
     cache.pinnedStories = [1, 2, 3];
     await expect(manager.togglePinnedToTop(self, [2, 3], true)).resolves.not.toThrow();
     const request = control.sent.find((sent) => sent.method === 'stories.togglePinnedToTop');
-    expect(request?.params.id).toEqual([1, 2, 3]);
-    expect([...cache.pinnedToTop.entries()]).toEqual([[1, 0], [2, 1], [3, 2]]);
+    expect(request?.params.id).toEqual([3, 1, 2]);
+    expect([...cache.pinnedToTop.entries()]).toEqual([[3, 0], [1, 1], [2, 2]]);
+  });
+
+  it('leave the place of a deleted one free for another', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}});
+    [4, 3, 2, 1].forEach((id) => cache.storiesMap.set(id, story(id)));
+    cache.pinnedToTop = new Map([[1, 0], [2, 1], [3, 2]]);
+    cache.pinnedStories = [1, 2, 3, 4];
+    await manager.deleteStories(self, [2]);
+    await manager.togglePinnedToTop(self, [4], true);
+    expect(control.sent.find(({method}) => method === 'stories.togglePinnedToTop')?.params.id).toEqual([4, 1, 3]);
+    expect([...cache.pinnedToTop.keys()]).toEqual([4, 1, 3]);
+  });
+
+  it('start with those pinned last, the newest of them first', async() => {
+    const {manager, cache} = withServer({albums: [], stories: {}});
+    [3, 2, 1].forEach((id) => cache.storiesMap.set(id, story(id)));
+    cache.pinnedToTop = new Map([[1, 0]]);
+    cache.pinnedStories = [1, 3, 2];
+    await manager.togglePinnedToTop(self, [2, 3], true);
+    expect(cache.pinnedStories).toEqual([3, 2, 1]);
+  });
+});
+
+describe('a reaction to a story', () => {
+  it('refused by the server does not stay on the story', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}});
+    cache.storiesMap.set(1, story(1));
+    control.refuse = ({method}) => method === 'stories.sendReaction';
+    await expect(manager.sendReaction(self, 1, heart)).rejects.toMatchObject({type: 'STORY_ID_INVALID'});
+    await vi.waitFor(() => expect((cache.storiesMap.get(1) as StoryItem.storyItem).sent_reaction).toBeUndefined());
+  });
+
+  it('picked while the refused one before it is read anew stays on the story', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}});
+    cache.storiesMap.set(1, story(1));
+    const other: Reaction = {_: 'reactionEmoji', emoticon: '👍'};
+    let read!: () => void;
+    vi.spyOn(manager, 'getStoryById').mockImplementationOnce(async() => {
+      await new Promise<void>((resolve) => read = resolve);
+      manager.saveStoryItem(story(1), cache);
+      return undefined;
+    });
+    control.refuse = ({method, params}) => method === 'stories.sendReaction' && params.reaction === heart;
+    const refused = manager.sendReaction(self, 1, heart);
+    refused.catch(() => {});
+    await vi.waitFor(() => expect(read).toBeDefined());
+    const picked = manager.sendReaction(self, 1, other);
+    read();
+    await expect(refused).rejects.toMatchObject({type: 'STORY_ID_INVALID'});
+    await picked;
+    expect((cache.storiesMap.get(1) as StoryItem.storyItem).sent_reaction).toEqual(other);
+  });
+
+  it('set, taken off and set again before the server answers is sent each time, in this order', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}});
+    cache.storiesMap.set(1, story(1));
+    control.hold = true;
+    const none: Reaction = {_: 'reactionEmpty'};
+    const all = Promise.all([heart, none, heart].map((reaction) => manager.sendReaction(self, 1, reaction)));
+    const reactions = () => control.sent.map(({params}) => params.reaction);
+    expect(reactions()).toEqual([heart]);
+    control.answer();
+    await vi.waitFor(() => expect(reactions()).toEqual([heart, none]));
+    control.answer();
+    await vi.waitFor(() => expect(reactions()).toEqual([heart, none, heart]));
+    control.answer();
+    await all;
+  });
+});
+
+describe('a story taken out of the profile', () => {
+  it('leaves its place at the top to another', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}});
+    [4, 3, 2, 1].forEach((id) => cache.storiesMap.set(id, story(id)));
+    cache.pinnedToTop = new Map([[3, 0], [2, 1], [1, 2]]);
+    cache.pinnedStories = [3, 2, 1, 4];
+    manager.saveStoryItem(story(3, {pFlags: {}}), cache);
+
+    await manager.togglePinnedToTop(self, [4], true);
+    const request = control.sent.find((sent) => sent.method === 'stories.togglePinnedToTop');
+    expect(request?.params.id).toEqual([4, 2, 1]);
+  });
+});
+
+describe('pins one after another', () => {
+  it('keep the story of an earlier pin that is still on its way', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}});
+    [4, 3].forEach((id) => cache.storiesMap.set(id, story(id)));
+    cache.pinnedStories = [4, 3];
+    await Promise.all([
+      manager.togglePinnedToTop(self, [3], true),
+      manager.togglePinnedToTop(self, [4], true)
+    ]);
+    expect(control.sent.filter((sent) => sent.method === 'stories.togglePinnedToTop').map((sent) => sent.params.id)).toEqual([[3], [4, 3]]);
+    expect([...cache.pinnedToTop.keys()]).toEqual([4, 3]);
+  });
+
+  it('move the story at once, and back to where the server has it when it refuses', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}, pinnedToTop: [1]});
+    [3, 2, 1].forEach((id) => cache.storiesMap.set(id, story(id)));
+    cache.pinnedToTop = new Map([[1, 0]]);
+    cache.pinnedStories = [1, 3, 2];
+    control.hold = true;
+    control.refuse = ({method}) => method === 'stories.togglePinnedToTop';
+    const refused = manager.togglePinnedToTop(self, [2], true);
+    refused.catch(() => {});
+    await vi.waitFor(() => expect(cache.pinnedStories).toEqual([2, 1, 3]));
+
+    control.hold = false;
+    control.answer();
+    await expect(refused).rejects.toMatchObject({type: 'STORY_ID_INVALID'});
+    expect(cache.pinnedStories).toEqual([1, 3, 2]);
+  });
+});
+
+describe('the stories pinned to the top, one of them deleted', () => {
+  it('the page after them starts with the first of the others', async() => {
+    const {manager, cache} = withServer({albums: [], stories: {}});
+    [5, 4, 3, 2, 1].forEach((id) => cache.storiesMap.set(id, story(id)));
+    cache.pinnedToTop = new Map([[5, 0], [4, 1]]);
+    cache.pinnedStories = [5, 4, 3, 2, 1];
+    cache.pinnedLoadedAll = true;
+    await manager.deleteStories(self, [5]);
+    const {stories} = await manager.getPinnedStories(self, 2, 4);
+    expect(stories.map(({id}) => id)).toEqual([3, 2]);
   });
 });

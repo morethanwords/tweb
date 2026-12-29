@@ -1,8 +1,10 @@
+import type ListenerSetter from '@helpers/listenerSetter';
 import {isTouchDevice} from '@lib/tchart/utils';
 
 export default class TDrag {
   private opts: {
     $el: HTMLElement,
+    listenerSetter: ListenerSetter,
     useElForMove?: boolean,
     onDragStart?: (params: {
       pageX: number,
@@ -42,15 +44,15 @@ export default class TDrag {
 
     const $global: HTMLElement | Window = opts.useElForMove ? opts.$el : window;
 
-    opts.$el.addEventListener(this.isTouch ? 'touchstart' : 'mousedown', this.onDragStart, {
+    opts.listenerSetter.add(opts.$el)(this.isTouch ? 'touchstart' : 'mousedown', this.onDragStart, {
       passive: false
     });
 
-    $global.addEventListener(this.isTouch ? 'touchmove' : 'mousemove', this.onDragMove, {
+    opts.listenerSetter.add($global)(this.isTouch ? 'touchmove' : 'mousemove', this.onDragMove, {
       passive: false
     });
 
-    $global.addEventListener(this.isTouch ? 'touchend' : 'mouseup', this.onDragEnd, {
+    opts.listenerSetter.add($global)(this.isTouch ? 'touchend' : 'mouseup', this.onDragEnd, {
       passive: false
     });
   }

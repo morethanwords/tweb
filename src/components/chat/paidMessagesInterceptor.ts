@@ -12,6 +12,7 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import showUndoablePaidTooltip, {paidMessagesLangKeys} from '@components/chat/undoablePaidTooltip';
 import createPendingUndoableMessage from '@components/chat/pendingUndoableMessage';
 import type Chat from '@components/chat/chat';
+import {ChatType} from '@components/chat/chatType';
 import {useAppState} from '@stores/appState';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -95,7 +96,8 @@ export default class PaidMessagesInterceptor {
       this.pendingUndoableMessage.sendNow();
     }
 
-    const canUndo = (
+    // * the toast with Undo would lie under the stories viewer: a reply there goes at once, as in tdesktop
+    const canUndo = this.chat.type !== ChatType.Stories && (
       PaidMessagesInterceptor.canUndoMessageSending({userConfirmation, messageCount, starsAmount}) ||
       !!this.pendingUndoableMessage.messageCount() // Allow undo if there's some pending undoable messages already
     );

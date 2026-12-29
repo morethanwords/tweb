@@ -71,6 +71,74 @@ test.describe('stories content', () => {
   });
 });
 
+test.describe('a story opened from a chat', () => {
+  async function prepare(page: Page) {
+    await preparePopupSandbox(page, true);
+    await seedLocalStories(page, {peer: 'channel', stories: [{id: 1, caption: 'The first story'}], photoId: '9001007'});
+  }
+
+  const getViewers = (page: Page) => page.getByRole('dialog', {name: 'Stories', exact: true, includeHidden: true});
+
+  test('opens without waiting for the other stories of its peer', async({page}) => {
+    await prepare(page);
+    await page.evaluate(async() => {
+      const [{getMockManagers}, {CHANNEL_PEER_ID}, {createStoriesViewerWithPeer}] = await Promise.all([
+        window.e2eImport('/src/components/popupSandbox/environment.ts'),
+        window.e2eImport('/src/components/popupSandbox/fixtures.ts'),
+        window.e2eImport('/src/components/stories/viewer.tsx')
+      ]);
+      getMockManagers().override({appStoriesManager: {getPeerStories: () => new Promise(() => {})}});
+      createStoriesViewerWithPeer({peerId: CHANNEL_PEER_ID, id: 1});
+    });
+
+    await expect(getViewers(page)).toBeVisible();
+  });
+
+  test('pressed again before it comes, opens one viewer', async({page}) => {
+    await prepare(page);
+    await page.evaluate(async() => {
+      const [{getMockManagers}, {CHANNEL_PEER_ID, storyItem}, {createStoriesViewerWithPeer}] = await Promise.all([
+        window.e2eImport('/src/components/popupSandbox/environment.ts'),
+        window.e2eImport('/src/components/popupSandbox/fixtures.ts'),
+        window.e2eImport('/src/components/stories/viewer.tsx')
+      ]);
+      let answer!: () => void;
+      const answered = new Promise<void>((resolve) => answer = resolve);
+      getMockManagers().override({appStoriesManager: {
+        getStoryById: async(_peerId: number, id: number) => {
+          await answered;
+          return {...storyItem, id};
+        }
+      }});
+      const opening = [2, 1, 1].map((id) => createStoriesViewerWithPeer({peerId: CHANNEL_PEER_ID, id}));
+      answer();
+      await Promise.all(opening);
+      // held already, it comes at once, and is still unseen as it is pressed again
+      await createStoriesViewerWithPeer({peerId: CHANNEL_PEER_ID, id: 1});
+    });
+
+    await expect(getViewers(page).first()).toBeVisible();
+    await expect(getViewers(page)).toHaveCount(1);
+
+    // the second press on a link comes here later, when the viewer is on the screen
+    const openAgain = () => page.evaluate(async() => {
+      const [{CHANNEL_PEER_ID}, {createStoriesViewerWithPeer}] = await Promise.all([
+        window.e2eImport('/src/components/popupSandbox/fixtures.ts'),
+        window.e2eImport('/src/components/stories/viewer.tsx')
+      ]);
+      await createStoriesViewerWithPeer({peerId: CHANNEL_PEER_ID, id: 1});
+    });
+    await openAgain();
+    await page.waitForTimeout(500);
+    await expect(getViewers(page)).toHaveCount(1);
+
+    await page.keyboard.press('Escape');
+    await expect(getViewers(page)).toHaveCount(0);
+    await openAgain();
+    await expect(getViewers(page)).toBeVisible();
+  });
+});
+
 test.describe('stories window focus', () => {
   const getReadStories = (page: Page) => page.evaluate(async() => {
     const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
@@ -136,6 +204,40 @@ test.describe('stories window focus', () => {
     await expect(field).toHaveText('');
     await viewer.press('ArrowLeft');
     await expect(field).toHaveText('For the first');
+  });
+
+  test('a reply begun before the story is ready holds it, and it plays once the field is left', async({page}) => {
+    await preparePopupSandbox(page, true, {a11y: true});
+    await seedLocalStories(page, {
+      peer: 'megagroup',
+      stories: [{id: 1, pFlags: {public: true}}, {id: 2, pFlags: {public: true}}],
+      photoId: '9001003'
+    });
+    await page.evaluate(async() => {
+      const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+      getMockManagers().override({
+        appStoriesManager: {getReplyMode: () => ({mode: 'reply'})},
+        appMessagesManager: {canSendToPeer: () => true}
+      });
+      // * while the viewer is still flying in, sooner than a click would get there
+      const observer = new MutationObserver(() => {
+        const field = document.querySelector<HTMLElement>('[role="dialog"] .input-message-input[contenteditable="true"]');
+        if(!field) return;
+        field.focus();
+        if(document.activeElement === field) observer.disconnect();
+      });
+      observer.observe(document.body, {subtree: true, childList: true, attributes: true});
+    });
+    const viewer = await openLocalStories(page);
+    const field = viewer.locator('.input-message-input[contenteditable=true]');
+    await expect(field).toBeFocused();
+    await page.keyboard.type('Wait');
+    await page.waitForTimeout(1500);
+    await expect(viewer.getByRole('button', {name: 'Play', exact: true})).toBeVisible();
+    await expect(field).toHaveText('Wait');
+
+    await page.keyboard.press('Escape');
+    await expect(viewer.getByRole('button', {name: 'Pause', exact: true})).toBeVisible();
   });
 });
 

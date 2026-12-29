@@ -55,9 +55,16 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
 
   onMount(() => {
     let initialMousePosition: [number, number] | undefined;
+    let pointerId: number;
     let showTimeout = 0;
     let initialSpeed = 1;
     let additionalSpeed = 0;
+
+    // the video's own while it is held: the controller's is the setting, kept for every video after this one
+    const setSpeed = (speed: number) => {
+      props.video.playbackRate = speed;
+      setCurrentSpeed(speed);
+    };
 
     function show() {
       const pos = initialMousePosition;
@@ -72,9 +79,7 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
         ]);
       });
 
-      if(additionalSpeed) {
-        appMediaPlaybackController.playbackRate = Math.min(initialSpeed + additionalSpeed, MAX_SPEED);
-      }
+      setSpeed(additionalSpeed ? Math.min(initialSpeed + additionalSpeed, MAX_SPEED) : props.video.playbackRate);
 
       window.setTimeout(() => {
         if(!speedTipRef) return;
@@ -97,10 +102,12 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
     }
 
     listenerSetter.add(props.video)('pointerdown', (e) => {
-      if(props.video.paused) return;
+      // a second finger would take the speed held down for the usual one
+      if(e.button || props.video.paused || initialMousePosition) return;
 
       initialMousePosition = [e.clientX, e.clientY];
-      initialSpeed = appMediaPlaybackController.playbackRate;
+      pointerId = e.pointerId;
+      initialSpeed = props.video.playbackRate;
 
       if(!IS_MOBILE && areSpeedsEqual(initialSpeed, 1)) {
         additionalSpeed = 1;
@@ -116,7 +123,7 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
 
     // drag and release track on the WINDOW the app is in (the tab, or the Document PiP window): in PiP the pointer events fire on the PiP window and would never arrive otherwise
     const disposePointerMove = bindActiveWindowListener((w) => w, 'pointermove', (e) => {
-      if(!initialMousePosition || IS_MOBILE) return;
+      if(!initialMousePosition || e.pointerId !== pointerId || IS_MOBILE) return;
 
       const moveX = e.clientX - initialMousePosition[0];
 
@@ -139,8 +146,8 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
 
       newSpeed = clamp(newSpeed, MIN_SPEED, MAX_SPEED);
 
-      if(!areSpeedsEqual(appMediaPlaybackController.playbackRate, newSpeed)) {
-        appMediaPlaybackController.playbackRate = newSpeed;
+      if(!areSpeedsEqual(props.video.playbackRate, newSpeed)) {
+        setSpeed(newSpeed);
       }
 
       if(!initialMousePosition || hideSpeedTip()) return;
@@ -157,8 +164,8 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
       };
     });
 
-    const disposePointerUp = bindActiveWindowListener((w) => w, 'pointerup', () => {
-      if(!initialMousePosition) return;
+    const release = (e: PointerEvent) => {
+      if(!initialMousePosition || e.pointerId !== pointerId) return;
 
       window.clearTimeout(showTimeout);
       batch(() => {
@@ -168,19 +175,22 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
       });
       initialMousePosition = undefined;
 
-      if(additionalSpeed) {
-        appMediaPlaybackController.playbackRate = initialSpeed;
-      }
+      setSpeed(initialSpeed);
       additionalSpeed = 0;
-    });
+    };
+
+    const disposePointerUp = bindActiveWindowListener((w) => w, 'pointerup', release);
+    const disposePointerCancel = bindActiveWindowListener((w) => w, 'pointercancel', release);
 
     listenerSetter.add(appMediaPlaybackController)('playbackParams', () => {
-      setCurrentSpeed(appMediaPlaybackController.playbackRate);
+      setCurrentSpeed(props.video.playbackRate);
     });
 
     onCleanup(() => {
+      window.clearTimeout(showTimeout);
       disposePointerMove();
       disposePointerUp();
+      disposePointerCancel();
     });
   });
 
@@ -188,11 +198,7 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
     if(showSpeed()) {
       props.onShowSpeed();
       if(props.video) {
-        props.video.dataset.startedChangingSpeed = 'true';
         props.video.dataset.wasChangingSpeed = 'true';
-        setTimeout(() => {
-          delete props.video.dataset.startedChangingSpeed;
-        }, 100);
       }
 
       onCleanup(() => {

@@ -33,7 +33,7 @@ import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import createMediaMetadataObjectURLPins from '@helpers/mediaMetadataObjectURLPins';
 import type {Middleware} from '@helpers/middleware';
 import ListLoader, {ListLoaderOptions} from '../helpers/listLoader';
-import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import getVoiceAuthor from '@appManagers/utils/messages/getVoiceAuthor';
 import isPlayableDocument from '@appManagers/utils/docs/isPlayableDocument';
 import {ChatType, getMessageChatType} from '@components/chat/chatType';
 
@@ -117,6 +117,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   private mediaDetails: Map<HTMLMediaElement, MediaDetails> = new Map();
   // The viewer releases single playback on entering PiP. Its message follows the video there.
   private singleMediaMessages = new WeakMap<HTMLMediaElement, Message.message>();
+  private singleMediaStops = new WeakMap<HTMLMediaElement, VoidFunction>();
   private playingMedia: HTMLMediaElement | undefined;
   private playingMediaType: PlaybackMediaType | undefined;
 
@@ -716,7 +717,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   }
 
   private async setNewMediadata(message: Message.message, playingMedia = this.playingMedia) {
-    const managers = bindManagersToSession(this.managers);
     if(!playingMedia || this.mediaSessionOwner !== playingMedia || (!this.pip && getAppWindow().document.pictureInPictureElement)) {
       return;
     }
@@ -759,19 +759,18 @@ export class AppMediaPlaybackController extends EventListenerBase<{
           });
         }
       }
-    } else if(isVoice) {
-      const peerId = message.fromId || message.peerId;
-      if(peerId) {
-        const peerPhoto = await managers.appPeersManager.getPeerPhoto(peerId);
-        if(peerPhoto) {
-        }
+    }
 
+    if(isVoice) {
+      const author = getVoiceAuthor(message);
+      const peerId = author.peerId || message.peerId;
+      if(author.name) {
+        title = author.name;
+      } else if(peerId) {
         title = await getPeerTitle({peerId, plainText: true, onlyFirstName: false});
       }
       artist = I18n.format(doc.type === 'voice' ? 'AttachAudio' : 'AttachRound', true);
-    }
-
-    if(!isVoice) {
+    } else {
       const titles = getAudioTitles(doc);
       title = titles?.title || '';
       artist = titles?.performer || '';
@@ -938,6 +937,18 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     this.onPause(e);
 
     const listLoader = this.listLoader;
+    // * after the last song comes the first one, and a song alone in its list is both
+    if(
+      this.round &&
+      this.playingMediaType === 'audio' &&
+      !this.lockedSwitchers &&
+      !this.getPlayingDetails()?.isSlotted &&
+      listLoader?.current &&
+      (this.next() || (!listLoader.getPrevious(false).length && this.play()))
+    ) {
+      return;
+    }
+
     if(
       this.lockedSwitchers ||
       !listLoader ||
@@ -1058,17 +1069,21 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     return this.toggle(false);
   };
 
-  public stop = (media = this.playingMedia, force?: boolean) => {
-    if(!media) {
-      return false;
-    }
-
+  private rewind(media: HTMLMediaElement) {
     if(!media.paused) {
       media.pause();
     }
 
     setCurrentTime(media, 0);
     simulateEvent(media, 'ended'); // ! important, will be used to hide controls for audio element
+  }
+
+  public stop = (media = this.playingMedia, force?: boolean) => {
+    if(!media) {
+      return false;
+    }
+
+    this.rewind(media);
 
     if(media === this.playingMedia) {
       const details = this.mediaDetails.get(media);
@@ -1193,7 +1208,14 @@ export class AppMediaPlaybackController extends EventListenerBase<{
 
   public browserPlay = this.bindBrowserCallback((video) => this.toggle(true, video));
   public browserPause = this.bindBrowserCallback((video) => this.toggle(false, video));
-  public browserStop = this.bindBrowserCallback((video) => this.stop(video));
+  // the track stays in the player, for Play to start it over, as tdesktop: only the plate's cross closes it
+  public browserStop = this.bindBrowserCallback((video) => {
+    const media = video || this.playingMedia;
+    if(!media) return;
+    const onStop = this.singleMediaStops.get(media);
+    if(onStop && !video) onStop();
+    else this.rewind(media);
+  });
   public browserSeekBackward = this.bindBrowserCallback((video, details) => this.seekBackward(details, video));
   public browserSeekForward = this.bindBrowserCallback((video, details) => this.seekForward(details, video));
   public browserSeekTo = this.bindBrowserCallback((video, details) => this.seekTo(details, video));
@@ -1333,11 +1355,14 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   public setSingleMedia({
     media,
     message,
-    standalone
+    standalone,
+    onStop
   }: {
     media?: HTMLMediaElement,
     message?: Message.message,
-    standalone?: boolean
+    standalone?: boolean,
+    /** The Stop key, in place of starting the media over */
+    onStop?: VoidFunction
   } = {}) {
     const playingMedia = this.playingMedia;
 
@@ -1352,6 +1377,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     if(media) {
       if(message) this.singleMediaMessages.set(media, message);
       else this.singleMediaMessages.delete(media);
+      if(onStop) this.singleMediaStops.set(media, onStop);
       media.addEventListener('play', onPlay);
     }
     if(!media?.paused) onPlay();

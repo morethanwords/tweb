@@ -12,7 +12,10 @@ import TTip from '@lib/tchart/tip';
 import {getFormatter, getXIndex, roundRange, triggerEvent} from '@lib/tchart/utils';
 import {TChartAnimationProperty, TChartConstructorOptions, TChartData, TChartDataSaved, TChartRange, TChartRangePaired, TChartRangeSingle, TChartSettings, TChartState, TChartStateZoom, TChartType, TChartTypeRenderer, TChartUnitOptions, TChartZoomData, TChartZoomDetails} from '@lib/tchart/types';
 import {getLabelDate, getLabelTime} from '@lib/tchart/format';
+import ListenerSetter from '@helpers/listenerSetter';
 import I18n from '@lib/langPack';
+import {observeResize} from '@components/resizeObserver';
+import debounce from '@helpers/schedulers/debounce';
 import '@lib/tchart/chart.scss';
 
 export default class TChart {
@@ -23,7 +26,7 @@ export default class TChart {
   private data: TChartData;
   private pairY: boolean;
   private graphStyle: TChartType;
-  private ww: number;
+  private width: number | undefined;
   private switcherLeaveTimeout: number;
   private zoomEnterSpeed: number;
   private hasSavedData: boolean;
@@ -37,6 +40,7 @@ export default class TChart {
   private animator: TAnimator;
   private tip: TTip;
   private slaveChart: TChart;
+  public listenerSetter = new ListenerSetter();
   public graph: TChartTypeRenderer;
   public mini: TChartTypeRenderer;
 
@@ -281,26 +285,34 @@ export default class TChart {
 
     this.createDOM(opts.container);
 
-    window.addEventListener('resize', this.onResize);
+    // the window's own: its zoom changes the density and not the width of the chart
+    this.listenerSetter.add(window)('resize', this.onResize);
 
-    document.addEventListener('darkmode', () => {
-      this.setDarkMode(!this.darkMode);
-    }, false);
-
-    document.addEventListener('chart-hide-tips', (e: any) => {
+    this.listenerSetter.add(document)('chart-hide-tips', (e: any) => {
       e.detail.except !== this && this.tip.toggle(false);
-    }, false);
+    });
 
     this.opts = opts;
 
     this.onResize();
+    // the column is dragged wider and tabs cover each other without the window changing. The picture stretches while the
+    // column is dragged and is drawn once it stops: a dozen charts share the tab
+    const onOwnResize = debounce(this.onResize, 100, false);
+    this.listenerSetter.addCleanup(observeResize(this.$el, () => void onOwnResize()));
+    this.listenerSetter.addCleanup(onOwnResize.clearTimeout);
 
     this.darkMode && this.setDarkMode(this.darkMode);
 
-    window.matchMedia('(-webkit-min-device-pixel-ratio: 1), (min-resolution: 96dpi)').addListener(this.onResize);
-    window.matchMedia('(-webkit-min-device-pixel-ratio: 1.5), (min-resolution: 144dpi)').addListener(this.onResize);
-    window.matchMedia('(-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi)').addListener(this.onResize);
-    window.matchMedia('(-webkit-min-device-pixel-ratio: 3), (min-resolution: 288dpi)').addListener(this.onResize);
+    this.listenerSetter.add(window.matchMedia('(-webkit-min-device-pixel-ratio: 1), (min-resolution: 96dpi)'))('change', this.onResize);
+    this.listenerSetter.add(window.matchMedia('(-webkit-min-device-pixel-ratio: 1.5), (min-resolution: 144dpi)'))('change', this.onResize);
+    this.listenerSetter.add(window.matchMedia('(-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi)'))('change', this.onResize);
+    this.listenerSetter.add(window.matchMedia('(-webkit-min-device-pixel-ratio: 3), (min-resolution: 288dpi)'))('change', this.onResize);
+  }
+
+  public destroy() {
+    this.listenerSetter.removeAll();
+    this.tip.destroy();
+    this.slaveChart?.destroy();
   }
 
   private get darkMode() {
@@ -427,7 +439,8 @@ export default class TChart {
 
     let yMin = Number.MAX_VALUE;
     let yMax = -Number.MAX_VALUE;
-    const datePerPixel = (x2 - x1) / graphAreaWidth;
+    // * no width yet while the column is covered
+    const datePerPixel = graphAreaWidth ? (x2 - x1) / graphAreaWidth : 0;
 
     const saved = useSaved ? this.data.saved : undefined;
     let start = getXIndex(saved ? saved.x : this.data.x, x1 - datePerPixel * this.settings.PADD[3]);
@@ -598,6 +611,7 @@ export default class TChart {
     this.tip.setDarkMode(enabled);
     this.switchers.setDarkMode(enabled);
     this.composer.setDarkMode(enabled);
+    this.slaveChart?.setDarkMode(enabled, colors);
   }
 
   getGraphWidth(hasLegend: boolean) {
@@ -626,10 +640,12 @@ export default class TChart {
 
   onResize = () => {
     const dpi = Math.min(window.devicePixelRatio || 1, 2);
-    if(this.ww === window.innerWidth && dpi === this.settings.dpi) return;
+    const {width} = this.$el.getBoundingClientRect();
+    // no width once laid out: another tab covers this one, and the canvases would be emptied for good
+    if(this.width !== undefined && (!width || this.width === width && dpi === this.settings.dpi)) return;
     this.settings.dpi = dpi;
 
-    this.ww = window.innerWidth;
+    this.width = width;
 
     if(this.data.sideLegend) {
       this.$switchers.classList.remove('tchart--switchers__no-space');
@@ -1460,7 +1476,9 @@ export default class TChart {
         this.slaveChart = new TChart({
           container: this.opts.container,
           slave: true,
-          data: clonedData
+          data: clonedData,
+          // not `this.settings` whole: it holds what this chart changed for its own type
+          settings: {...this.opts.settings, darkMode: this.darkMode, COLORS: this.settings.COLORS}
         });
 
         this.slaveChart.setDarkMode(this.darkMode);

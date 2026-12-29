@@ -400,6 +400,49 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
     expect(dispatched[0][1].participant.source).toBe(7);
   });
 
+  describe('who is in a video chat after missed updates', () => {
+    const row = (id: bigint, pFlags = {}) => {
+      return {_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: id.toString()}, pFlags, source: Number(id), date: 1} as any;
+    };
+
+    async function resync(count: number, {eve = {}, bySources = []}: {eve?: object, bySources?: any[]} = {}) {
+      const page = {count, next_offset: 'next', version: 9, chats: [] as any[], users: [] as any[]};
+      const listed = count > 100 ? [row(CAROL)] : [row(ALICE, {self: true}), row(CAROL)];
+      const {manager, invokeApi} = makeManager([{...page, participants: listed}, {...page, participants: bySources}]);
+      (manager as any).rootScope.myId = Number(ALICE);
+      manager.saveApiParticipants(CALL_ID, [row(ALICE, {self: true}), row(CAROL), row(EVE, eve)]);
+      (manager.getGroupCall(CALL_ID) as any).participants_count = count + 1;
+      (manager as any).participantVersions.set(CALL_ID, 5);
+      (manager as any).processGroupCallParticipantsUpdate({
+        _: 'updateGroupCallParticipants',
+        call: {_: 'inputGroupCall', id: CALL_ID, access_hash: '888'},
+        version: 8,
+        participants: []
+      });
+      await (manager as any).participantsResyncs.get(CALL_ID);
+      return {
+        present: [...manager.getCachedParticipants(CALL_ID).values()].map(({source}) => source),
+        count: (manager.getGroupCall(CALL_ID) as any).participants_count,
+        nextOffset: (manager as any).nextOffsets.get(CALL_ID),
+        asked: invokeApi.mock.calls.map(([, {sources}]) => sources)
+      };
+    }
+
+    it('drops the one who left meanwhile', async() => {
+      expect(await resync(2)).toEqual({present: [Number(ALICE), Number(CAROL)], count: 2, nextOffset: '', asked: [[]]});
+    });
+
+    it('replaces a longer list with its first page and me, to go on from there', async() => {
+      expect(await resync(300, {eve: {muted: true}})).toMatchObject({present: [Number(ALICE), Number(CAROL)], count: 300, nextOffset: 'next'});
+    });
+
+    it('keeps the one who may be heard further down a longer list, if still there', async() => {
+      const sources = [CAROL, EVE].map((id) => Number(id) << 0);
+      expect(await resync(300, {bySources: [row(EVE)]})).toMatchObject({present: [Number(ALICE), Number(CAROL), Number(EVE)], asked: [[], sources]});
+      expect(await resync(300)).toMatchObject({present: [Number(ALICE), Number(CAROL)], asked: [[], sources]});
+    });
+  });
+
   it('does not resync a conference on a gated push — the roster walk owns healing there', async() => {
     const {manager, invokeApi} = makeManager();
     ((manager as any).groupCalls.get(CALL_ID) as any).pFlags = {conference: true};

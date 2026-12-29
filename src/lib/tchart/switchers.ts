@@ -89,6 +89,7 @@ export default class TSwitchers {
 
       this.drag = new TDrag({
         $el: $div,
+        listenerSetter: this.opts.chart.listenerSetter,
         noPrevent: true,
         useElForMove: true,
         onDragStart: (params) => {

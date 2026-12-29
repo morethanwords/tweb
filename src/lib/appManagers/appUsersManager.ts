@@ -1443,6 +1443,26 @@ export class AppUsersManager extends AppManager {
     });
   }
 
+  /** A message sent raises the correspondent before the server's next list, as tdesktop does (TopPeers::increment) */
+  public async raiseTopPeer(peerId: PeerId, date: number) {
+    if(!peerId.isUser() || peerId === this.rootScope.myId || this.isBot(peerId.toUserId())) return;
+
+    const type: TopPeerType = 'correspondents';
+    const [state, config] = await Promise.all([this.appStateManager.getState(), this.apiManager.getConfig()]);
+    const cached = state.topPeersCache[type];
+    const sinceList = cached ? date - cached.cachedTime / 1000 : 0;
+    // * an empty list kept without `disabled` does not say whether the lists are off: the server is asked first
+    if(!cached?.peers || (cached.disabled ?? !cached.peers.length) || sinceList <= 0) return;
+
+    const peers = cached.peers.filter((topPeer) => topPeer.id !== peerId);
+    const old = cached.peers.find((topPeer) => topPeer.id === peerId);
+    peers.push({id: peerId, rating: (old?.rating ?? 0) + Math.exp(sinceList / config.rating_e_decay)});
+    cached.peers = peers.sort((a, b) => b.rating - a.rating);
+    // * a list on its way stays: it is newer than this one
+    if(this.topPeersListTimes[type] !== undefined) delete this.getTopPeersPromises[type];
+    this.saveTopPeersCache(state.topPeersCache);
+  }
+
   public getSupportUserId(): Promise<UserId> {
     const userId = this.supportUserId;
     if(userId && this.users[userId]) {

@@ -59,4 +59,20 @@ describe('idle controller: a page that has just started', () => {
     window.dispatchEvent(new Event('focus'));
     expect(idle.isIdle).toBe(false);
   });
+
+  test.each(['touchstart', 'mousemove'])('the first %s in the window in use wakes it, on a touch screen too', (type) => {
+    const idle = startPage(true);
+    document.body.dispatchEvent(new Event(type, {bubbles: true}));
+    expect(idle.isIdle).toBe(false);
+  });
+
+  test('a mouse over it does not wake it when it is not in use, moving in it once it is does', () => {
+    const idle = startPage(false);
+    window.dispatchEvent(new Event('mousemove'));
+    expect(idle.isIdle).toBe(true);
+
+    vi.mocked(document.hasFocus).mockReturnValue(true);
+    window.dispatchEvent(new Event('mousemove'));
+    expect(idle.isIdle).toBe(false);
+  });
 });

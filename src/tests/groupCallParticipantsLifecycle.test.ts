@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   menus: [] as HTMLElement[],
   menuTexts: [] as (string | undefined)[][],
   positionMenu: vi.fn(),
-  scrollables: [] as Array<{container: HTMLElement, destroy: ReturnType<typeof vi.fn>}>,
+  scrollables: [] as Array<{container: HTMLElement, destroy: ReturnType<typeof vi.fn>, onScrolledBottom: (() => void) | null}>,
   lists: [] as Array<{
     list: HTMLElement,
     add: ReturnType<typeof vi.fn>,
@@ -281,6 +281,36 @@ afterEach(() => {
   mocks.toastNew.mockClear();
   vi.restoreAllMocks();
   document.body.replaceChildren();
+});
+
+describe('the list of a group call', () => {
+  it('loads its end again once those who were in it have left', async() => {
+    const instance = makeInstance();
+    const managers = makeManagers();
+    const element = new GroupCallParticipantsElement({
+      appendTo: document.createElement('div'),
+      instance: instance as any,
+      listenerSetter: new ListenerSetter(),
+      managers
+    });
+    openedMenus.push(() => element.destroy());
+    const {getGroupCallParticipants} = managers.appGroupCallsManager;
+    const scrollToEnd = async() => {
+      mocks.scrollables[0].onScrolledBottom?.();
+      await pause(0);
+    };
+    await scrollToEnd();
+    await scrollToEnd();
+    expect(getGroupCallParticipants).toHaveBeenCalledTimes(1);
+
+    mocks.lists[0].has.mockReturnValue(true);
+    (rootScope as unknown as EventTarget).dispatchEvent(Object.assign(new Event('group_call_participant'), {
+      groupCallId: instance.id,
+      participant: {...participant(2), pFlags: {left: true}}
+    }));
+    await scrollToEnd();
+    expect(getGroupCallParticipants).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('group call participant UI teardown', () => {

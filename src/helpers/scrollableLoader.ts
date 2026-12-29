@@ -13,8 +13,13 @@ export default class ScrollableLoader {
     getPromise: ScrollableLoader['getPromise']
   }) {
     safeAssign(this, options);
+    this.rearm();
+  }
 
-    options.scrollable.onScrolledBottom = () => {
+  /** The list was cut short: its end is to be loaded again */
+  public rearm() {
+    this.loaded = false;
+    this.scrollable.onScrolledBottom = () => {
       this.load();
     };
   }

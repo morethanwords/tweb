@@ -11,6 +11,11 @@ describe('formatNumber', () => {
     expect(formatNumber(999)).toBe('999');
   });
 
+  test('fractions below 1 have no unit', () => {
+    expect(formatNumber(0.5, 1)).toBe('0.5');
+    expect(formatNumber(-0.5, 1)).toBe('-0.5');
+  });
+
   test('thousands / millions / billions / trillions', () => {
     expect(formatNumber(1500)).toBe('1.5K');
     expect(formatNumber(1e6)).toBe('1M');

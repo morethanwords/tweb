@@ -527,6 +527,27 @@ describe('chat other chats search bubbles', () => {
     expect(setSearchContext).toHaveBeenCalledWith(expect.objectContaining({useSearch: true, peerId: OPEN_CHANNEL_ID}));
   });
 
+  test('the second click of a double one opens no viewer over the one still being prepared, a click of its own does', () => {
+    const {harness, bubbleOf, messages: [ownPost]} = createHarness(false);
+    const click = (detail: number) => {
+      return harness.checkTargetForMediaViewer(bubbleOf(ownPost).querySelector('img'), new MouseEvent('click', {cancelable: true, detail}));
+    };
+    openMedia.mockImplementationOnce(() => {
+      (window as any).appMediaViewer = {};
+    });
+
+    try {
+      expect([click(1), click(2)]).toEqual([true, true]);
+      expect(openMedia).toHaveBeenCalledOnce();
+
+      // * the one at hand may be out of sight, in picture-in-picture
+      click(1);
+      expect(openMedia).toHaveBeenCalledTimes(2);
+    } finally {
+      delete (window as any).appMediaViewer;
+    }
+  });
+
   test('a found post of another chat is not replied to by a gesture, a post of the open chat is', () => {
     const {harness, bubbleOf, messages: [ownPost, otherPost]} = createHarness(true);
     expect(harness.canReplyToBubble(bubbleOf(ownPost))).toBe(true);

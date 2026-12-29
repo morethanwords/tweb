@@ -579,7 +579,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
 
     const mainSetsResult = this.mainSets?.();
     const packsPromise = !this.noPacks && Promise.resolve(!this.packsWithoutPremium && apiManagerProxy.isPremiumFeaturesHidden()).then((isPremiumPurchaseHidden) => {
-      return isPremiumPurchaseHidden ? undefined : managers.appEmojiManager.getCustomEmojis();
+      return isPremiumPurchaseHidden ? undefined : managers.appEmojiManager.getCustomEmojis().catch((): undefined => undefined);
     });
     let cancelFill: VoidFunction | undefined;
     const promise = Promise.all([

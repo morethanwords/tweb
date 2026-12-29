@@ -9,6 +9,7 @@ import {StoryItem, PeerStories, StoryAlbum, StoriesStealthMode, MediaArea} from 
 import StoriesCacheType from '@appManagers/utils/stories/cacheType';
 import insertStory from '@appManagers/utils/stories/insertStory';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import createListenerSetter from '../../helpers/solid/createListenerSetter';
 import insertInDescendSortedArray from '@helpers/array/insertInDescendSortedArray';
 import {AnyFunction} from '@types';
@@ -69,6 +70,10 @@ export type StoriesContextState = {
   serverNow: number,
   peers: StoriesContextPeerState[],
   peer: StoriesContextPeerState,
+  /** The peers the viewer opened from one with unseen stories goes through; all of them when undefined */
+  unseenPeerIds: Set<PeerId> | undefined,
+  /** The peers the viewer goes through, in the order of `peers` */
+  shownPeers: StoriesContextPeerState[],
   getNearestStory: (next: boolean, loop?: boolean, offsetIndex?: number, offsetPeer?: StoriesContextPeerState, offsetStoryIndex?: number) => ChangeStoryParams | undefined,
   getNearestStories: (next: boolean, count: number, loop?: boolean) => ChangeStoryParams[],
   albumId: number | undefined,
@@ -91,6 +96,8 @@ export type StoriesContextActions = {
   goToNearestStory: (next: boolean) => void,
   set: (story?: ChangeStoryParams) => void,
   viewerReady: (ready: boolean) => void,
+  /** To be called with the peer the viewer is opened from, and with none once it is closed */
+  setStartPeer: (peer?: StoriesContextPeerState) => void,
   resetIndexes: () => void,
   toggleMute: () => void,
   toggleInterface: (hide: boolean) => void,
@@ -160,6 +167,10 @@ hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   globalPositionsPromise = undefined;
 });
 
+export const hasUnseenStories = (peer: StoriesContextPeerState) => {
+  return peer.peerId !== rootScope.myId && peer.stories.some((story) => story.id > (peer.maxReadId || 0));
+};
+
 export const createStoriesStore = (props: {
   peers?: StoriesContextPeerState[],
   index?: number,
@@ -173,6 +184,20 @@ export const createStoriesStore = (props: {
   singleStory?: boolean,
   search?: StoriesSearch
 }): StoriesContextValue => {
+  // * one that gets a new story meanwhile joins in
+  const isPeerShown = (peer: StoriesContextPeerState) => {
+    return !state.unseenPeerIds || state.unseenPeerIds.has(peer.peerId) || peer.peerId === state.peer?.peerId || hasUnseenStories(peer);
+  };
+
+  const getNearestPeer = (peerIndex: number, next: boolean): StoriesContextPeerState | undefined => {
+    const offset = next ? 1 : -1;
+    for(let i = peerIndex + offset; i >= 0 && i < state.peers.length; i += offset) {
+      if(isPeerShown(state.peers[i])) {
+        return state.peers[i];
+      }
+    }
+  };
+
   const getNearestStory = (
     next: boolean,
     loop?: boolean,
@@ -193,25 +218,19 @@ export const createStoriesStore = (props: {
     const offset = next ? 1 : -1;
     const newStoryIndex = offsetStoryIndex + offset;
     const isPeerEnd = next ? newStoryIndex >= offsetPeer.stories.length : newStoryIndex < 0;
-    const isLastPeer = next ? offsetIndex >= (state.peers.length - 1) : offsetIndex <= 0;
     if(!isPeerEnd) {
       return {
         peer: offsetPeer,
         index: newStoryIndex
       };
-    } else if(!isLastPeer) {
-      const newPeer = state.peers[offsetIndex + offset];
-      return {
-        peer: newPeer,
-        index: newPeer.index
-      };
-    } else if(loop) {
-      const newPeer = state.peers[next ? 0 : state.peers.length - 1];
-      return {
-        peer: newPeer,
-        index: newPeer.index
-      };
     }
+
+    const newPeer = getNearestPeer(offsetIndex, next) ??
+      (loop ? getNearestPeer(next ? -1 : state.peers.length, next) : undefined);
+    return newPeer && {
+      peer: newPeer,
+      index: newPeer.index
+    };
   };
 
   const getNearestStories = (next: boolean, count: number, loop?: boolean): ChangeStoryParams[] => {
@@ -264,6 +283,10 @@ export const createStoriesStore = (props: {
     peers: props.peers || [],
     get peer() {
       return state.peers[state.index];
+    },
+    unseenPeerIds: undefined,
+    get shownPeers() {
+      return state.unseenPeerIds ? state.peers.filter(isPeerShown) : state.peers;
     },
     getNearestStory,
     getNearestStories,
@@ -380,15 +403,18 @@ export const createStoriesStore = (props: {
           let promise: ReturnType<AppStoriesManager['getPinnedStories']> | ReturnType<AppStoriesManager['getStoriesArchive']> | ReturnType<AppStoriesManager['getAlbumStories']>;
           let albumsPromise: Promise<StoryAlbum[]> | undefined;
           if(albumId !== undefined) {
-            promise = rootScope.managers.appStoriesManager.getAlbumStories(peerId, albumId, loadCount, offsetId);
-            albumsPromise = !offsetId ? rootScope.managers.appStoriesManager.getAlbums(peerId) : undefined;
+            const {appStoriesManager} = bindManagersToSession(rootScope.managers);
+            const albumStories = promise = appStoriesManager.getAlbumStories(peerId, albumId, loadCount, offsetId);
+            // * after the stories: asking for those of an album not known yet reads the list of albums anew
+            albumsPromise = !offsetId ? albumStories.then(() => appStoriesManager.getAlbums(peerId)) : undefined;
           } else if(pinned) {
             promise = rootScope.managers.appStoriesManager.getPinnedStories(peerId, loadCount, offsetId);
             albumsPromise = !offsetId ? rootScope.managers.appStoriesManager.getAlbums(peerId) : undefined;
           } else {
             promise = rootScope.managers.appStoriesManager.getStoriesArchive(peerId, loadCount, offsetId);
           }
-          return Promise.all([promise, albumsPromise]).then(([{count, stories: storyItems}, albums]) => {
+          // * the stories are shown without their albums when only those are refused
+          return Promise.all([promise, albumsPromise?.catch((): undefined => undefined)]).then(([{count, stories: storyItems}, albums]) => {
             if(!offsetId && !reload) {
               const peer: StoriesContextPeerState = {
                 index: 0,
@@ -406,6 +432,7 @@ export const createStoriesStore = (props: {
               batch(() => {
                 setState('peers', 0, 'stories', offsetId ? (stories) => [...stories, ...storyItems] : storyItems);
                 setState('peers', 0, 'count', count);
+                if(albums) setState('peers', 0, 'albums', reconcile(albums, {key: 'album_id'}));
                 setState('loaded', storyItems.length < loadCount);
               })
             }
@@ -481,6 +508,12 @@ export const createStoriesStore = (props: {
 
       if(peerIndex === -1) { // * never write a missing peer into `index`: `state.peer` would become undefined
         return;
+      }
+
+      // * it stays among those shown once its stories are seen
+      const {peerId} = params.peer;
+      if(state.unseenPeerIds && !state.unseenPeerIds.has(peerId)) {
+        setState({unseenPeerIds: new Set([...state.unseenPeerIds, peerId])});
       }
 
       if(params.index !== undefined) {
@@ -559,6 +592,14 @@ export const createStoriesStore = (props: {
 
     viewerReady: (ready) => {
       setState({hasViewer: ready, ended: false});
+    },
+
+    setStartPeer: (peer) => {
+      setState({
+        unseenPeerIds: peer && hasUnseenStories(peer) ?
+          new Set(state.peers.filter(hasUnseenStories).map((peer) => peer.peerId)) :
+          undefined
+      });
     },
 
     resetIndexes: () => {
@@ -880,14 +921,15 @@ export const createStoriesStore = (props: {
     }
 
     const isActive = state.index === peerIndex;
+    const nextPeer = isActive ? getNearestPeer(peerIndex, true) : state.peer;
+    const newPeer = nextPeer ?? getNearestPeer(peerIndex, false);
     batch(() => {
       const newPeers = state.peers.slice();
       newPeers.splice(peerIndex, 1);
-      const newIndex = state.index > peerIndex ? state.index - 1 : state.index;
       setState({
         peers: newPeers,
-        index: clamp(newIndex, 0, Math.max(newPeers.length - 1, 0)),
-        ...(newPeers.length && newIndex < newPeers.length ? {} : {ended: true})
+        index: newPeer ? Math.max(newPeers.indexOf(newPeer), 0) : 0,
+        ...(nextPeer ? {} : {ended: true})
       });
 
       if(isActive) {
@@ -897,11 +939,12 @@ export const createStoriesStore = (props: {
   };
 
   // * keeps a peer's `index` on the same story after the list around it shifted. An insert AT the
-  // * current index pushes that story down, a delete AT it does not — the next story takes the slot
+  // * current index pushes that story down, a delete AT it does not — the next story takes the slot, unless
+  // * the deleted one was the last
   const shiftStoryIndex = (peerIndex: number, at: number, offset: number) => {
     const peer = state.peers[peerIndex];
     const index = peer?.index;
-    if(index === undefined || (offset > 0 ? at > index : at >= index)) {
+    if(index === undefined || (offset > 0 ? at > index : at >= index && index < peer.stories.length)) {
       return;
     }
 
@@ -1114,6 +1157,11 @@ export const createStoriesStore = (props: {
       setState('peers', peerIndex, 'count', (count) => count + 1);
       if(insertedAt !== undefined) {
         shiftStoryIndex(peerIndex, insertedAt, 1);
+      }
+
+      // * one that joins the peers shown is opened at what is new
+      if(state.unseenPeerIds && !state.unseenPeerIds.has(peerId)) {
+        setState('peers', peerIndex, 'index', getPeerInitialIndex(state.peers[peerIndex]));
       }
     });
   };

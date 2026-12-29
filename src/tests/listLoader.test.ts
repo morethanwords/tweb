@@ -30,4 +30,27 @@ describe('ListLoader', () => {
 
     expect(loader.next).toEqual([{mid: 2}]);
   });
+
+  test('a list that took the place of one still loading loads its own items', async() => {
+    const answers: ((items: Item[]) => void)[] = [];
+    const loader = new ListLoader<Item, Item>({
+      loadCount: 1,
+      loadMore: () => new Promise((resolve) => answers.push((items) => resolve({count: items.length, items})))
+    });
+
+    const lastList = loader.load(true);
+    loader.reset();
+    const list = loader.load(true);
+    expect(answers.length).toBe(2);
+
+    answers[0]([{mid: 1}]);
+    await lastList;
+    expect(loader.next).toEqual([]);
+    // the load of this list is still the one under way
+    expect(loader.load(true)).toBe(list);
+
+    answers[1]([{mid: 2}]);
+    await list;
+    expect(loader.next).toEqual([{mid: 2}]);
+  });
 });

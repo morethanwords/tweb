@@ -15,6 +15,10 @@ export async function initVideoHls({video, src, middleware}: InitVideoHlsParamet
 
   log('initing video hls', src);
 
+  const {fragLoadPolicy, playlistLoadPolicy} = Hls.DefaultConfig;
+  // with no connection a request waits in the service worker: out of retries hls.js stops loading for good, with no error on the video
+  const timeoutRetry = {maxNumRetry: Infinity, retryDelayMs: 0, maxRetryDelayMs: 0};
+
   const hls = new Hls({
     debug: DEBUG,
     startLevel: 0,
@@ -24,7 +28,9 @@ export async function initVideoHls({video, src, middleware}: InitVideoHlsParamet
     maxMaxBufferLength: 60,
     maxFragLookUpTolerance: 0.001,
     maxBufferHole: 1,
-    nudgeMaxRetry: 10000
+    nudgeMaxRetry: 10000,
+    fragLoadPolicy: {default: {...fragLoadPolicy.default, timeoutRetry}},
+    playlistLoadPolicy: {default: {...playlistLoadPolicy.default, timeoutRetry}}
   });
 
   hlsInstancesByVideo.set(video, hls);

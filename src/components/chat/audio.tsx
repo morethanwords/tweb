@@ -10,7 +10,7 @@ import MediaProgressLine from '@components/mediaProgressLine';
 import VolumeSelector from '@components/volumeSelector';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {TabManagers} from '@lib/managers';
-import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
+import getVoiceAuthor from '@appManagers/utils/messages/getVoiceAuthor';
 import toHHMMSS from '@helpers/string/toHHMMSS';
 import {PlaybackRateButton} from '@components/playbackRateButton';
 import createAudioAnimatedIcon, {createPlayPauseIcon} from '@components/audioAnimatedIcon';
@@ -239,7 +239,8 @@ export default function createChatAudio(
     let titleVal: JSX.Element, subtitleVal: JSX.Element;
     const isMusic = doc.type !== 'voice' && doc.type !== 'round';
     if(!isMusic) {
-      titleVal = new PeerTitle({peerId: message.fromId, fromName: message.fwd_from ? getFwdFromName(message.fwd_from) : undefined}).element;
+      const {peerId, name} = getVoiceAuthor(message);
+      titleVal = new PeerTitle({peerId, fromName: name}).element;
       subtitleVal = formatFullSentTime(message.date);
     } else {
       const titles = getAudioTitles(doc);

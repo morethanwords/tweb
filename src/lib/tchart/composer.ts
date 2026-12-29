@@ -31,6 +31,9 @@ export default class TComposer {
   }
 
   render(groups: TChartAnimationProperty['group']) {
+    // made while another tab covers this one: an empty canvas cannot be drawn from, the chart is drawn once it has a width
+    if(!this.opts.state.dims.composer.w) return;
+
     if(this.deviceSpeed === undefined) {
       const t1 = performance.now();
       const prevX = this.opts.state.x1;

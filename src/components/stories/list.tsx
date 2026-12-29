@@ -87,6 +87,7 @@ function _StoriesList(props: {
 
     const onExit = () => {
       setViewerPeer(undefined);
+      actions.setStartPeer();
     };
 
     const target = createMemo(() => {
@@ -103,6 +104,7 @@ function _StoriesList(props: {
     }
 
     actions.resetIndexes();
+    actions.setStartPeer(peer);
     actions.set({peer});
     setViewerPeer(peer);
   };

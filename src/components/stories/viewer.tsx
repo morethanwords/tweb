@@ -3,6 +3,7 @@ import createFocusTrap, {FocusTrap} from '@helpers/dom/focusTrap';
 import {animateSingle} from '@helpers/animation';
 import {bindActiveWindowListener, getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 import {DEFAULT_MENU_WINDOW_MARGIN} from '@helpers/positionMenu';
 import overlayCounter from '@helpers/overlayCounter';
@@ -119,6 +120,7 @@ import type {MyDocument} from '@appManagers/appDocsManager';
 import A11yButton from '@components/a11yButton';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {hotListen} from '@helpers/hotModule';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import createSubmenuTrigger from '@components/createSubmenuTrigger';
 import {ButtonMenuItemOptionsVerifiable, ButtonMenuSync, setButtonMenuItemDisabled} from '@components/buttonMenu';
@@ -294,6 +296,7 @@ const StoryInput = (props: {
   reaction: Accessor<JSX.Element>,
   onShareButtonClick: (e: MouseEvent, listenTo: HTMLElement) => void,
   onMessageSent: () => void,
+  takeHeldStart: () => boolean,
   setInputReady: Setter<boolean>,
   isFull: Accessor<boolean>,
   confirmSending: () => Promise<boolean>,
@@ -385,6 +388,8 @@ const StoryInput = (props: {
     onClick
   });
 
+  let playAfterFocus = false;
+  let playAfter = false;
   let navigationItem: NavigationItem | undefined;
   createEffect(
     on(
@@ -410,6 +415,9 @@ const StoryInput = (props: {
             navigationItem = undefined;
           }
           dictationFocus.onFocusCleared();
+          playAfterFocus = props.takeHeldStart() || playAfterFocus;
+          // * a menu opened over the focused field found the story paused by it
+          playAfter ||= playAfterFocus;
         }
 
         actions.toggle(focused ? false : playAfterFocus);
@@ -420,7 +428,6 @@ const StoryInput = (props: {
     )
   );
 
-  let playAfterFocus = false;
   input.onFocusChange = (_focused: boolean) => {
     if(input.emoticonsDropdown.isActive()) {
       return;
@@ -437,7 +444,6 @@ const StoryInput = (props: {
   input.onDictationChange = dictationFocus.onDictationChange;
   input.isFocusHeldByDictation = dictationFocus.isHeldByDictation;
 
-  let playAfter = false;
   const onMenuToggle = (open: boolean) => {
     if(open) {
       playAfter = !stories.paused;
@@ -454,7 +460,17 @@ const StoryInput = (props: {
   createEffect(() => {
     if(props.isActive()) {
       const onOpen = (): void => (onMenuToggle(true), undefined);
-      const onClose = (): void => (onMenuToggle(false), undefined);
+      const onClose = (): void => {
+        onMenuToggle(false);
+        // * a focus taken under the open panel was left to the panel, which held the story. Looked at after the close:
+        // * Escape takes the focus away right after it
+        queueMicrotask(() => {
+          if(!untrack(focused) && input.messageInput.contains(input.messageInput.ownerDocument.activeElement)) {
+            dictationFocus.onFocusTaken();
+            setFocused(true);
+          }
+        });
+      };
       emoticonsDropdown.addEventListener('open', onOpen);
       emoticonsDropdown.addEventListener('close', onClose);
       emoticonsDropdown.chatInput = input;
@@ -551,6 +567,8 @@ const StoryInput = (props: {
   input.onMessageSent2 = (composerTaken) => {
     if(!composerTaken) {
       blurActiveElement();
+      // * a lost focus would be put on the viewer's first button by the trap of a closing popup: on Close, which Space presses
+      if(Modes.a11y) input.chatInput.closest<HTMLElement>('[role="dialog"]')?.focus();
       setFocused(false);
     }
 
@@ -824,10 +842,12 @@ const StoryMediaArea = (props: {
 
     createEffect(() => {
       const element = uReaction();
-      if(element === null) {
+      // * nothing to show of it yet, and so nothing to press
+      if(!element) {
         return;
       }
 
+      onTypeClick = onReactionClick;
       setChildren((
         <>
           <div
@@ -854,14 +874,13 @@ const StoryMediaArea = (props: {
           </div>
         </>
       ));
-      props.setReady(true);
     });
   };
 
   let onTypeClick: ((e: MouseEvent) => any) | undefined;
   if(isReaction()) {
-    onTypeClick = onReactionClick;
     renderReaction(props.mediaArea as MediaArea.mediaAreaSuggestedReaction);
+    props.setReady(true);
   } else if(isLocation()) {
     onTypeClick = onLocationClick;
     props.setReady(true);
@@ -889,7 +908,7 @@ const StoryMediaArea = (props: {
   }
 
   const interactiveLabel = createMemo<LangPackKey | undefined>(() => {
-    if(isReaction()) return 'Reactions';
+    if(isReaction()) return children() ? 'Reactions' : undefined;
     if(isLocation()) return 'StoryViewLocation';
     if(isPost()) return 'Story.ViewPost';
     if(isLink()) return 'OpenUrlTitle';
@@ -918,7 +937,7 @@ const StoryMediaArea = (props: {
         ] : []),
         isWeather() && styles.ViewerStoryMediaAreaWeather
       )}
-      style={`left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%; --rotate: ${rotation}deg; --area-radius: ${getMediaAreaRadius(props.mediaArea.coordinates)}`}
+      style={`left: ${x}%; top: ${y}%; width: ${w}%; height: ${h}%; --rotate: ${rotation}deg; --area-radius: ${getMediaAreaRadius(props.mediaArea.coordinates)}${isReaction() && !children() ? '; pointer-events: none' : ''}`}
       onClick={onClick}
       role={interactiveLabel() ? 'button' : undefined}
       tabindex={Modes.a11y && interactiveLabel() ? 0 : undefined}
@@ -955,7 +974,6 @@ const Stories = (props: {
   state: StoriesContextPeerState,
   index: Accessor<number>,
   splitByDays?: boolean,
-  pinned?: boolean,
   onReady?: () => void,
   close: (callback?: () => void) => void,
   peers: StoriesContextPeerState[],
@@ -1836,6 +1854,7 @@ const Stories = (props: {
       } else {
         const div = document.createElement('div');
         div.classList.add('btn-reaction-sticker', 'night');
+        // * the signal is not set to null here: the story would stay blank until the picture is loaded
         renderStoryReaction({
           reaction: sentReaction,
           uReaction,
@@ -2161,7 +2180,11 @@ const Stories = (props: {
           return;
         }
 
-        if(props.pinned && untrack(() => isExpired())) viewedStories.add(story.id);
+        // wherever it is opened from, as in tdlib (open_story) and tdesktop, which leaves one's own out
+        if(story.pFlags.pinned && !isMe && untrack(() => isExpired())) {
+          viewedStories.add(story.id);
+        }
+
         readDebounced(story.id);
       });
     });
@@ -2225,6 +2248,8 @@ const Stories = (props: {
     return d ? d / playbackRate + 0.001 : STORY_DURATION;
   };
 
+  // * the field was pressed before the story was ready: the reply holds it from the start, until the field is left
+  let isStartHeld = false;
   const playOnReady = () => {
     if(untrack(() => loading())) {
       return;
@@ -2232,6 +2257,12 @@ const Stories = (props: {
 
     const activeVideoDuration = untrack(() => videoDuration());
     const storyDuration = activeVideoDuration ? getVideoStoryDuration(untrack(() => stories.playbackRate), activeVideoDuration) : STORY_DURATION;
+    isStartHeld = untrack(focused);
+    if(isStartHeld) {
+      actions.setStoryDuration(storyDuration);
+      return;
+    }
+
     actions.play(storyDuration);
   };
 
@@ -2544,6 +2575,11 @@ const Stories = (props: {
           onShareButtonClick,
           onMessageSent: () => {
             showMessageSentTooltip(i18n('Story.Tooltip.MessageSent'), props.state.peerId);
+          },
+          takeHeldStart: () => {
+            const wasHeld = isStartHeld;
+            isStartHeld = false;
+            return wasHeld;
           },
           setInputReady,
           confirmSending: confirmStealthReply,
@@ -3639,9 +3675,10 @@ const Stories = (props: {
 
 export default function StoriesViewer(props: {
   onExit?: () => void,
+  /** It is being closed, or never came: until then the story pressed again is the one on the screen */
+  onGone?: () => void,
   target?: Accessor<Element | null | undefined>,
-  splitByDays?: boolean,
-  pinned?: boolean
+  splitByDays?: boolean
 }) {
   const [stories, actions] = useStories();
   const [show, setShow] = createSignal(false);
@@ -3797,7 +3834,10 @@ export default function StoriesViewer(props: {
       });
       openOnReady();
     }, 250);
-    onCleanup(() => clearTimeout(timeout));
+    onCleanup(() => {
+      clearTimeout(timeout);
+      props.onGone?.();
+    });
 
     const createStories = (peer: StoriesContextPeerState, index: Accessor<number>) => {
       const onReady = () => {
@@ -3820,7 +3860,6 @@ export default function StoriesViewer(props: {
           state={peer}
           index={index}
           splitByDays={props.splitByDays}
-          pinned={props.pinned}
           onReady={onReady}
           close={close}
           peers={itemsToRender()}
@@ -3849,8 +3888,11 @@ export default function StoriesViewer(props: {
     };
 
     const preserve = STORIES_PRESERVE + STORIES_PRESERVE_HIDDEN;
-    const getItemsToRender = (index: number) => stories.peers.slice(Math.max(index - preserve, 0), Math.min(index + preserve + 1, stories.peers.length));
-    const itemsToRender = createMemo(() => getItemsToRender(stories.index));
+    const getItemsToRender = (peers: StoriesContextPeerState[], index: number) => peers.slice(Math.max(index - preserve, 0), Math.min(index + preserve + 1, peers.length));
+    const itemsToRender = createMemo(() => {
+      const {shownPeers} = stories;
+      return getItemsToRender(shownPeers, Math.max(shownPeers.indexOf(stories.peer), 0));
+    });
     const btnClose = <ButtonIconTsx ref={closeButton} icon={'close'} class={styles.ViewerClose} onClick={() => close()} aria-label={I18n.format('Close', true)} />;
     const transitions: WeakMap<Element, Accessor<boolean>> = new WeakMap();
 
@@ -3954,9 +3996,10 @@ export default function StoriesViewer(props: {
         return false;
       }
 
-      const peerIndex = stories.peer ? stories.peers.indexOf(stories.peer) : -1;
+      const {shownPeers} = stories;
+      const peerIndex = stories.peer ? shownPeers.indexOf(stories.peer) : -1;
       const neighbourIndex = peerIndex + ((xDiff < 0) !== I18n.getIsRTL() ? 1 : -1);
-      const neighbour = stories.peers[neighbourIndex];
+      const neighbour = shownPeers[neighbourIndex];
       if(!neighbour) {
         close();
       } else {
@@ -4002,7 +4045,9 @@ export default function StoriesViewer(props: {
           actions.play();
         }
 
-        stories.peer && swipeUpHandlers.get(stories.peer)?.end();
+        const swipeUp = stories.peer && swipeUpHandlers.get(stories.peer);
+        if(e?.type === 'touchcancel') swipeUp?.move(0); // * only a release opens the views or the reply
+        swipeUp?.end();
         return;
       }
 
@@ -4021,11 +4066,13 @@ export default function StoriesViewer(props: {
         return;
       }
 
-      if(story && stories.hideInterface) {
-        getAppWindow().document.addEventListener('click', cancelEvent, {capture: true, once: true});
+      const isCancelled = e.type === 'touchcancel';
+      // * no click follows a touch the browser has taken away: the next one's would be lost
+      if(story && stories.hideInterface && !isCancelled) {
+        cancelClickOrNextIfNotClick(e);
       }
 
-      const playStories = stories.playAfterGesture || !stories.hideInterface;
+      const playStories = stories.playAfterGesture || (!stories.hideInterface && !isCancelled);
       actions.toggleInterface(false);
       if(playStories) {
         actions.play();
@@ -4463,41 +4510,77 @@ export const createStoriesViewerWithStory = (
   });
 };
 
+let openingViewer: {peerId: PeerId, id?: number} | undefined;
+
+/**
+ * Stories pressed again do not open twice: a link may reach here when they are on the screen already. Of different ones
+ * pressed before they come only the last opens.
+ */
 export const createStoriesViewerWithPeer = async(
   props: Omit<Parameters<typeof createStoriesViewer>[0], 'peers' | 'index'> & {
     peerId: PeerId,
     id?: number,
   }
 ): Promise<void> => {
-  const managers = bindManagersToSession(rootScope.managers);
-  const [, rest] = splitProps(props, ['peerId', 'id']);
-  const peerStories = await managers.appStoriesManager.getPeerStories(props.peerId);
-  const storyIndex = props.id ? peerStories.stories.findIndex((story) => story.id === props.id) : undefined;
-  if(props.id) {
-    const storyItem = await managers.appStoriesManager.getStoryById(props.peerId, props.id);
-    if(!storyItem) {
-      toastNew({langPackKey: 'Story.ExpiredToast'});
-      return;
-    }
-
-    createStoriesViewerWithStory({
-      ...rest,
-      peerId: props.peerId,
-      storyItem,
-      singleStory: true
-    });
+  const {peerId, id} = props;
+  if(openingViewer && openingViewer.peerId === peerId && openingViewer.id === id) {
     return;
   }
 
-  createStoriesViewer({
-    ...rest,
-    peers: [{
-      peerId: props.peerId,
-      stories: peerStories.stories,
-      maxReadId: peerStories.max_read_id,
-      index: storyIndex,
-      count: peerStories.stories.length
-    }],
-    index: 0
-  });
+  const managers = bindManagersToSession(rootScope.managers);
+  const [, rest] = splitProps(props, ['peerId', 'id']);
+  const opening = openingViewer = {peerId, id};
+  const onGone = () => {
+    if(openingViewer === opening) {
+      openingViewer = undefined;
+    }
+  };
+  const isOutdated = () => {
+    if(isSessionLeaving(getManagersSession(managers))) onGone();
+    return openingViewer !== opening;
+  };
+
+  try {
+    if(id) {
+      const storyItem = await managers.appStoriesManager.getStoryById(peerId, id);
+      if(isOutdated()) {
+        return;
+      }
+
+      if(!storyItem) {
+        onGone();
+        toastNew({langPackKey: 'Story.ExpiredToast'});
+        return;
+      }
+
+      createStoriesViewerWithStory({
+        ...rest,
+        onGone,
+        peerId,
+        storyItem,
+        singleStory: true
+      });
+      return;
+    }
+
+    const peerStories = await managers.appStoriesManager.getPeerStories(peerId);
+    if(isOutdated()) {
+      return;
+    }
+
+    createStoriesViewer({
+      ...rest,
+      onGone,
+      peers: [{
+        peerId,
+        stories: peerStories.stories,
+        maxReadId: peerStories.max_read_id,
+        count: peerStories.stories.length
+      }],
+      index: 0
+    });
+  } catch(err) {
+    onGone();
+    throw err;
+  }
 };

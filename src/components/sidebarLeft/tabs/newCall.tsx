@@ -73,17 +73,22 @@ const NewCall = () => {
     hotReloadGuard.appImManager.createConference({invite, confirm: false}).catch(noop);
   };
 
+  const [creatingLink, setCreatingLink] = createSignal(false);
   const createLink = async() => {
+    if(creatingLink()) return;
+
     if(!IS_GROUP_CALL_SUPPORTED || !IS_CONFERENCE_CALL_SUPPORTED) {
       toastNew({langPackKey: 'ConferenceCall.Unsupported'});
       return;
     }
 
+    setCreatingLink(true);
     try {
       const {call, link} = await tab.managers.appGroupCallsManager.createConferenceCallLink();
       tab.close();
       showCallLinkPopup({link, initial: true, callId: call.id, canManage: true});
     } catch(err) {
+      setCreatingLink(false);
       console.error('create conference call link failed', err);
       toastNew({langPackKey: 'Error.AnError'});
     }
@@ -140,7 +145,8 @@ const NewCall = () => {
 
     selector.section.content.prepend(createInviteViaLinkRow({
       middleware: tab.middlewareHelper.get(),
-      onClick: () => void createLink()
+      onClick: () => void createLink(),
+      busy: creatingLink
     }));
   });
 

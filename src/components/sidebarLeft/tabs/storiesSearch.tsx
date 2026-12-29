@@ -76,8 +76,7 @@ function FoundStories(props: {search: StoriesSearch}) {
     const target = createMemo(() => stories.peer && items.get(getKey(stories.peer)));
     hotReloadGuard.createStoriesViewer({
       onExit: () => setViewerPeer(undefined),
-      target,
-      pinned: true
+      target
     });
   });
 

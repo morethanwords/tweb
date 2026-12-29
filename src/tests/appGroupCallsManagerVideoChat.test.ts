@@ -77,6 +77,32 @@ function makeManager(options: {
   return {manager, invokeApi, processUpdateMessage, saveApiPeers};
 }
 
+describe('a participant who leaves', () => {
+  const leave = (userId: number, version: number) => ({
+    _: 'updateGroupCallParticipants',
+    call: INPUT_CALL,
+    participants: [{_: 'groupCallParticipant', pFlags: {left: true}, peer: {_: 'peerUser', user_id: userId}, date: 0, source: 1}],
+    version
+  } as Update.updateGroupCallParticipants);
+
+  it('is counted off once, in the loaded list or not', () => {
+    const manager = makeManager().manager as any;
+    manager.participantVersions.set(CALL.id, 1);
+    manager.groupCalls.get(CALL.id).participants_count = 150;
+    manager.participants.set(CALL.id, new Map([[(20).toPeerId(), {
+      _: 'groupCallParticipant', pFlags: {}, peer: {_: 'peerUser', user_id: 20}, date: 0, source: 2
+    }]]));
+    const count = () => manager.groupCalls.get(CALL.id).participants_count;
+
+    manager.processGroupCallParticipantsUpdate(leave(30, 2));
+    expect(count()).toBe(149);
+    manager.processGroupCallParticipantsUpdate(leave(30, 2));
+    expect(count()).toBe(149);
+    manager.processGroupCallParticipantsUpdate(leave(20, 3));
+    expect(count()).toBe(148);
+  });
+});
+
 function channelFullWithDefault(peerId?: PeerId): ChatFull {
   return {
     _: 'channelFull',

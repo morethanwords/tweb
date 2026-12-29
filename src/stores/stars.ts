@@ -117,7 +117,8 @@ function _useStars(ton: boolean) {
       if(ton) {
         return bigInt(tonBalance() as string).minus(reservedTonBalance()).toString();
       }
-      return Number(stars()) - +reservedStars();
+      // * a balance can have a fraction down to a billionth: 10.3 - 3 is 7.300000000000001
+      return +(Number(stars()) - +reservedStars()).toFixed(9);
     });
   })();
 }

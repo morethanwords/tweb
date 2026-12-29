@@ -379,6 +379,7 @@ export class ChatReactionsMenu {
     .then(this.reactionsToDocIds);
 
     const allRecentReactionsPromise = this.managers.appReactionsManager.getRecentReactions()
+    .catch((): Reaction[] => [])
     .then(this.reactionsToDocIds);
 
     const topReactionsSlicedPromise = topReactionsPromise.then((docIds) => this.noPacks ? docIds : docIds.slice(0, 16));

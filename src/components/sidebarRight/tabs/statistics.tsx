@@ -5,7 +5,7 @@ import I18n, {LangPackKey, i18n, join, joinElementsWith} from '@lib/langPack';
 import Section from '@components/section';
 import {SliderSuperTabEventable} from '@components/sliderTab';
 import {For, render} from 'solid-js/web';
-import {Accessor, JSX, Show, createEffect, createRoot, createSignal, onMount} from 'solid-js';
+import {Accessor, JSX, Show, createEffect, createRoot, createSignal, onCleanup, onMount} from 'solid-js';
 import {createLoadableList, type LoadableList} from '@helpers/solid/createLoadableList';
 import formatNumber from '@helpers/number/formatNumber';
 import {FontFamily, FontWeightBold} from '@config/font';
@@ -120,6 +120,11 @@ const MESSAGE_OVERVIEW_ITEMS: {[key in keyof PickByType<StatsMessageStats, Stats
 
 const STORY_OVERVIEW_ITEMS = MESSAGE_OVERVIEW_ITEMS;
 
+function getGraphDates(statsGraph: StatsGraph.statsGraph): number[] {
+  const {columns} = JSON.parse(statsGraph.json.data) as Partial<TChatOriginalData>;
+  return columns?.find(([id]) => (id as unknown) === 'x')?.slice(1) ?? [];
+}
+
 let TChartPromise: Promise<any>;
 let _TChart: typeof TChart;
 function ensureTChart() {
@@ -173,7 +178,7 @@ const StatisticsOverviewItem = ({
   const isPercentage = value._ === 'statsPercentValue';
   let v: JSX.Element;
   if(isPercentage) {
-    const n = (value.part / value.total * 100).toFixed(2);
+    const n = (value.total ? value.part / value.total * 100 : 0).toFixed(2);
     v = `${n}%`;
 
     if(describePercentage) {
@@ -187,7 +192,8 @@ const StatisticsOverviewItem = ({
       );
     }
   } else {
-    v = formatNumber(value.current, 1);
+    // * an average comes with a fraction, which no client shows
+    v = formatNumber(Math.trunc(value.current), 1);
 
     if(value.approximate) {
       v = (<span dir="ltr">{'≈' + v}</span>);
@@ -361,7 +367,12 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
         percentage: (key as keyof typeof titles) === 'languages_graph',
         dcId: this.graphDcIds.get(key) ?? this.dcId
       };
-    }).filter(Boolean);
+    }).filter((graph: {statsGraph: StatsGraph.statsGraph} | undefined) => {
+      // a poll's graph is all there is on its screen
+      if(!graph || this.isPoll) return !!graph;
+      // a single date is no range to draw: Android leaves such a graph out too
+      return getGraphDates(graph.statsGraph).length > 1;
+    });
     const renderGraph = ({statsGraph, title, percentage, dcId}: typeof graphs[0]) => {
       onMount(() => {
         let data: TChatOriginalData = JSON.parse(statsGraph.json.data);
@@ -423,6 +434,8 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
             COLORS: colors
           }
         });
+
+        onCleanup(() => tChart.destroy());
 
         const setStyles = () => {
           const p: [property: string, value: string][] = [
@@ -895,10 +908,10 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
 
     const statsRecord: Record<string, unknown> = stats;
     const promises: PromiseLike<any>[] = [];
+    let viewsGraphPromise: PromiseLike<any> | undefined;
     for(const key in stats) {
       const value = statsRecord[key] as StatsGraph | undefined;
       if(value?._ === 'statsGraphAsync') {
-        const isOptionalPollGraph = this.isMessage && key === 'votes_graph';
         const promise = manager.loadAsyncGraph(
           value.token,
           undefined,
@@ -915,14 +928,15 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
 
           statsRecord[key] = statsGraph;
         }, (err) => {
-          if(isOptionalPollGraph) {
-            delete statsRecord[key];
-            return;
+          // * the poll's screen is this one graph; any other shows what it has without it
+          if(this.isPoll) {
+            throw err;
           }
 
-          throw err;
+          delete statsRecord[key];
         });
         promises.push(promise);
+        if(key === 'views_graph') viewsGraphPromise = promise;
       } else if(value?._ === 'statsGraphError') {
         if(this.isPoll && value.error) {
           throw new Error(value.error);
@@ -930,6 +944,23 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
 
         delete statsRecord[key];
       }
+    }
+
+    if(this.isMessage || this.isStory) {
+      promises.push(Promise.resolve(viewsGraphPromise).then(async() => {
+        const graph = statsRecord.views_graph as StatsGraph.statsGraph | undefined;
+        const dates = graph?.zoom_token ? getGraphDates(graph) : [];
+        if(dates.length !== 1) return;
+        // published today: by days there is nothing to draw yet, by hours there is
+        const day = await manager.loadAsyncGraph(graph!.zoom_token!, dates[0], dcId).catch((): undefined => undefined);
+        if(day?._ !== 'statsGraph') return;
+        // * all of it at once: a chart left to itself opens at its last quarter
+        const data: TChatOriginalData = JSON.parse(day.json.data);
+        const hours = getGraphDates(day);
+        data.subchart = {show: true, defaultZoom: [hours[0], hours[hours.length - 1]], ...data.subchart};
+        day.json.data = JSON.stringify(data);
+        statsRecord.views_graph = day;
+      }));
     }
 
     const recentPosts = (stats as StatsBroadcastStats).recent_posts_interactions || [];
@@ -972,6 +1003,15 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       }
 
       assumeType<StatsMessageStats | StatsStoryStats>(stats);
+      const setShares = (publicCount: number, total: number | undefined) => {
+        stats.public_shares = makeAbsStats(publicCount);
+        // counted apart, the public ones can be ahead
+        if(total !== undefined && total >= publicCount) {
+          stats.private_shares = makeAbsStats(total - publicCount, true);
+        }
+
+        setF((value) => (value.count = publicCount, value));
+      };
 
       if(message && messagePublicForwards && mid) {
         assumeType<Message.message>(message);
@@ -981,12 +1021,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
           stats.views = makeAbsStats(message.views);
         }
         stats.reactions = makeAbsStats(message.reactions ? message.reactions.results.reduce((acc, v) => acc + v.count, 0) : 0);
-        stats.public_shares = makeAbsStats(totalPublicForwards);
-        if(message.forwards !== undefined) {
-          stats.private_shares = makeAbsStats(message.forwards - totalPublicForwards, true);
-        }
-
-        setF((value) => (value.count = totalPublicForwards, value));
+        setShares(totalPublicForwards, message.forwards);
 
         let offset: string | undefined;
         const r = async(statsPublicForwards: StatsPublicForwards.statsPublicForwards) => {
@@ -1018,12 +1053,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
             stats.reactions = makeAbsStats(storyViews.reactions_count);
           }
         }
-        stats.public_shares = makeAbsStats(totalPublicForwards);
-        if(storyViews?.forwards_count !== undefined) {
-          stats.private_shares = makeAbsStats(Math.abs(storyViews.forwards_count - totalPublicForwards), true);
-        }
-
-        setF((value) => (value.count = totalPublicForwards, value));
+        setShares(totalPublicForwards, storyViews?.forwards_count);
 
         let offset: string | undefined;
         const r = async(statsPublicForwards: StatsPublicForwards.statsPublicForwards) => {

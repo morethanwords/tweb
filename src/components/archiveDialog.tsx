@@ -25,7 +25,7 @@ import isCollapsedCommunity from '@appManagers/utils/communities/isCollapsedComm
 import styles from './archiveDialog.module.scss';
 import Badge from './badge';
 import {IconTsx} from './iconTsx';
-import {createStoriesStore, StoriesContextValue} from './stories/store';
+import {createStoriesStore, hasUnseenStories, StoriesContextValue} from './stories/store';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import isArchivedDialog from '@appManagers/utils/dialogs/isArchivedDialog';
 
@@ -376,13 +376,17 @@ function useStoriesSegments(storiesContextValue: StoriesContextValue) {
   return storiesSegments;
 }
 
-function useOpenArchiveStories(storiesContextValue: StoriesContextValue) {
+export function useOpenArchiveStories(storiesContextValue: StoriesContextValue) {
   const [stories] = storiesContextValue;
   const [viewerTarget, setViewerTarget] = createSignal<HTMLElement>();
 
   const canOpenStories = createMemo(() => stories.ready && stories.peers.length > 0);
 
-  const cloneCurrentPeers = () => structuredClone(unwrap(stories.peers));
+  // * from unseen stories the viewer goes through the unseen ones alone, as from the list
+  const cloneShownPeers = () => {
+    const peers = unwrap(stories.peers);
+    return structuredClone(hasUnseenStories(peers[0]) ? peers.filter(hasUnseenStories) : peers);
+  };
 
   createEffect(() => {
     const target = viewerTarget();
@@ -396,7 +400,7 @@ function useOpenArchiveStories(storiesContextValue: StoriesContextValue) {
       onExit,
       target: () => target
     }, {
-      peers: cloneCurrentPeers(),
+      peers: cloneShownPeers(),
       archive: true
     });
   });

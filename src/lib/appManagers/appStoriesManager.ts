@@ -16,6 +16,7 @@ import getPrivacyRulesDetails from '@appManagers/utils/privacy/getPrivacyRulesDe
 import getStoryPrivacyType from '@appManagers/utils/stories/privacyType';
 import {StorySettings, StorySettingsSaveResult} from '@appManagers/utils/stories/storySettings';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
+import KeyedQueue from '@appManagers/utils/keyedQueue';
 import {SERVICE_PEER_ID, TEST_NO_STORIES} from '@appManagers/constants';
 import {ReferenceContext} from '@lib/storages/references';
 import {AppManager} from '@appManagers/manager';
@@ -28,6 +29,8 @@ import canPollPeerStories, {PEER_STORIES_POLL_INTERVAL} from '@appManagers/utils
 
 type MyStoryItem = Exclude<StoryItem, StoryItem.storyItemDeleted>;
 
+// * as TDLib asks for an inaccessible story again
+const INACCESSIBLE_STORY_PERIOD = 30e3;
 const STORIES_NO_ACCESS_ERRORS = new Set<string>(['CHANNEL_PRIVATE', 'CHANNEL_INVALID', 'PEER_ID_INVALID', 'STORIES_NEVER_CREATED']);
 
 export type StoriesListType = 'stories' | 'archive';
@@ -74,7 +77,8 @@ type StoriesPeerCache = {
   archiveStories: StoriesPeerCache['stories'],
   pinnedToTop: Map<number, number>,
   storiesMap: Map<MyStoryItem['id'], MyStoryItem>,
-  deleted: Set<number>,
+  /** when to ask for a story that was not given again: access to it may come back, but never one the user deleted (Infinity) */
+  deleted: Map<StoryItem['id'], number>,
   // Only a full peer or feed response sets loaded. Single-story and read updates can populate this cache first.
   loaded?: boolean,
   answered?: number,
@@ -109,6 +113,7 @@ const PEER_STORIES_POLL_BATCH = 100;
 
 export default class AppStoriesManager extends AppManager {
   private settingsSaveQueue: SerializedQueue;
+  private reactionWrites = new KeyedQueue<string>();
   private cache: {[userId: UserId]: StoriesPeerCache};
   private lists: {[type in StoriesListType]: PeerId[]};
   private changelogPeerId: PeerId;
@@ -136,7 +141,9 @@ export default class AppStoriesManager extends AppManager {
 
       updateStoriesStealthMode: this.onUpdateStoriesStealthMode,
 
-      updateNewStoryReaction: this.onUpdateNewStoryReaction
+      updateNewStoryReaction: this.onUpdateNewStoryReaction,
+
+      updateSentStoryReaction: this.onUpdateSentStoryReaction
     });
 
     this.rootScope.addEventListener('app_config', this.setChangelogPeerIdFromAppConfig);
@@ -349,7 +356,7 @@ export default class AppStoriesManager extends AppManager {
         pinnedToTop: new Map(),
         storiesMap: new Map(),
         getStoriesPromises: new Map(),
-        deleted: new Set(),
+        deleted: new Map(),
         albums: new Map()
       };
     }
@@ -473,6 +480,10 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
+    if(cache.deleted.get(storyItem.id) !== Infinity) {
+      cache.deleted.delete(storyItem.id);
+    }
+
     const oldStoryItem = cache.storiesMap.get(storyItem.id);
     const oldStoryAlbums = this.getStoryAlbums(oldStoryItem).slice();
     const oldIsSkipped = oldStoryItem?._ === 'storyItemSkipped';
@@ -512,6 +523,11 @@ export default class AppStoriesManager extends AppManager {
       });
     }
 
+    // * out of the profile it holds none of the places at its top
+    if(!isSkipped && !storyItem.pFlags.pinned) {
+      cache.pinnedToTop.delete(storyItem.id);
+    }
+
     const pinnedToTopIndex = cache.pinnedToTop.get(storyItem.id);
     const modifiedPinnedToTop = storyItem.pinnedIndex !== pinnedToTopIndex;
     if(modifiedPinnedToTop) {
@@ -540,7 +556,7 @@ export default class AppStoriesManager extends AppManager {
     }
 
     let modifiedArchive: boolean | undefined;
-    if(cacheType !== StoriesCacheType.Archive && cache.peerId === this.appPeersManager.peerId) {
+    if(cacheType !== StoriesCacheType.Archive && !isSkipped) {
       if(!cache.archiveStories.includes(storyItem.id) && (cache.archiveLoadedAll ||
         (cache.archiveStories.length && storyItem.id > cache.archiveStories[cache.archiveStories.length - 1]))) {
         insertStory(cache.archiveStories, storyItem, true, StoriesCacheType.Archive);
@@ -564,11 +580,14 @@ export default class AppStoriesManager extends AppManager {
       cache.storiesMap.set(storyItem.id, storyItem);
     } else {
       if(!oldIsSkipped && !isSkipped && storyItem.pFlags.min) {
-        const preserve: (keyof StoryItem.storyItem)[] = ['privacy', 'views'];
+        const preserve: (keyof StoryItem.storyItem)[] = ['privacy', 'views', 'sent_reaction'];
         for(const key of preserve) {
           // @ts-ignore
           storyItem[key] = oldStoryItem[key];
         }
+
+        // a min story without them says nothing about its albums
+        storyItem.albums ??= oldStoryItem.albums;
       }
 
       if(!oldIsSkipped && !isSkipped && storyItem.pFlags.min) {
@@ -800,7 +819,7 @@ export default class AppStoriesManager extends AppManager {
     for(const id of ids) {
       const item = cache.storiesMap.get(id);
       if(item) savedItems.push(item);
-      this.handleDeletedStory(cache, id);
+      this.handleDeletedStory(cache, id, Infinity);
     }
 
     const promise = this.apiManager.invokeApi('stories.deleteStories', {
@@ -970,25 +989,30 @@ export default class AppStoriesManager extends AppManager {
   }
 
   public async togglePinnedToTop(peerId: PeerId, storyIds: StoryItem['id'][], pin: boolean) {
-    const oldPins = [...this.getPeerStoriesCache(peerId).pinnedToTop.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
-    const newPins = pin ? oldPins.concat(storyIds.filter((id) => !oldPins.includes(id))) : oldPins.filter((id) => !storyIds.includes(id));
     const appConfig = await this.apiManager.getAppConfig();
+    const cache = this.getPeerStoriesCache(peerId);
+    const {pinnedToTop, deleted} = cache;
+    // * a deleted story keeps its place, to come back to if the server refuses the deletion, but takes up none of the limit
+    const oldPins = [...pinnedToTop.entries()].filter(([id]) => !deleted.has(id)).sort((a, b) => a[1] - b[1]).map(([id]) => id);
+    const newPins = pin ?
+      storyIds.filter((id) => !oldPins.includes(id)).sort((a, b) => b - a).concat(oldPins) :
+      oldPins.filter((id) => !storyIds.includes(id));
     const limit = appConfig.stories_pinned_to_top_count_max ?? 3;
     if(newPins.length > limit) {
       const error = makeError('STORY_ID_TOO_MANY', '' + limit);
       throw error;
     }
 
-    return this.apiManager.invokeApiSingleProcess({
-      method: 'stories.togglePinnedToTop',
-      params: {
-        peer: this.appPeersManager.getInputPeerById(peerId),
-        id: newPins
-      },
-      processResult: () => {
-        this.applyPinnedToTop(this.getPeerStoriesCache(peerId), newPins);
-      }
-    });
+    // * at once: the request replaces the whole list, so the next one is made of this one
+    this.applyPinnedToTop(cache, newPins);
+    const peer = this.appPeersManager.getInputPeerById(peerId);
+    try {
+      return await this.apiManager.invokeApi('stories.togglePinnedToTop', {peer, id: newPins});
+    } catch(error) {
+      const {pinned_to_top} = await this.apiManager.invokeApi('stories.getPinnedStories', {peer, offset_id: 0, limit: 1});
+      this.applyPinnedToTop(cache, pinned_to_top || []);
+      throw error;
+    }
   }
 
   public hasArchive() {
@@ -1188,7 +1212,8 @@ export default class AppStoriesManager extends AppManager {
     let array = pinned ? cache.pinnedStories : cache.archiveStories;
 
     if(pinned && cache.pinnedToTop?.size && offsetId) {
-      array = array.slice(cache.pinnedToTop.size);
+      // * by id, not by their number: a deleted story leaves the list, not `pinnedToTop`
+      array = array.filter((storyId) => !cache.pinnedToTop.has(storyId));
     }
 
     const index = offsetId ? array.findIndex((storyId) => storyId < offsetId) : 0;
@@ -1844,7 +1869,7 @@ export default class AppStoriesManager extends AppManager {
   public getStoryById(peerId: PeerId, id: StoryItem['id'], overwrite?: boolean): MaybePromise<StoryItem.storyItem | undefined> {
     const cache = this.getPeerStoriesCache(peerId);
     const storyItem = cache.storiesMap.get(id);
-    if(cache.deleted.has(id)) {
+    if((cache.deleted.get(id) ?? 0) > Date.now()) {
       return undefined;
     } else if(storyItem?._ === 'storyItem' && !overwrite) {
       return storyItem;
@@ -2065,7 +2090,28 @@ export default class AppStoriesManager extends AppManager {
 
   public sendReaction(peerId: PeerId, id: number, reaction: Reaction) {
     reaction ??= {_: 'reactionEmpty'};
-    const story = this.getStoryByIdCached(peerId, id) as StoryItem.storyItem;
+    this.setSentReaction(peerId, this.getStoryByIdCached(peerId, id) as StoryItem.storyItem, reaction);
+    // * set, taken off and set again is three requests in this order: never joined, as invokeApiSingle would
+    return this.reactionWrites.run(peerId + '_' + id, () => this.apiManager.invokeApi('stories.sendReaction', {
+      peer: this.appPeersManager.getInputPeerById(peerId),
+      reaction,
+      story_id: id
+    }).then((updates) => {
+      this.apiUpdatesManager.processUpdateMessage(updates);
+    }, async(err: ApiError) => {
+      if(err.type === 'STORY_NOT_MODIFIED') {
+        return;
+      }
+
+      // * the reaction put here is not on the server; the next one is sent after this answer, which would take it off
+      await this.getStoryById(peerId, id, true);
+      throw err;
+    })).then(() => {
+      this.onUpdateSentStoryReaction({_: 'updateSentStoryReaction', peer: this.appPeersManager.getOutputPeer(peerId), story_id: id, reaction});
+    });
+  }
+
+  private setSentReaction(peerId: PeerId, story: StoryItem.storyItem, reaction: Reaction) {
     const views = story.views;
     const newSentReaction: Reaction | undefined = reaction._ === 'reactionEmpty' ? undefined : reaction;
 
@@ -2111,23 +2157,15 @@ export default class AppStoriesManager extends AppManager {
 
     this.saveStoryItems([{
       ...story,
+      // * a min story keeps the reaction it had
+      pFlags: {...story.pFlags, min: undefined},
       sent_reaction: newSentReaction
     }], this.getPeerStoriesCache(peerId));
-    return this.apiManager.invokeApiSingleProcess({
-      method: 'stories.sendReaction',
-      params: {
-        peer: this.appPeersManager.getInputPeerById(peerId),
-        reaction,
-        story_id: id
-      },
-      processResult: (updates) => {
-        this.apiUpdatesManager.processUpdateMessage(updates);
-      }
-    });
   }
 
-  protected handleDeletedStory(cache: StoriesPeerCache, id: StoryItem['id']) {
-    cache.deleted.add(id);
+  protected handleDeletedStory(cache: StoriesPeerCache, id: StoryItem['id'], askAgainAt = Date.now() + INACCESSIBLE_STORY_PERIOD) {
+    // * the server's word of a story the user deleted does not let it be asked for again
+    if(cache.deleted.get(id) !== Infinity) cache.deleted.set(id, askAgainAt);
     const storyItem = cache.storiesMap.get(id);
     const hadPinned = cache.pinnedStories.includes(id);
     const hadArchive = cache.archiveStories.includes(id);
@@ -2427,6 +2465,22 @@ export default class AppStoriesManager extends AppManager {
 
   protected onUpdateNewStoryReaction = (update: Update.updateNewStoryReaction) => {
     this.notifyAboutStoryReaction(update, this.apiUpdatesManager.isInitialSync());
+  };
+
+  // * my own reaction, set or taken back on another device
+  protected onUpdateSentStoryReaction = ({peer, story_id, reaction}: Update.updateSentStoryReaction) => {
+    const peerId = this.appPeersManager.getPeerId(peer);
+    const story = this.getStoryByIdCached(peerId, story_id);
+    if(
+      story?._ !== 'storyItem' ||
+      // * the echo of one pressed here before the last
+      this.reactionWrites.isPending(peerId + '_' + story_id) ||
+      reactionsEqual(story.sent_reaction ?? {_: 'reactionEmpty'}, reaction)
+    ) {
+      return;
+    }
+
+    this.setSentReaction(peerId, story, reaction);
   };
 
   private async notifyAboutStoryReaction(update: Update.updateNewStoryReaction, isInitialSync?: boolean) {

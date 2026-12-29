@@ -9,13 +9,8 @@ export function statsFormatDayHour(value: number, data: TChartData) {
   return statsFormatDayHourFull(value, data);
 }
 
-let utcDiff: number;
 export function statsFormatDayHourFull(value: number, data: TChartData) {
-  if(utcDiff === undefined) {
-    utcDiff = new Date().getTimezoneOffset() * 60e3;
-  }
-
-  return data.getLabelTime(86400e3 + +value * 3600e3 + utcDiff);
+  return data.getLabelTime(new Date(2017, 0, 2, +value).getTime());
 }
 
 export function statsFormatDay(value: number, data: TChartData) {

@@ -1,6 +1,7 @@
 import {IS_SAFARI} from '@environment/userAgent';
 import {Chat, InputGroupCall} from '@layer';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 
 // * the service worker fetches the stream for `accountNumber`, whichever account the tab shows by then
 export function getRtmpStreamUrl(call: InputGroupCall, accountNumber = getCurrentAccount()): string {
@@ -14,7 +15,7 @@ export function getRtmpStreamUrl(call: InputGroupCall, accountNumber = getCurren
 export function getRtmpShareUrl(chat: Chat) {
   if(chat?._ !== 'channel') throw new Error('Not a channel');
 
-  const username = chat.username || chat.usernames?.[0];
+  const username = getPeerActiveUsernames(chat)[0];
   if(username) {
     return `https://t.me/${username}?livestream`;
   }

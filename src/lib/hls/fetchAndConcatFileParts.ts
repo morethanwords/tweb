@@ -14,8 +14,20 @@ type RequestFilePartIdentificationParams = {
 
 const cacheStorage = new CacheStorageController('cachedHlsStreamChunks');
 const requestSynchronizer = new RequestSynchronizer<string, Uint8Array>();
+const concatSynchronizer = new RequestSynchronizer<string, Uint8Array>();
 
-export async function fetchAndConcatFileParts(
+// a retry joins the request the player gave up on: with no connection each would hold the parts it has until the rest comes
+export function fetchAndConcatFileParts(
+  params: RequestFilePartIdentificationParams,
+  ranges: StreamFetchingRange[]
+) {
+  return concatSynchronizer.performRequest(
+    ranges.map((range) => getChunkFilename(params, range)).join(),
+    () => concatFileParts(params, ranges)
+  );
+}
+
+async function concatFileParts(
   params: RequestFilePartIdentificationParams,
   ranges: StreamFetchingRange[]
 ) {

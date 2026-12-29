@@ -51,6 +51,8 @@ export default class ListLoader<T extends {}, P extends {}> {
     this.next = [];
     this.setLoaded(true, loadedAll);
     this.setLoaded(false, loadedAll);
+    // * a load of the last list still on its way is not this one's
+    this.loadPromiseUp = this.loadPromiseDown = null;
   }
 
   public go(length: number, dispatchJump = true) {
@@ -117,11 +119,6 @@ export default class ListLoader<T extends {}, P extends {}> {
     if(down) this.loadedAllDown = value;
     else this.loadedAllUp = value;
 
-    if(!value) {
-      if(down) this.loadPromiseDown = null;
-      else this.loadPromiseUp = null;
-    }
-
     return true;
   }
 
@@ -179,6 +176,7 @@ export default class ListLoader<T extends {}, P extends {}> {
 
       this.onLoadedMore?.();
     }, () => {}).then(() => {
+      if((older ? this.loadPromiseDown : this.loadPromiseUp) !== promise) return;
       if(older) this.loadPromiseDown = null;
       else this.loadPromiseUp = null;
     });

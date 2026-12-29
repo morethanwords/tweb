@@ -1895,6 +1895,7 @@ describe('chat reactions poll', () => {
       chat: {
         peerId: PEER_ID,
         isChannel: true,
+        appImManager: {chats: []},
         getMessage: (fullMid: FullMid) => ({_: 'messageService', peerId: PEER_ID, mid: splitFullMid(fullMid).mid})
       },
       middlewareHelper,
@@ -1919,6 +1920,39 @@ describe('chat reactions poll', () => {
 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(getMessagesReactions).toHaveBeenCalledTimes(3);
+  });
+
+  test('a hidden tab asks for nothing, one seen again does', async() => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const {harness, middlewareHelper, getMessagesReactions} = makeHarness(() => Promise.resolve());
+
+    try {
+      harness.setFetchReactionsInterval(Promise.resolve());
+      await vi.advanceTimersByTimeAsync(30_500);
+      expect(getMessagesReactions).not.toHaveBeenCalled();
+
+      hidden.mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getMessagesReactions).toHaveBeenCalledTimes(1);
+    } finally {
+      middlewareHelper.clean();
+      hidden.mockRestore();
+    }
+  });
+
+  test('a chat another is opened over asks for nothing', async() => {
+    const {harness, middlewareHelper, getMessagesReactions} = makeHarness(() => Promise.resolve());
+    const over = {};
+    const appImManager = harness.chat.appImManager = {chat: over, chats: [harness.chat, over], isChatColumnShown: () => true};
+
+    harness.setFetchReactionsInterval(Promise.resolve());
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(getMessagesReactions).not.toHaveBeenCalled();
+
+    appImManager.chat = harness.chat;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(getMessagesReactions).toHaveBeenCalledTimes(1);
+    middlewareHelper.clean();
   });
 
   test('the chat left: the refresh stops', async() => {

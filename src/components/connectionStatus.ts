@@ -152,12 +152,15 @@ export default class ConnectionStatusComponent {
   }
 
   private setTitle(langPackKey: LangPackKey, args?: any[]) {
-    if(this.titleKey === langPackKey) return;
+    // * the same words can count down to a new time: offline, a retry fails before `Reconnecting` is ever shown
+    const isSame = this.titleKey === langPackKey;
+    if(isSame && !args) return;
     this.titleKey = langPackKey;
     const isStatus = this.isStatusShown();
     const element = i18n(langPackKey, args);
+    if(isSame && this.status) element.style.fontSize = this.status.style.fontSize;
     this.title.classList.toggle(CONNECTION_STATUS_TITLE_CLASS, isStatus);
-    crossfadeContent(this.title, element);
+    crossfadeContent(this.title, element, isSame ? 'update' : 'crossfade');
 
     this.status = isStatus ? element : undefined;
     if(!isStatus) {

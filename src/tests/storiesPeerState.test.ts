@@ -8,7 +8,8 @@ import {copyPendingTextToClipboard} from '@helpers/clipboard';
 import noop from '@helpers/noop';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import {PEER_STORIES_POLL_INTERVAL} from '@appManagers/utils/stories/canPollPeerStories';
-import {Chat, PeerStories, RecentStory, StoryItem, Update, User} from '@layer';
+import {Chat, PeerStories, Reaction, RecentStory, StoryItem, Update, User} from '@layer';
+import {count, fire, like} from '@/tests/helpers/reactions';
 import '@helpers/peerIdPolyfill';
 
 const self = (1 as UserId).toPeerId();
@@ -293,6 +294,19 @@ describe('what the peers on screen have in stories', () => {
     expect(result.stories.map(({_, id}) => [_, id])).toEqual([['storyItem', 5], ['storyItem', 7]]);
   });
 
+  it('a min story that names no albums stays in the album it is in', () => {
+    const {manager} = withServer(() => undefined);
+    const cache = manager.getPeerStoriesCache(stranger);
+    cache.albums.set(7, {info: {_: 'storyAlbum', album_id: 7, title: 'Album'}, ids: [5], count: 1, loadedAll: true});
+    manager.saveStoryItems([{...story(5), albums: [7]} as StoryItem.storyItem], cache);
+
+    manager.saveStoryItems([{...story(5), pFlags: {min: true}} as StoryItem.storyItem], cache, undefined, true);
+    expect(cache.albums.get(7)).toMatchObject({ids: [5], count: 1});
+
+    manager.saveStoryItems([story(5)], cache, undefined, true);
+    expect(cache.albums.get(7)).toMatchObject({ids: [], count: 0});
+  });
+
   it('named by id only, of one held whole from elsewhere, leaves them when it expires', () => {
     const {manager} = withServer(() => undefined);
     const cache = manager.getPeerStoriesCache(stranger);
@@ -502,7 +516,7 @@ describe('a failed stories.getStoriesByID', () => {
       manager.getStoryById(channelPeer, 3)
     ]);
 
-    expect([...cache.deleted]).toEqual(deletedIds);
+    expect([...cache.deleted.keys()]).toEqual(deletedIds);
     expect(answer).toEqual(deletedIds.includes(1) ? undefined : story(1));
     const storyDeleted = dispatchEvent.mock.calls.some(([name, {id}]) => name === 'story_deleted' && id === 1);
     expect(storyDeleted).toBe(deletedIds.includes(1));
@@ -516,7 +530,7 @@ describe('a failed stories.getStoriesByID', () => {
     cache.stories.push(1);
 
     const answer = manager.getStoryById(channelPeer, 1, true);
-    cache.deleted.add(1);
+    cache.deleted.set(1, Infinity);
 
     expect(await answer).toBeUndefined();
     expect(cache.storiesMap.has(1)).toBe(false);
@@ -542,5 +556,134 @@ describe('a failed stories.getStoriesByID', () => {
 
     expect(await manager.getStoryById(channelPeer, 1, true)).toEqual({...story(1), expire_date: 1});
     expect(cache.deleted.has(1)).toBe(false);
+  });
+});
+
+describe('a story that was not given', () => {
+  const update = (story: StoryItem): Update.updateStory => ({_: 'updateStory', peer: peerOf(channelPeer), story});
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is asked for again after a while, for access to it may have come', async() => {
+    vi.useFakeTimers();
+    let stories: StoryItem[] = [];
+    const {manager, sent} = withServer(() => ({_: 'stories.stories', count: stories.length, stories, chats: [], users: []}));
+    const ask = async() => {
+      const answer = Promise.resolve(manager.getStoryById(channelPeer, 1));
+      await vi.advanceTimersByTimeAsync(10);
+      return answer;
+    };
+
+    expect(await ask()).toBeUndefined();
+    stories = [story(1)];
+    expect(await ask()).toBeUndefined();
+    expect(sent).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await ask()).toMatchObject({id: 1});
+  });
+
+  it('is there at once when the server brings it itself', async() => {
+    const {manager} = withServer(() => ({_: 'stories.stories', count: 0, stories: [], chats: [], users: []}));
+    const cache = manager.getPeerStoriesCache(channelPeer);
+    Object.assign((manager as any).apiUpdatesManager, {isInitialSync: () => false});
+    (manager as any).onUpdateStory(update({_: 'storyItemDeleted', id: 1}));
+    expect(await manager.getStoryById(channelPeer, 1)).toBeUndefined();
+
+    manager.saveStoryItem(story(1), cache);
+    expect(await manager.getStoryById(channelPeer, 1)).toMatchObject({id: 1});
+  });
+
+  it('does not come back after the user deleted it', async() => {
+    const {manager} = withServer(() => new Promise(noop));
+    const cache = manager.getPeerStoriesCache(channelPeer);
+    manager.saveStoryItem(story(1), cache);
+    void manager.deleteStories(channelPeer, [1]);
+    Object.assign((manager as any).apiUpdatesManager, {isInitialSync: () => false});
+    (manager as any).onUpdateStory(update({_: 'storyItemDeleted', id: 1}));
+
+    manager.saveStoryItem(story(1), cache);
+    expect(await manager.getStoryById(channelPeer, 1)).toBeUndefined();
+  });
+});
+
+describe('my reaction to a story', () => {
+  const reacted = (reaction?: Reaction): StoryItem.storyItem => ({
+    ...story(5),
+    sent_reaction: reaction,
+    views: {_: 'storyViews', pFlags: {}, views_count: 9, reactions_count: 3, reactions: [count(fire, 2), count(like, 1)]}
+  });
+  const setUp = (item: StoryItem.storyItem) => {
+    const server = withServer(() => ({_: 'updates', updates: []}));
+    Object.assign((server.manager as any).apiUpdatesManager, {isInitialSync: () => false});
+    const cache = server.manager.getPeerStoriesCache(channelPeer);
+    cache.loaded = true;
+    server.manager.saveStoryItems([item], cache);
+    const current = () => server.manager.getStoryByIdCached(channelPeer, 5) as StoryItem.storyItem;
+    const sentElsewhere = (reaction: Reaction) => (server.manager as any).onUpdateSentStoryReaction(
+      {_: 'updateSentStoryReaction', peer: peerOf(channelPeer), story_id: 5, reaction}
+    );
+    const editedAsMin = () => (server.manager as any).onUpdateStory(
+      {_: 'updateStory', peer: peerOf(channelPeer), story: {...story(5, {min: true}), caption: 'edited'}}
+    );
+    return {...server, current, sentElsewhere, editedAsMin};
+  };
+
+  it('stays when a min version of the story comes', () => {
+    const {current, editedAsMin} = setUp(reacted(fire));
+    editedAsMin();
+    expect(current()).toMatchObject({caption: 'edited', sent_reaction: fire});
+  });
+
+  it('can still be taken back after a min version', () => {
+    const {manager, current, editedAsMin} = setUp(reacted(fire));
+    editedAsMin();
+    manager.sendReaction(channelPeer, 5, {_: 'reactionEmpty'});
+    expect(current().sent_reaction).toBeUndefined();
+    expect(current().views).toMatchObject({reactions_count: 2, reactions: [count(fire, 1), count(like, 1)]});
+  });
+
+  it('follows the one set, changed and taken back on another device', () => {
+    const {current, sentElsewhere} = setUp(reacted());
+    sentElsewhere(fire);
+    expect(current().sent_reaction).toEqual(fire);
+    expect(current().views).toMatchObject({reactions_count: 4, reactions: [count(fire, 3), count(like, 1)]});
+    sentElsewhere(like);
+    expect(current().sent_reaction).toEqual(like);
+    expect(current().views).toMatchObject({reactions_count: 4, reactions: [count(fire, 2), count(like, 2)]});
+    sentElsewhere({_: 'reactionEmpty'});
+    expect(current().sent_reaction).toBeUndefined();
+    expect(current().views).toMatchObject({reactions_count: 3, reactions: [count(fire, 2), count(like, 1)]});
+  });
+
+  it('is counted once when the server names the one just sent from here', () => {
+    const {manager, current, sentElsewhere} = setUp(reacted());
+    manager.sendReaction(channelPeer, 5, fire);
+    sentElsewhere(fire);
+    expect(current().views).toMatchObject({reactions_count: 4, reactions: [count(fire, 3), count(like, 1)]});
+  });
+
+  it('to a story that is not held here is nothing to follow', () => {
+    const {sentElsewhere, dispatchEvent, manager} = setUp(reacted());
+    dispatchEvent.mockClear();
+    (manager as any).onUpdateSentStoryReaction({_: 'updateSentStoryReaction', peer: peerOf(named), story_id: 77, reaction: fire});
+    expect(dispatchEvent).not.toHaveBeenCalled();
+    sentElsewhere({_: 'reactionEmpty'});
+    expect(dispatchEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('the archive of a channel, once loaded', () => {
+  it('takes a new story, not one known by its id alone', async() => {
+    const {manager} = withServer(() => ({_: 'stories.stories', count: 2, stories: [story(2), story(1)], chats: [], users: []}));
+    await manager.getStoriesArchive(channelPeer, 30);
+
+    const cache = manager.getPeerStoriesCache(channelPeer);
+    manager.saveStoryItem(story(3), cache);
+    manager.saveStoryItem({_: 'storyItemSkipped', id: 4, date: 104, expire_date: 2e9, pFlags: {}}, cache);
+    const archive = await manager.getStoriesArchive(channelPeer, 30);
+    expect(archive.stories.map(({id}) => id)).toEqual([3, 2, 1]);
   });
 });
