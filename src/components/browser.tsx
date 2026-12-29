@@ -1656,12 +1656,14 @@ export function openInstantViewInAppBrowser({
   webPageId: _webPageId,
   cachedPage,
   HotReloadGuardProvider,
-  anchor
+  anchor,
+  onDownload
 }: {
   webPageId?: Long,
   cachedPage?: Page | string,
   HotReloadGuardProvider: typeof SolidJSHotReloadGuardProvider,
-  anchor?: string // * expect it to be '#name'
+  anchor?: string, // * expect it to be '#name'
+  onDownload?: () => void // * saves the file the page is made of (Markdown)
 }) {
   if(!cachedPage && anchor) {
     (lastContext?.[0].page as BrowserPageProps<InstantViewPageExtraProps> | undefined)?.setAnchor(anchor);
@@ -1796,6 +1798,12 @@ export function openInstantViewInAppBrowser({
           toastNew({langPackKey: 'LinkCopied'});
         },
         verify: () => !!url
+      }, {
+        icon: 'download',
+        text: 'MediaViewer.Context.Download',
+        onClick: () => onDownload?.(),
+        separator: true,
+        verify: () => !!onDownload
       }],
       icon: <IconTsx icon="boost_filled" />,
       hasGlyphIcon: true,

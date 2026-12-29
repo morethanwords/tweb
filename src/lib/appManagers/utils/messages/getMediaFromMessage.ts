@@ -32,6 +32,12 @@ export default function getMediaFromMessage(message: Message | StoryItem.storyIt
   return media as any;
 }
 
+/** The message's own document or its link preview's */
+export function getDocumentFromMessage(message: Message | undefined) {
+  const media = getMediaFromMessage(message, true);
+  return media?._ === 'document' ? media : undefined;
+}
+
 export function getMediaFromMessageOrRich(message: Message | StoryItem.storyItem | undefined, index?: number): Photo.photo | Document.document | undefined {
   const media = getMediaFromMessage(message, true, index);
   const richMessage = !media && (message as Message.message)?.rich_message;

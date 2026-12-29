@@ -10,8 +10,8 @@ import type {Middleware} from '@helpers/middleware';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {LocalTranscription} from '@appManagers/utils/messages/localTranscriptions';
 import type {TinyAsrStartOptions} from '@lib/dictation/tinyasr/protocol';
+import {getDocumentFromMessage} from '@appManagers/utils/messages/getMediaFromMessage';
 import {
-  getTranscribedDocument,
   getTranscriptionIdentity,
   getTranscriptionSettingsVersion,
   noteTranscriptionSettingsChange,
@@ -182,7 +182,7 @@ const jobs = new Map<string, Job>();
 // Serialize file jobs because decoding a whole message can allocate tens of megabytes.
 const queue = createSerializedQueue();
 
-const getDocument = (message: Message.message) => getTranscribedDocument(message) as MyDocument;
+const getDocument = (message: Message.message) => getDocumentFromMessage(message) as MyDocument;
 
 function getKeptTranscription(appMessagesManager: ReadingManagers['appMessagesManager'], message: Message.message, doc: MyDocument | undefined) {
   if(message.peerId === undefined || message.mid === undefined) return Promise.resolve(undefined);

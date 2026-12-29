@@ -51,9 +51,9 @@ import replaceContent from '@helpers/dom/replaceContent';
 import wrapEmojiText, {wrapEmojiTextWithEntities} from '@lib/richTextProcessor/wrapEmojiText';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import showStickersPopup from '@components/popups/stickers';
-import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
+import getMediaFromMessage, {getDocumentFromMessage} from '@appManagers/utils/messages/getMediaFromMessage';
 import isMessageRestricted from '@appManagers/utils/messages/isMessageRestricted';
-import canSaveMessageMedia from '@appManagers/utils/messages/canSaveMessageMedia';
+import canSaveMessageMedia, {hasMessageFile} from '@appManagers/utils/messages/canSaveMessageMedia';
 import {addToProfileMusic, getSavedMusicDocument, removeFromProfileMusic} from '@components/savedMusicActions';
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
 import getShownAlbum from '@appManagers/utils/messages/getShownAlbum';
@@ -97,6 +97,7 @@ import showChecklistPopup from '@components/popups/checklist';
 import createSubmenuTrigger, {CreateSubmenuArgs} from '@components/createSubmenuTrigger';
 import noop from '@helpers/noop';
 import {hasSensitiveSpoiler} from '@components/wrappers/mediaSpoiler';
+import {isMessageOrPeerSensitive} from '@helpers/isPeerSensitive';
 import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 import {useIsFrozen} from '@stores/appState';
 import {runWithHotReloadGuard} from '@lib/solidjs/runWithHotReloadGuard';
@@ -271,8 +272,8 @@ export default class ChatContextMenu {
   private isSelected: boolean;
   private target: HTMLElement | null;
   private isTargetAGroupedItem: boolean;
-  /** `message.media` holds nothing of a rich message's photos and videos: they are its page's blocks. */
-  private richMedia: CopyableMedia;
+  /** The medium pressed that is not the message's own `media`: a block of a rich message's page, a file of a poll. */
+  private richMedia: CopyableMedia | undefined;
   private isTextSelected: boolean;
   private isWidgetTextSelected: boolean;
   private isTextFromMultipleMessagesSelected: boolean;
@@ -620,11 +621,10 @@ export default class ChatContextMenu {
       this.isTargetAGroupedItem = !!groupedItemMid;
       this.mid = groupedItemMid || mid;
 
-      this.richMedia = this.getTargetRichMedia();
-
       this.isLegacy = !!(messagePeerId && messagePeerId !== peerId);
       this.isSelected = messagePeerId !== undefined && this.chat.selection.isMidSelected(messagePeerId, this.mid);
       this.message = avatar ? undefined : (bubble as any).message || (messagePeerId !== undefined ? this.chat.getMessageByPeer(messagePeerId, this.mid) : undefined);
+      this.richMedia = this.getTargetRichMedia();
       const groupedId = (this.message as Message.message)?.grouped_id;
       this.groupedMessages = groupedId ? await m(this.managers.appMessagesManager.getMessagesByGroupedId(groupedId)) : undefined;
       if(!groupedItem && this.groupedMessages) this.message = getMainGroupedMessage(this.groupedMessages);
@@ -1434,7 +1434,8 @@ export default class ChatContextMenu {
         !this.contentNoForwards :
         !this.isWithheld() && ChatContextMenu.canDownload(
           this.message,
-          this.target || undefined,
+          // * a file is offered from anywhere in its bubble, as on Android; a photo or a video only from over it
+          !hasMessageFile(this.message) && this.target || undefined,
           this.contentNoForwards,
           this.chat.bubbles.container
         )
@@ -2067,7 +2068,7 @@ export default class ChatContextMenu {
     }
 
     const photo = ((message as Message.message).media as MessageMedia.messageMediaPhoto)?.photo as Photo.photo;
-    const document = ((message as Message.message).media as MessageMedia.messageMediaDocument)?.document as Document.document;
+    const document = getDocumentFromMessage(message);
     const isPhoto: boolean = !!photo;
     let isGoodType = false
 
@@ -2101,6 +2102,15 @@ export default class ChatContextMenu {
       // * an album's bubble has the mid of its first item, the others may still be covered
       const item = element?.querySelector<HTMLElement>(`.grouped-item[data-mid="${message.mid}"]`) || element;
       if(item && hasSensitiveSpoiler(item)) {
+        return false;
+      }
+
+      // * a link preview is not drawn where links are hidden, nor in a list of links or once its bubble is unloaded:
+      // * nothing there uncovers an 18+ one
+      if((message as Message.message).media?._ === 'messageMediaWebPage' && (
+        item?.dataset.hiddenLinks ||
+        (!item?.classList.contains('has-webpage') && isMessageOrPeerSensitive(message as Message.message))
+      )) {
         return false;
       }
     }
@@ -2695,9 +2705,12 @@ export default class ChatContextMenu {
   };
 
   private getTargetRichMedia() {
-    const element = this.target && findRegisteredMediaPeekElement(this.target);
-    const media = element && getRegisteredMediaPeekSource(element)?.media;
-    return media as CopyableMedia;
+    if(!this.target) return undefined;
+    const element = findRegisteredMediaPeekElement(this.target);
+    if(element) return getRegisteredMediaPeekSource(element)?.media as CopyableMedia;
+    const message = this.message as Message.message;
+    const hasOwnFiles = message?.rich_message || message?.media?._ === 'messageMediaPoll';
+    return hasOwnFiles ? (findUpClassName(this.target, 'document') as any)?.doc as MyDocument : undefined;
   }
 
   private onCopyAnchorLinkClick = () => {

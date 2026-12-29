@@ -68,16 +68,17 @@ function takePress(e?: Event) {
   cancelClickOrNextIfNotClick(e);
 }
 
-// * the Download of a PDF read in the app: the bytes kept for it, saved at once (nothing downloaded again), or saved as any
-// * file is once they have been let go of. Made out here, so that what a PDF tab keeps for it holds the file, not the
+// * the Download of a file read in the app: the bytes kept for it, saved at once (nothing downloaded again), or saved as any
+// * file is once they have been let go of. Made out here, so that what its page keeps for it holds the file, not the
 // * message's row (a closure made in wrapDocument would)
-function makePdfSave(doc: MyDocument, pdfFile: ReturnType<typeof readPdfFile>, ipRevealing: boolean) {
+function makePageSave(doc: MyDocument, file: Blob | ReturnType<typeof readPdfFile>, ipRevealing: boolean) {
   return () => {
-    if(pdfFile.isGone()) {
+    const isBlob = file instanceof Blob;
+    if(!isBlob && file.isGone()) {
       return;
     }
 
-    const blob = pdfFile.kept();
+    const blob = isBlob ? file : file.kept();
     if(blob) appDownloadManager.saveBlobToDisc({media: doc}, blob);
     else appDownloadManager.downloadToDisc({media: doc}).catch(noop);
     if(ipRevealing) warnOfSavedIpRevealing();
@@ -426,10 +427,14 @@ export default async function wrapDocument({
       download = appDownloadManager.downloadToDisc({media: doc, queueId}, true);
     } else if(isMarkdown(doc)) {
       takePress(e);
+      const session = getManagersSession(managers);
       download = appDownloadManager.downloadMedia({media: doc, queueId});
-      download.then(readBlobAsText).then((raw) => {
+      download.then(async(blob: Blob) => {
+        const raw = await readBlobAsText(blob);
+        if(isSessionLeaving(session)) return;
         openMarkdownInstantView({
           raw,
+          onDownload: makePageSave(doc, blob, ipRevealing),
           HotReloadGuardProvider: SolidJSHotReloadGuardProvider
         });
       }).catch(noop);
@@ -457,7 +462,7 @@ export default async function wrapDocument({
         isGone: pdfFile.isGone,
         fileName: pdfTitle,
         cacheKey: pdfCacheKey,
-        onDownload: makePdfSave(doc, pdfFile, ipRevealing),
+        onDownload: makePageSave(doc, pdfFile, ipRevealing),
         openInNewTab,
         session,
         opener: pdfOpener,

@@ -64,6 +64,80 @@ test('covered 18+ media is not offered for Download with the same message among 
   expect(await canDownload()).toBe(true);
 });
 
+describe('Download of the document of a message', () => {
+  const file = {_: 'document', id: '1', file_name: 'notes.md', mime_type: 'text/markdown'};
+  const video = {_: 'document', id: '2', type: 'video', mime_type: 'video/mp4'};
+  const inMessage = (document: object) => ({_: 'messageMediaDocument', document});
+  const inLinkPreview = (webpage: object) => ({_: 'messageMediaWebPage', webpage: {_: 'webPage', ...webpage}});
+
+  async function isOffered(
+    media: object,
+    targetClass: string,
+    {bubble, restriction_reason, ...menu}: {bubble?: HTMLElement, restriction_reason?: object[], [key: string]: unknown} = {}
+  ) {
+    using _touch = vi.spyOn(await import('@environment/touchSupport'), 'default', 'get').mockReturnValue(false);
+    const message = {_: 'message', mid: 10, peerId: (1).toPeerId(), pFlags: {}, media, restriction_reason} as any as Message.message;
+    const target = document.createElement('div');
+    target.className = targetClass;
+    const container = document.createElement('div');
+    if(bubble) container.append(bubble);
+    const byText = makeMessageContextMenuButtons(message, {chat: {bubbles: {container}}, target, ...menu});
+    return await byText.get('MediaViewer.Context.Download')!.verify();
+  }
+
+  test.each([
+    ['a file, from its caption', inMessage(file), 'message', true],
+    ['a file of a link preview, from the link', inLinkPreview({document: file}), 'anchor-url', true],
+    ['a video, from its caption', inMessage(video), 'message', false],
+    ['a video of a link preview, from the link', inLinkPreview({document: video}), 'anchor-url', false],
+    ['a video of a link preview, from over it', inLinkPreview({document: video}), 'media-video', true],
+    ['a link preview with a photo alone', inLinkPreview({photo: {_: 'photo'}}), 'media-photo', false]
+  ])('%s', async(_, media, targetClass, expected) => {
+    expect(await isOffered(media, targetClass)).toBe(expected);
+  });
+
+  test('a protected chat lets files be saved, a link preview\'s too, but no videos', async() => {
+    expect(await isOffered(inLinkPreview({document: file}), 'message', {noForwards: true})).toBe(true);
+    expect(await isOffered(inLinkPreview({document: video}), 'media-video', {noForwards: true})).toBe(false);
+  });
+
+  test('a self-destructing voice message is never saved, though it is a file', async() => {
+    const voice = {_: 'document', id: '3', type: 'voice', mime_type: 'audio/ogg'};
+    expect(await isOffered(inMessage(voice), 'message', {noForwards: true})).toBe(true);
+    expect(await isOffered({...inMessage(voice), ttl_seconds: 0x7FFFFFFF}, 'message', {noForwards: true})).toBe(false);
+  });
+
+  test('a file of a link preview is not offered where a stranger\'s links are hidden, the preview with them', async() => {
+    const bubble = makeMessageBubble((1).toPeerId(), 10);
+    expect(await isOffered(inLinkPreview({document: file}), 'message', {bubble})).toBe(true);
+    bubble.dataset.hiddenLinks = '1';
+    expect(await isOffered(inLinkPreview({document: file}), 'message', {bubble})).toBe(false);
+    expect(await isOffered(inMessage(file), 'message', {bubble})).toBe(true);
+  });
+
+  test('an 18+ video of a link preview is not offered where the preview is not drawn: a list of links, an unloaded bubble', async() => {
+    const restriction_reason = [{_: 'restrictionReason', platform: 'all', reason: 'sensitive', text: ''}];
+    const bubble = makeMessageBubble((1).toPeerId(), 10);
+    expect(await isOffered(inLinkPreview({document: video}), 'media-video', {bubble})).toBe(true);
+    expect(await isOffered(inLinkPreview({document: video}), 'media-video', {bubble, restriction_reason})).toBe(false);
+    expect(await isOffered(inLinkPreview({document: video}), 'media-video', {restriction_reason})).toBe(false);
+    bubble.classList.add('has-webpage');
+    expect(await isOffered(inLinkPreview({document: video}), 'media-video', {bubble, restriction_reason})).toBe(true);
+  });
+
+  test('the file pressed in a poll or a rich message is the one saved', () => {
+    const row = document.createElement('div');
+    row.className = 'document';
+    (row as any).doc = file;
+    const name = document.createElement('div');
+    row.append(name);
+    const pressed = (message: object) => (ChatContextMenu.prototype as any).getTargetRichMedia.call({target: name, message});
+    expect(pressed({media: {_: 'messageMediaPoll'}})).toBe(file);
+    expect(pressed({rich_message: {}})).toBe(file);
+    expect(pressed({media: inMessage(file)})).toBeUndefined();
+  });
+});
+
 describe('the menu opened on the second item of an album, the first one of which has the caption', () => {
   const CHANNEL_ID = (5 as ChatId).toPeerId(true);
   const FIRST = 10, SECOND = 11, ALBUM = [FIRST, SECOND];

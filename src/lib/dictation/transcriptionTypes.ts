@@ -4,8 +4,8 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import type {Document, Message} from '@layer';
-import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
+import type {Message} from '@layer';
+import {getDocumentFromMessage} from '@appManagers/utils/messages/getMediaFromMessage';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
 
 export type TranscriptionFailure = {
@@ -42,14 +42,9 @@ export type LocalTranscriptionProgress = {
 
 export type TranscriptionIdentity = {documentId: DocId | undefined, ephemeralId: number | undefined};
 
-export function getTranscribedDocument(message: Message.message) {
-  const media = getMediaFromMessage(message, true);
-  return media?._ === 'document' ? media as Document.document : undefined;
-}
-
 export function getTranscriptionIdentity(message: Message.message): TranscriptionIdentity {
   return {
-    documentId: getTranscribedDocument(message)?.id,
+    documentId: getDocumentFromMessage(message)?.id,
     ephemeralId: isAnchoredEphemeralMessage(message) ? message.ephemeral_id : undefined
   };
 }
