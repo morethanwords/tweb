@@ -733,7 +733,7 @@ export const PollMessageContent =
                 <Match when={hasSelectedSomething()}>
                   <I18nTsx key='Chat.Poll.SubmitVote' />
                 </Match>
-                <Match when={isShowingResult() || isReadOnly() || !allowMultipleAnswers() && votersCount() > 0}>
+                <Match when={isShowingResult() || isReadOnly() || !allowMultipleAnswers()}>
                   <PollVotes
                     votersCount={votersCount()}
                     closed={closed()}

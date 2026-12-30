@@ -881,10 +881,10 @@ describe('poll chosen options', () => {
     await vi.waitFor(() => expect(votes()).toEqual([['Alice']]));
   }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
-  test('a poll nobody has voted in and one of several answers ask to choose', async() => {
-    for(const [poll, total] of [[SINGLE_POLL, 0], [POLL, 17]] as const) {
+  test('a poll nobody has voted in says so, one of several answers asks to choose', async() => {
+    for(const [poll, total, text] of [[SINGLE_POLL, 0, 'No votes yet'], [POLL, 17, 'Select an option']] as const) {
       const {bubble} = await openPoll(poll, {}, {_: 'pollResults', pFlags: {}, total_voters: total});
-      expect(bubble.querySelector('.' + pollStyles.footerButton)!.textContent).toBe('Select an option');
+      expect(bubble.querySelector('.' + pollStyles.footerButton)!.textContent).toBe(text);
     }
   }, LOAD_CHAT_BUBBLES_TIMEOUT);
 

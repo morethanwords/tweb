@@ -166,8 +166,8 @@ export const PollType = (props: CommonProps) => {
 export const PollVotes = (props: CommonProps & {votersCount: number}) => {
   const key = createMemo((): LangPackKey => {
     if(!props.votersCount) {
-      if(props.closed) return 'Chat.Poll.TotalVotesResultEmpty';
-      else return 'Chat.Poll.TotalVotesEmpty';
+      if(props.hasCorrectAnswer) return props.closed ? 'Chat.Quiz.TotalVotesResultEmpty' : 'Chat.Quiz.TotalVotesEmpty';
+      return props.closed ? 'Chat.Poll.TotalVotesResultEmpty' : 'Chat.Poll.TotalVotesEmpty';
     }
 
     if(props.hasCorrectAnswer) return 'Chat.Quiz.MembersAnswered';
