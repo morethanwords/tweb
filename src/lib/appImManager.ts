@@ -628,7 +628,9 @@ export class AppImManager extends EventListenerBase<{
 
     rootScope.addEventListener('peer_typings', (event) => this.onPeerTypings(event));
 
-    rootScope.addEventListener('message_error', showSendError);
+    rootScope.addEventListener('message_error', (event) => {
+      if(apiManagerProxy.isLeastIdleTab()) showSendError(event);
+    });
 
     rootScope.addEventListener('ephemeral_send_error', ({retryId}) => {
       const retry = anchorCallback(() => {
