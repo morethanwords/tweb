@@ -343,6 +343,10 @@ export default function createPdfViewer(props: {
         }
         break;
 
+      case 'search':
+        if(isReadable()) toggleSearch(true);
+        break;
+
       case 'found':
         if(searchQuery && message.query === searchQuery) {
           searchQueryFound = {current: message.current | 0, total: message.total | 0};

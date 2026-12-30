@@ -93,6 +93,9 @@ type BrowserPageProps<T = {}> = T & {
   isCatalogue?: boolean,
   isDocument?: boolean,
 
+  // * Ctrl+F while the page is shown; false leaves the key to the chat list's search
+  onSearch?: () => boolean,
+
   isConfirmationNeededOnClose?: () => void | boolean | Promise<unknown>,
   // * a function, not a getter: `replace` goes through `reconcile`, which reads a getter once and keeps its value
   needBackButton?: () => boolean,
@@ -979,6 +982,11 @@ function isPageShown(page: BrowserPageProps | undefined) {
   return !!page && isInAppBrowserShown() && lastContext?.[0].page?.id === page.id;
 }
 
+/** As tdesktop's article window takes Ctrl+F for its own search: the chat list's would open under this window */
+export function searchInAppBrowser() {
+  return isInAppBrowserShown() && !!lastContext?.[0].page?.onSearch?.();
+}
+
 /** Settles once it has faded out, its pages gone with it */
 export function closeInAppBrowser() {
   lastContext?.[1].destroy();
@@ -1315,7 +1323,13 @@ export async function openPdfInAppBrowser(options: {
       dispose,
       content: viewer.element,
       cacheKey: options.cacheKey,
-      isDocument: true
+      isDocument: true,
+      onSearch: () => {
+        // * the keyboard in the chat beside it: its key is the chat list's
+        const isTaken = viewer.isReadable() && isFocusWithinOrLost(viewer.element);
+        if(isTaken) viewer.toggleSearch(true);
+        return isTaken;
+      }
     };
 
     const behind = isBehind();

@@ -45,6 +45,7 @@ export type PdfFrameMessage =
   | {type: 'pageFailed'} // a page after the first could not be drawn (the first one's failure is an `error`)
   | {type: 'link', url: string}
   | {type: 'escape'} // pressed in the document and taken by nothing there: the app's own Escape
+  | {type: 'search'} // Ctrl+F pressed in the document: the browser's own find sees only the pages drawn
   | ({type: 'found', query: string, selected?: boolean} & PdfFindCount) // the query counted (`selected`: a match gone to)
   | {type: 'error', message: string, password?: boolean};
 

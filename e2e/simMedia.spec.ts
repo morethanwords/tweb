@@ -128,3 +128,44 @@ test('the tip "Click here to enable sound" of a story leaves the press to the sp
   await expect(viewer.getByRole('button', {name: 'Mute', exact: true}).filter({visible: true})).toBeVisible();
   await expect(tip).toHaveCount(0);
 });
+
+test('Ctrl+F over an open PDF searches in it, from the chat\'s keyboard it searches the chats', async({simWorld, browserName}) => {
+  test.skip(browserName !== 'chromium', 'the PDF is printed as Chromium can');
+  const world = await simWorld(GROUP);
+  const me = await openIn(world, 'Trip');
+  const printer = await me.context().newPage();
+  await printer.setContent('<h1>Fruit</h1><p>apple, banana, cherry</p><p>one more banana</p>');
+  const bytes = new Uint8Array(await printer.pdf());
+  await printer.close();
+  const {server} = world.dc;
+  server.world.send({fromId: world.ids.bob, peer: world.key('trip'), text: 'Read this', media: addDocument(server, {bytes, mimeType: 'application/pdf', name: 'Fruit.pdf'})});
+
+  const viewer = me.locator('iframe[title="Fruit.pdf"]');
+  const pages = viewer.contentFrame().frameLocator('iframe').locator('.page .textLayer');
+  // a press while the file is still downloading by itself stops the download
+  await expect(async() => {
+    if(!await viewer.count()) await bubble(me, 'Read this').locator('.document').click();
+    await expect(viewer).toBeVisible({timeout: 3000});
+  }).toPass({timeout: 30_000});
+  await expect(pages.first()).toContainText('banana');
+
+  const input = me.locator('[class*="SearchInput"] input');
+  const status = me.locator('[class*="SearchCount"][role="status"]');
+  await me.keyboard.press('ControlOrMeta+f');
+  await expect(input).toBeFocused();
+  await me.keyboard.type('banana');
+  await expect(status).toHaveText('1 of 2');
+
+  await me.keyboard.press('Escape');
+  await expect(input).toHaveCount(0);
+  await pages.first().click({position: {x: 5, y: 5}});
+  await me.keyboard.press('ControlOrMeta+f');
+  await expect(input).toBeFocused();
+  await me.keyboard.press('Escape');
+  await expect(input).toHaveCount(0);
+
+  await composer(me).focus();
+  await me.keyboard.press('ControlOrMeta+f');
+  await expect(me.locator('#column-left .input-search input')).toBeFocused();
+  await expect(input).toHaveCount(0);
+});

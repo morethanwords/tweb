@@ -60,6 +60,7 @@ import {fastRaf} from '@helpers/schedulers';
 import fastSmoothScroll, {FocusDirection} from '@helpers/fastSmoothScroll';
 import {getInstallPrompt} from '@helpers/dom/installPrompt';
 import DOCUMENT_PICTURE_IN_PICTURE_SUPPORTED from '@environment/documentPictureInPictureSupport';
+import {searchInAppBrowser} from '@components/browser';
 import openClientPip, {closeClientPip, isClientPipOpen} from '@components/clientPip';
 import liteMode, {AnimationLevel} from '@helpers/liteMode';
 import {AppPowerSavingTab} from '@components/solidJsTabs/tabs';
@@ -499,6 +500,8 @@ export class AppSidebarLeft extends SidebarSlider {
     addLeftSidebarShortcuts({
       isPopupOpen: () => !!appNavigationController.findItemByType('popup'),
       openSearch: () => {
+        if(searchInAppBrowser()) return;
+
         if(lastItem(this.getHistory()) instanceof AppArchivedTab) {
           this.openArchiveSearch();
           return;

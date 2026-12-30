@@ -72,6 +72,12 @@ export default function pdfFrameMain() {
     if(e.key === 'Escape' && !e.defaultPrevented && port && !noteAtEscape?.hidden) {
       send({type: 'escape'});
     }
+    // * 'f', or its place on a layout of other letters, as the app's own shortcuts are read
+    const isF = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'f' : e.code === 'KeyF';
+    if(isF && (/Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && !e.defaultPrevented && port) {
+      e.preventDefault();
+      send({type: 'search'});
+    }
   });
 
   const toBlobUrl = (data: BlobPart, type: string) => URL.createObjectURL(new Blob([data], {type}));
