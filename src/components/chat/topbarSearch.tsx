@@ -287,7 +287,13 @@ export default function TopbarSearch(props: {
     const {detach} = attachListNavigation({
       list,
       type: 'y',
-      onSelect: (target) => {
+      onSelect: (target, byTab) => {
+        // The list captures Enter before the field sees it. A click leaves byTab undefined.
+        if(byTab === false && inputSearch.value !== value()) {
+          inputSearch.flushDebounce();
+          return;
+        }
+
         const shouldBlur = !!(!filteringSender() || filterPeerId());
         setTarget(target as HTMLElement);
         if(shouldBlur) {

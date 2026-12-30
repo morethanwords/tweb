@@ -136,6 +136,26 @@ test('an empty search by author and word on desktop names the word', async() => 
   expect(get(empty).textContent).toBe('Search.Empty absent');
 });
 
+test('Enter submits an edited chat search before it can select a result', async() => {
+  const {chat, input, getHistory} = await openSearch({query: word, filterPeerId: author}, false);
+  const match = messagePage(peerId, MESSAGE_ID_OFFSET + 73, 1);
+  getHistory.mockResolvedValueOnce({messages: match, count: 1, isEnd: {top: true}});
+  const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+  input.value = 'invoice March';
+  input.dispatchEvent(new Event('input'));
+  enter();
+  await pause(0);
+  expect(chat.setMessageId).not.toHaveBeenCalled();
+  expect(getHistory).toHaveBeenLastCalledWith(expect.objectContaining({query: input.value, fromPeerId: author}));
+  expect(document.activeElement).toBe(input);
+
+  enter();
+  await pause(0);
+  expect(chat.setMessageId).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    lastMsgId: match[0].mid, highlight: {type: 'search', query: input.value}
+  }));
+});
+
 test('desktop search disables up at the oldest match and down at the newest', async() => {
   const {chat} = await openSearch({query: word}, false);
   const up = get('[aria-label="Chat.Search.PreviousResult"]') as HTMLButtonElement;

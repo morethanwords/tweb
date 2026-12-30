@@ -248,7 +248,7 @@ export default class InputSearch {
     this.cancelTimeout = this.debounced = this.unbindWindowChange = undefined;
   }
 
-  private flushDebounce = () => {
+  public flushDebounce = () => {
     const debounced = this.debounced;
     this.dropDebounce();
     debounced?.();
