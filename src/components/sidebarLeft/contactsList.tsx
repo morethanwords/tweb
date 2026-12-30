@@ -148,6 +148,11 @@ export default function ContactsList(props: {
   };
 
   createComputed(on([() => props.sortMode, () => props.query], () => endReorder(true), {defer: true}));
+  createComputed(on(() => props.query, () => {
+    jumpTo(0, false);
+    // The virtual list would anchor the new rows to the old viewport before the browser fires scroll.
+    if(scrollTop()) props.scrollable.dispatchEvent(new Event('scroll'));
+  }, {defer: true}));
   onCleanup(() => endReorder(true));
 
   const content = createMemo(() => {
