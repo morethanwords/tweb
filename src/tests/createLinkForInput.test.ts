@@ -45,7 +45,7 @@ describe('Create Link popup bridge for formatted inputs', () => {
       input,
       captureSelection: vi.fn(() => selection),
       getSelectedLink: vi.fn(() => undefined),
-      getSelectedText: vi.fn(() => 'text'),
+      getSelectedText: vi.fn(() => 'word'),
       replaceSelection: vi.fn(() => true),
       requestLinkEditor: vi.fn(() => false),
       restoreSelection: vi.fn(),

@@ -39,6 +39,25 @@ test('opens the link form from the selection without accessing clipboard or perm
   }
 });
 
+test('adding a link keeps the selected words and their formatting, replacing a mention', async() => {
+  const {editor} = mounted;
+  const url = 'https://example.com';
+  const bold = {_: 'messageEntityBold', offset: 0, length: 4} as const;
+  const spoiler = {_: 'messageEntitySpoiler', offset: 5, length: 4} as const;
+  editor.setTextWithEntities('Read more here', [
+    bold, spoiler, {_: 'messageEntityMentionName', offset: 0, length: 4, user_id: 42}
+  ]);
+  editor.restoreSelection({from: 1, to: 10}, false);
+  mocks.link.mockResolvedValue({text: 'Read more', url});
+
+  expect(await openCreateLinkPopupForEditor(editor)).toBe(true);
+  const {value, entities} = editor.getRichValue();
+  expect(value).toBe('Read more here');
+  expect(entities).toEqual(expect.arrayContaining([bold, spoiler, {_: 'messageEntityTextUrl', offset: 0, length: 9, url}]));
+  expect(entities).toHaveLength(3);
+  expect(editor.captureSelection()).toEqual({from: 10, to: 10});
+});
+
 test.each(['none', 'document', 'destroy', 'detach', 'remount'] as const)(
   'applies the link form only to the original document (%s)', async(interruption) => {
     const {editor, input} = mounted;

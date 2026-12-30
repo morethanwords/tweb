@@ -4361,7 +4361,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
     if(type === 'link') {
       const chain = this.editor.chain().focus();
       if(!href) return chain.extendMarkRange('link').unsetMark('link').run();
-      return this.unsetExclusiveMarks(chain).setMark('link', {href}).run();
+      return this.unsetExclusiveMarks(chain).unsetMark('mentionName').setMark('link', {href}).run();
     }
 
     if(type === 'date') {

@@ -34,35 +34,28 @@ export async function openCreateLinkPopupForEditor(
   editor.restoreSelection(selection, false);
   const selectedLink = editor.getSelectedLink();
 
-  const result = await requestCreateLink(getCreateLinkPopupOptionsForSelection(
-    selectedLink,
-    editor.getSelectedText()
-  ));
+  const options = getCreateLinkPopupOptionsForSelection(selectedLink, editor.getSelectedText());
+  const result = await requestCreateLink(options);
   if(!result || !isCurrent()) return false;
 
   editor.restoreSelection(selection, false);
+  if(result.text === options.text) {
+    if(selectedLink) return editor.updateLinkRange(selectedLink.from, selectedLink.to, result.url);
+    if(!editor.applyMarkup({type: 'link', href: result.url})) return false;
+    if(selection.type === 'all') editor.focusAtEnd(false);
+    else if(!selection.type) editor.restoreSelection({from: selection.to, to: selection.to}, false);
+    return true;
+  }
+
   const entities: MessageEntity[] = [{
     _: 'messageEntityTextUrl',
     length: result.text.length,
     offset: 0,
     url: result.url
   }];
-  if(selectedLink) {
-    if(result.text === selectedLink.text) {
-      editor.updateLinkRange(selectedLink.from, selectedLink.to, result.url);
-    } else {
-      editor.replaceDocumentRange(
-        selectedLink.from,
-        selectedLink.to,
-        result.text,
-        entities
-      );
-    }
-  } else {
+  return selectedLink ?
+    editor.replaceDocumentRange(selectedLink.from, selectedLink.to, result.text, entities) :
     editor.replaceSelection(result.text, entities);
-  }
-
-  return true;
 }
 
 export default function openCreateLinkPopupForInput(input: HTMLElement) {
