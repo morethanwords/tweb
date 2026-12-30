@@ -313,7 +313,7 @@ const SharedMedia: Component = () => {
     const isForum = await tab.managers.appPeersManager.isForum(peerId);
     const threadId = getMessageThreadId(message, {isForum});
 
-    if(tab.peerId === peerId && tab.threadId === threadId) {
+    if(tab.peerId === peerId && (!tab.threadId || tab.threadId === threadId)) {
       tab.searchSuper.updateMediaCountersByMessage(message, 1);
     }
 
