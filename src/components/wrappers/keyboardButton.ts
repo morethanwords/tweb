@@ -54,11 +54,6 @@ export type ButtonTypeHandler = Omit<KeyboardButtonHandler, 'text' | 'bg'> & {
   unavailable?: boolean
 };
 
-function openUserProfile(peerId: PeerId) {
-  hotReloadGuard.appImManager.setInnerPeer({peerId});
-  hotReloadGuard.appSidebarRight.toggleSidebar(true);
-}
-
 function getButtonTypeHandler({
   type,
   label,
@@ -94,7 +89,7 @@ function getButtonTypeHandler({
     case 'inlineButtonTypeUserProfile': {
       result.classNames.push('is-user-profile');
       result.onClick = () => {
-        openUserProfile(type.user_id.toPeerId(false));
+        void hotReloadGuard.showPeerProfilePopup({peerId: type.user_id.toPeerId(false)});
       };
       return result;
     }

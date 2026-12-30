@@ -3,7 +3,6 @@ import '@helpers/peerIdPolyfill';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import type {KeyboardButton, KeyboardInlineButton, PageButton, ReplyMarkup} from '@layer';
 import * as mocked1 from '@lib/appImManager';
-import * as mocked2 from '@components/sidebarRight';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {makeMessageBubble} from '@/tests/helpers/messageBubble';
 import deferredPromise from '@helpers/cancellablePromise';
@@ -12,7 +11,7 @@ import pause from '@helpers/schedulers/pause';
 // the code under test reads the top level from the registry, not from the modules mocked above
 registerHotReloadGuard({
   appImManager: (mocked1 as any).default,
-  appSidebarRight: (mocked2 as any).default
+  showPeerProfilePopup: (options) => mocks.showPeerProfilePopup(options)
 });
 
 
@@ -20,7 +19,7 @@ const mocks = vi.hoisted(() => {
   const callbackAnswer = {_: 'messages.botCallbackAnswer', pFlags: {}, cache_time: 0};
   return {
     setInnerPeer: vi.fn(),
-    toggleSidebar: vi.fn(),
+    showPeerProfilePopup: vi.fn(async(_options: {peerId: PeerId}) => {}),
     copyTextToClipboard: vi.fn(),
     toastNew: vi.fn(),
     sendText: vi.fn(),
@@ -53,7 +52,6 @@ vi.mock('@lib/rootScope', () => ({default: {
 }}));
 vi.mock('@helpers/clipboard', () => ({copyTextToClipboard: mocks.copyTextToClipboard}));
 vi.mock('@lib/appImManager', () => ({default: {setInnerPeer: mocks.setInnerPeer}}));
-vi.mock('@components/sidebarRight', () => ({default: {toggleSidebar: mocks.toggleSidebar}}));
 
 let getKeyboardButtonHandler: typeof import('@components/wrappers/keyboardButton')['getKeyboardButtonHandler'];
 let wrapKeyboardButton: typeof import('@components/wrappers/keyboardButton')['default'];
@@ -112,15 +110,15 @@ describe('layer 229 button types that used to fall through to plain text', () =>
     expect(chat.input.openPollCreation).toHaveBeenLastCalledWith({quiz: undefined});
   });
 
-  test('a profile button opens the user\'s profile', async() => {
+  test('a profile button opens the user\'s profile and leaves the chat where it is', () => {
     const button: KeyboardInlineButton = {
       _: 'keyboardInlineButton',
       text: 'Durov',
       type: {_: 'inlineButtonTypeUserProfile', user_id: 1}
     };
     getKeyboardButtonHandler({button, chat: makeChat() as any})!.onClick!(new MouseEvent('click'));
-    await vi.waitFor(() => expect(mocks.toggleSidebar).toHaveBeenCalledWith(true));
-    expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId: (1 as UserId).toPeerId(false)});
+    expect(mocks.showPeerProfilePopup).toHaveBeenCalledWith({peerId: (1 as UserId).toPeerId(false)});
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
   });
 
   test('a page read on its own copies, but cannot answer a callback', () => {
