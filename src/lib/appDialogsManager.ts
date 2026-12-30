@@ -677,10 +677,16 @@ export class AppDialogsManager {
     }
 
     if(wasFilterId === id) {
+      this.xds[id].savedScrollTop = undefined;
       fastSmoothScrollToStart(this.xds[id].scrollable.container, 'y');
       return;
     }
 
+    if(this.xd && this.xd === this.xds[wasFilterId] && wasFilterId !== FOLDER_ID_ARCHIVE && !useChatListUnreadOnly()[0]()) {
+      this.xd.savedScrollTop ??= this.xd.scrollable.container.scrollTop;
+    }
+    const filter = folderItems[index]?.filter;
+    if(filter?._ === 'dialogFilter' && filter.pFlags.exclude_read) this.xds[id].savedScrollTop = undefined;
     setSelectedFolderId(id);
 
     this.xds[id].clear();

@@ -32,6 +32,7 @@ vi.mock('@components/popups/indexTsx', () => ({default: {}}));
 vi.mock('@components/dialogsContextMenu', () => ({default: class {}}));
 vi.mock('@components/dialogsSelection', () => ({default: class {}}));
 vi.mock('@components/dotRenderer', () => ({default: {}}));
+import {AutonomousDialogList} from '@components/autonomousDialogList/dialogs';
 import {horizontalMenuObjArgs} from '@components/horizontalMenu';
 vi.mock('@components/scrollable', () => ({default: class {}}));
 vi.mock('@components/scrollable2', () => ({default: {}}));
@@ -69,8 +70,6 @@ vi.mock('@components/wrappers/mediaSpoiler', () => ({default: vi.fn()}));
 vi.mock('@components/sidebarLeft/pendingSuggestion', () => ({}));
 vi.mock('@components/sidebarLeft/newAuthorization', () => ({}));
 vi.mock('@components/sidebarLeft/unreadOnlyBar', () => ({}));
-vi.mock('@components/autonomousDialogList/dialogs', () => ({AutonomousDialogList: class {}}));
-vi.mock('@components/autonomousDialogList/base', () => ({setDialogTyping: vi.fn()}));
 vi.mock('@components/forumTab/forumTab', () => ({ForumTab: class {}}));
 vi.mock('@components/forumTab/findForumTabByPeerId', () => ({default: vi.fn()}));
 vi.mock('@components/forumTab/fillRegister', () => ({fillForumTabRegister: vi.fn()}));
@@ -509,6 +508,44 @@ describe('the start again, with the first folder\'s tab marked already', () => {
   afterEach(() => {
     useFolders().resetForAccountSwitch();
     rootScope.managers = managersBefore;
+  });
+
+  test.each([false, true])('switching folders restores the first page at the saved offset (exclude read: %s)', async(excludeRead) => {
+    const filter = makeDialogFilter(CUSTOM_FOLDER_ID, 1, {pFlags: {exclude_read: excludeRead || undefined}});
+    await useFolders().hydrateFilters([makeDialogFilter(FOLDER_ID_ALL, 0), filter]);
+    const manager = Object.assign(Object.create(AppDialogsManager.prototype), {
+      filterId: FOLDER_ID_ALL,
+      canOpenFolder: async() => true,
+      setFilterIdAndChangeTab: async(id: number) => {
+        manager.filterId = id;
+        manager.xd = manager.xds[id];
+      }
+    });
+    const makeList = (filterId: number) => {
+      const container = document.createElement('div');
+      return Object.assign(Object.create(AutonomousDialogList.prototype), {
+        filterId, appDialogsManager: manager, scrollable: {container},
+        clear: () => {
+          // A list the height of its viewport has no scroll range in the browser.
+          container.scrollTop = 0;
+        }
+      });
+    };
+    const all = manager.xd = makeList(FOLDER_ID_ALL);
+    const other = makeList(CUSTOM_FOLDER_ID);
+    manager.xds = {[FOLDER_ID_ALL]: all, [CUSTOM_FOLDER_ID]: other};
+    all.onFirstPageCommitted();
+    all.scrollable.container.scrollTop = 2400;
+    await manager.pickFolder(1);
+    other.onFirstPageCommitted();
+    other.scrollable.container.scrollTop = 750;
+    await manager.pickFolder(0);
+    expect(all.scrollable.container.scrollTop).toBe(0);
+    all.onFirstPageCommitted();
+    expect(all.scrollable.container.scrollTop).toBe(2400);
+    await manager.pickFolder(1);
+    other.onFirstPageCommitted();
+    expect(other.scrollable.container.scrollTop).toBe(excludeRead ? 0 : 750);
   });
 
   test('the next pick leaves one list seen', async() => {

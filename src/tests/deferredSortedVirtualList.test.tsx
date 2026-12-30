@@ -211,6 +211,17 @@ describe('deferredSortedVirtualList item heights', () => {
     await settle();
     expect(scrollable.scrollTop).toBe(0);
   });
+
+  it('keeps a restored folder position while loading pages above the visible rows', async() => {
+    const {list, scrollable, scrollTo} = setup(Array.from({length: 20}, (_, i) => String(i)), []);
+    list.setTotalCount(120);
+    const top = 52 * 72;
+    scrollTo(top);
+
+    list.addItems(Array.from({length: 20}, (_, i) => ({id: String(i + 20), index: i + 20, value: String(i + 20)})));
+    await Promise.resolve();
+    expect(scrollable.scrollTop).toBe(top);
+  });
 });
 
 describe('deferred sorted virtual list reveal threshold', () => {

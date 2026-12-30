@@ -106,6 +106,7 @@ async function whenSubtitleRendered(dom: DialogDom) {
 
 export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   protected filterId: number;
+  public savedScrollTop?: number;
   private archiveDialogState?: DisposableArchiveDialogState;
   private customPinnedDialog?: CustomPinnedDialog;
   private communityProjectionDispose?: () => void;
@@ -1001,7 +1002,12 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   }
 
   protected onFirstPageCommitted() {
-    if(this.isActive) this.appDialogsManager.warmAfterListShown?.();
+    if(this.isActive) {
+      // Until the first page sets the virtual height the browser clamps the scroll position to one screen.
+      if(this.savedScrollTop && !this.isUnreadOnly) this.scrollable.container.scrollTop = this.savedScrollTop;
+      this.savedScrollTop = undefined;
+      this.appDialogsManager.warmAfterListShown?.();
+    }
     const archiveDialogState = this.archiveDialogState;
     if(archiveDialogState?.state.isReady() && archiveDialogState.hasArchiveDialog()) {
       this.onHasArchiveDialogChanged(true);

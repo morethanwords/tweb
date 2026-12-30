@@ -4292,6 +4292,8 @@ export class AppImManager extends EventListenerBase<{
         return;
       }
     } else if(chatIndex > 0 && chat.peerId && !isSamePeer) {
+      // The list trims the stack before spliceChats can emit peer_changing for the top chat.
+      if(chat.peerChanged) this.saveChatPosition(chat);
       const spliced = this.chats.splice(1, this.chats.length - 1);
       // * another topic of the chat under is another chat
       if(this.isSamePeer(this.chat, options as any)) {

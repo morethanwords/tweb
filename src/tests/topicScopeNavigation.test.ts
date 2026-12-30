@@ -8,6 +8,7 @@ import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
 import {ChatType} from '@components/chat/chatType';
 import '@helpers/peerIdPolyfill';
+import makeSilentLogger from '@/tests/helpers/silentLogger';
 
 const prototype = AppImManager.prototype as any;
 const FORUM = (100 as ChatId).toPeerId(true);
@@ -82,6 +83,23 @@ describe('a message in a group that became a supergroup', () => {
     await prototype.op.call({managers, setInnerPeer}, {peer: oldChat, lastMsgId: 37});
     expect(setInnerPeer).toHaveBeenCalledWith(expect.objectContaining({peerId: FORUM, lastMsgPeerId: group, lastMsgId: 37}));
   });
+});
+
+test.each([true, false])('picking the chat underneath saves the position of the topic above it only once loaded (loaded: %s)', async(peerChanged) => {
+  const {host} = makeHost({threadId: 5});
+  const position = {mids: [180, 179, 178], top: 135};
+  const topic = Object.assign(host.chat, {
+    type: ChatType.Chat, threadId: 6, peerChanged,
+    bubbles: {getScrollPosition: () => ({...position})}
+  });
+  const manager = Object.assign(host, {
+    saveChatPosition: prototype.saveChatPosition,
+    chatPositions: {} as Record<string, unknown>,
+    log: makeSilentLogger()
+  });
+  await manager.setPeer({peerId: FORUM, type: ChatType.Chat, threadId: 5});
+  expect(manager.chats).toHaveLength(1);
+  expect(prototype.getChatSavedPosition.call(manager, topic)).toEqual(peerChanged ? position : undefined);
 });
 
 describe('a chat picked in the list while pinned messages are open over another', () => {

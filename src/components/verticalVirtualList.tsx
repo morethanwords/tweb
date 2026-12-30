@@ -296,6 +296,8 @@ function useShouldAnimate({list, scrollAmount, hostHeight, getLayout, getVisible
     let prevDiff: number | undefined;
 
     for(const item of visiblePrevAndNow) {
+      // Unloaded rows share one placeholder. Its first index moves with each page, even when no chat moved.
+      if(item === null) continue;
       const prevIdx = prev.indexOf(item);
       const currentIdx = current.indexOf(item);
 
