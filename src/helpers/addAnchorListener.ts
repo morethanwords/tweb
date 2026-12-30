@@ -164,9 +164,10 @@ export function getAnchorCallbackName(anchor: HTMLAnchorElement) {
 
 /**
  * A middle click skips the `onclick` that asks before a masked link opens, so it is answered with the same alert. The native
- * context menu and dragging the link out cannot be held back.
+ * context menu and dragging the link out cannot be held back. A link of the app's own (`tg:`: a hashtag, a bot's command) is
+ * nothing a browser can open in a new tab: it does what a click does, as in tdesktop.
  */
-function onMaskedAnchorAuxClick(e: MouseEvent) {
+function onAnchorAuxClick(e: MouseEvent) {
   if(e.button !== MIDDLE_BUTTON || e.defaultPrevented) {
     return false;
   }
@@ -174,8 +175,18 @@ function onMaskedAnchorAuxClick(e: MouseEvent) {
   // the innermost anchor, not the innermost MASKED one: a plain link nested in a masked web-page
   // box carries its own destination, and the box's alert would name a url nobody clicked
   const anchor = (e.target as Element)?.closest?.('a');
-  if(!anchor?.href || !isMaskedAnchor(anchor)) {
+  if(!anchor?.href) {
     return false;
+  }
+
+  if(!isMaskedAnchor(anchor)) {
+    if(anchor.protocol !== 'tg:' || !getAnchorCallbackName(anchor)) {
+      return false;
+    }
+
+    cancelEvent(e);
+    anchor.click();
+    return true;
   }
 
   const showMaskedAlert = (window as any).showMaskedAlert;
@@ -188,15 +199,15 @@ function onMaskedAnchorAuxClick(e: MouseEvent) {
   return true;
 }
 
-let listeningForMaskedAnchorAuxClicks = false;
-export function listenForMaskedAnchorAuxClicks() {
-  if(listeningForMaskedAnchorAuxClicks) {
+let listeningForAnchorAuxClicks = false;
+export function listenForAnchorAuxClicks() {
+  if(listeningForAnchorAuxClicks) {
     return;
   }
 
-  listeningForMaskedAnchorAuxClicks = true;
+  listeningForAnchorAuxClicks = true;
   // bubble phase on purpose: a capture-phase guard closer to the content (hidden links inside
   // bubbles, the read-only preview chat) gets to swallow the click before this one sees it.
   // In the document the app is in: a Document PiP window's, when the client has moved there
-  bindActiveWindowListener((win) => win.document, 'auxclick', onMaskedAnchorAuxClick);
+  bindActiveWindowListener((win) => win.document, 'auxclick', onAnchorAuxClick);
 }

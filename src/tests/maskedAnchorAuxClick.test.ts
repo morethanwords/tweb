@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {listenForMaskedAnchorAuxClicks} from '@helpers/addAnchorListener';
+import {listenForAnchorAuxClicks} from '@helpers/addAnchorListener';
 import withAppInFrame from '@/tests/helpers/appWindowFrame';
 
 describe('masked anchor aux click', () => {
@@ -22,7 +22,7 @@ describe('masked anchor aux click', () => {
   };
 
   beforeAll(() => {
-    listenForMaskedAnchorAuxClicks();
+    listenForAnchorAuxClicks();
   });
 
   beforeEach(() => {
@@ -74,6 +74,28 @@ describe('masked anchor aux click', () => {
     const event = auxClick(nested);
 
     expect(showMaskedAlert).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  test('does what a click does on a link only the app can open', () => {
+    const search = vi.fn();
+    const hashtag = makeAnchor({href: 'tg://search_hashtag?hashtag=news', onclick: 'searchByHashtag(this)', target: ''});
+    hashtag.onclick = search;
+
+    const event = auxClick(hashtag);
+
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  test('leaves a link that opens in a tab too to the browser', () => {
+    const resolve = vi.fn();
+    const link = makeAnchor({href: 'https://t.me/telegram', onclick: 'resolve(this)'});
+    link.onclick = resolve;
+
+    const event = auxClick(link);
+
+    expect(resolve).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
   });
 

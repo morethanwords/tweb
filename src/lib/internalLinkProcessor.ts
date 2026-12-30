@@ -10,7 +10,7 @@ import toastError from '@components/toastError';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import IS_GROUP_CALL_SUPPORTED from '@environment/groupCallSupport';
 import {CONFERENCE_CALL_SLUG_REGEXP} from '@lib/calls/constants';
-import addAnchorListener, {listenForMaskedAnchorAuxClicks, setLinkHandler} from '@helpers/addAnchorListener';
+import addAnchorListener, {listenForAnchorAuxClicks, setLinkHandler} from '@helpers/addAnchorListener';
 import {PROXY_LINK_TYPES} from '@lib/richTextProcessor/wrapUrl';
 import assumeType from '@helpers/assumeType';
 import findUpAttribute from '@helpers/dom/findUpAttribute';
@@ -174,7 +174,7 @@ export class InternalLinkProcessor {
     this.managers = managers;
 
     // a middle click never reaches an anchor's inline `onclick`, so the alert below is wired to it separately, or the masked link opens in a new tab with nothing asked
-    listenForMaskedAnchorAuxClicks();
+    listenForAnchorAuxClicks();
 
     addAnchorListener<{}>({
       name: 'showMaskedAlert',
