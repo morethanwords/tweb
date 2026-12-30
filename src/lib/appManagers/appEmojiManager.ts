@@ -143,10 +143,6 @@ export class AppEmojiManager extends AppManager {
       promises.push(this.getRecentEmojis('native'));
     }
 
-    if(this.rootScope.premium) {
-      promises.push(this.appStickersManager.preloadEmojiSets());
-    }
-
     return Promise.all(promises);
   }
 
@@ -172,19 +168,14 @@ export class AppEmojiManager extends AppManager {
     }
   }
 
-  private searchEmojis({q, limit = 40, minChars = 2, addCustom}: {
-    q: string,
-    limit?: number,
-    minChars?: number,
-    addCustom?: boolean,
-  }) {
+  private searchEmojis(q: string, minChars = 2) {
     this.indexEmojis();
 
     // * before the lower case: Ⓜ️ has one, which is no emoji
     const typed = getEmojisInText(q).map((emoji) => fixEmoji(emoji));
     q = q.toLowerCase().replace(/_/g, ' ');
 
-    let emojis: Array<string>/* , docIds: Array<DocId> */;
+    let emojis: string[];
     if(q.trim()) {
       // an emoji is no keyword of its own
       emojis = filterUnique(typed.length ? typed : flatten(Array.from(this.index.search(q, minChars))));
@@ -194,11 +185,31 @@ export class AppEmojiManager extends AppManager {
       emojis = filterUnique(emojis);
     }
 
+    return emojis;
+  }
+
+  public async prepareAndSearchEmojis({q, limit = 40, minChars, addCustom}: {
+    q: string,
+    limit?: number,
+    minChars?: number,
+    addCustom?: boolean
+  }) {
+    // Load packs alongside a new dictionary. Once indexed, a miss can dismiss suggestions without a round trip.
+    const preload = addCustom && !this.indexedLangPacks[this.networkerFactory.language];
+    await Promise.all([
+      this.getBothEmojiKeywords(),
+      preload && this.appStickersManager.preloadEmojiSets()
+    ]);
+
+    const emojis = this.searchEmojis(q, minChars);
+    if(!emojis.length) return [];
+    if(addCustom && !preload) await this.appStickersManager.preloadEmojiSets();
+
     const appEmojis: AppEmoji[] = [];
     const foundCustomEmoji: Set<DocId> = new Set();
     const customEmojiIndex = addCustom && this.appStickersManager.getEmojisSearchIndex();
     emojis.forEach((emoji) => {
-      if(/* this.rootScope.premium &&  */customEmojiIndex) {
+      if(customEmojiIndex) {
         // * the packs are indexed by clean emoji, and one such can be a single character long
         const customEmojisResult = customEmojiIndex.search(cleanEmoji(emoji), 1);
         const customEmojis = Array.from(customEmojisResult)
@@ -216,15 +227,6 @@ export class AppEmojiManager extends AppManager {
     appEmojis.length = Math.min(limit, appEmojis.length);
 
     return appEmojis;
-  }
-
-  public async prepareAndSearchEmojis(options: Parameters<AppEmojiManager['searchEmojis']>[0]) {
-    await Promise.all([
-      this.getBothEmojiKeywords(),
-      this.appStickersManager.preloadEmojiSets()
-    ]);
-
-    return this.searchEmojis(options);
   }
 
   public getEmojiVariants() {
