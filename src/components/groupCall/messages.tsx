@@ -304,7 +304,6 @@ function MessageField(props: MessageFieldProps) {
     <div ref={element} class="group-call-message-field">
       <InputFieldMessage
         placeholder="VoiceChat.Message.Placeholder"
-        withLinebreaks={false}
         maxLength={appConfig.group_call_message_length_limit ?? DEFAULT_LENGTH_LIMIT}
         canHaveFormatting={MESSAGE_FORMATTING}
         sendOnShortcut

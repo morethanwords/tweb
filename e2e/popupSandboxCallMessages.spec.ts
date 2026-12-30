@@ -57,6 +57,24 @@ test.describe('messages of a video chat', () => {
     await expect(messages(page).filter({hasText: 'Next slide please'})).toHaveCount(1);
   });
 
+  test('lines pasted or written apart are not run together', async({page}) => {
+    await preparePopupSandbox(page, false);
+    expect(await openStory(page, 'call/groupCallMessages')).toBeNull();
+    await messageButton(page).click();
+    const input = page.locator('.group-call-message-field [contenteditable]').first();
+    await expect(input).toBeFocused();
+    await input.evaluate((element) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', 'the first\nthe second');
+      element.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles: true, cancelable: true}));
+    });
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('the third');
+    await page.keyboard.press('Enter');
+    await expect(messages(page).last()).toContainText('the first the second the third');
+    await expect(input).toHaveText('');
+  });
+
   test('Escape closes the field and leaves the call open; a too long message stays in the field', async({page}) => {
     await preparePopupSandbox(page, false);
     expect(await openStory(page, 'call/groupCallMessages')).toBeNull();
