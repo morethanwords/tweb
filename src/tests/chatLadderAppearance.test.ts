@@ -26,7 +26,7 @@ function makeHarness(chatInner = document.createElement('div')) {
       setPeerPromise: peerChange,
       getMessage: () => ({_: 'message', pFlags: {}}),
       getHistoryStorage: () => ({history: {
-        slice: {isEnd: (end: SliceEnd) => end === SliceEnd.Bottom},
+        slice: {isEnd: (end: SliceEnd) => end === SliceEnd.Bottom, includes: () => false},
         sliceMe: (): any => ({slice: []})
       }})
     },
