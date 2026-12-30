@@ -1871,7 +1871,7 @@ export default class DialogsStorage extends AppManager {
     }
 
     if(_isDialog && channelId && dialog.pts) {
-      this.apiUpdatesManager.addChannelState(channelId, dialog.pts);
+      this.apiUpdatesManager.applyDialogPts(channelId, dialog.pts);
     }
 
     this.generateIndexForDialog(dialog);

@@ -750,6 +750,14 @@ class ApiUpdatesManager {
     };
   }
 
+  /** A channel looked at before it was joined is behind its dialog, and nothing else asks for the posts between (tdesktop's `channel->ptsReceived` of a dialog) */
+  public applyDialogPts(channelId: ChatId, pts: number) {
+    const state = this.addChannelState(channelId, pts);
+    if(state.pts !== undefined && state.pts < pts && !state.syncLoading) {
+      this.getChannelDifference(channelId);
+    }
+  }
+
   public getChannelState(channelId: ChatId, pts?: number) {
     if(this.channelStates[channelId] === undefined) {
       this.addChannelState(channelId, pts ?? 0);

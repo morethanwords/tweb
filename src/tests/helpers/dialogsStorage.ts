@@ -61,6 +61,7 @@ export function createDialogsStorage(managers: Record<string, Record<string, any
     },
     apiUpdatesManager: {
       addChannelState: () => {},
+      applyDialogPts: () => {},
       addMultipleEventsListeners: () => {}
     },
     filtersStorage: {
