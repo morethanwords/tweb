@@ -5,64 +5,37 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-import type {AccountPassword, AccountUpdatePasswordSettings, InputCheckPasswordSRP, PasswordKdfAlgo} from '@layer';
+import type {AccountPassword, AccountPasswordInputSettings, InputCheckPasswordSRP, PasswordKdfAlgo} from '@layer';
 import randomize from '@helpers/array/randomize';
+import makeError from '@helpers/makeError';
 import {AppManager} from '@appManagers/manager';
+
+type NewPasswordSettings = {newPassword?: string, hint?: string, email?: string};
 
 export class PasswordManager extends AppManager {
   public getState(): Promise<AccountPassword> {
     return this.apiManager.invokeApi('account.getPassword');
   }
 
-  public updateSettings(settings: {
-    hint?: string,
-    email?: string,
-    newPassword?: string,
-    currentPassword?: string
-  } = {}) {
-    return this.getState().then((state) => {
-      let currentHashPromise: Promise<InputCheckPasswordSRP>;
-      let newHashPromise: Promise<Uint8Array>;
-      const new_settings: AccountUpdatePasswordSettings['new_settings'] = {
-        _: 'account.passwordInputSettings',
-        hint: settings.hint,
-        email: settings.email
-      };
+  public async updateSettings(settings: NewPasswordSettings & {currentPassword?: string} = {}) {
+    const state = await this.getState();
+    const [password, new_settings] = await Promise.all([
+      settings.currentPassword ? this.getInputCheckPassword(settings.currentPassword, state) : {_: 'inputCheckPasswordEmpty'} as const,
+      this.buildSettings(state, settings)
+    ]);
+    return this.apiManager.invokeApi('account.updatePasswordSettings', {password, new_settings});
+  }
 
-      if(settings.currentPassword) {
-        currentHashPromise = this.cryptoWorker.invokeCrypto('computeSRP', settings.currentPassword, state, false) as any;
-      } else {
-        currentHashPromise = Promise.resolve({
-          _: 'inputCheckPasswordEmpty'
-        });
-      }
-
-      // * https://core.telegram.org/api/srp#setting-a-new-2fa-password, but still there is a mistake, TDesktop passes 'new_algo' everytime
-      const newAlgo = state.new_algo as PasswordKdfAlgo.passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow;
-      const salt1 = new Uint8Array(newAlgo.salt1.length + 32);
-      randomize(salt1);
-      salt1.set(newAlgo.salt1, 0);
-      newAlgo.salt1 = salt1;
-
-      if(settings.newPassword) {
-        newHashPromise = this.cryptoWorker.invokeCrypto('computeSRP', settings.newPassword, state, true) as any;
-      } else {
-        newHashPromise = Promise.resolve(new Uint8Array());
-      }
-
-      return Promise.all([currentHashPromise, newHashPromise]).then((hashes) => {
-        new_settings.new_algo = newAlgo;
-        new_settings.new_password_hash = hashes[1];
-        new_settings.hint ??= '';
-
-        const params: AccountUpdatePasswordSettings = {
-          password: hashes[0],
-          new_settings
-        };
-
-        return this.apiManager.invokeApi('account.updatePasswordSettings', params);
-      });
-    });
+  private async buildSettings(state: AccountPassword, {newPassword, hint = '', email}: NewPasswordSettings): Promise<AccountPasswordInputSettings> {
+    // Desktop sends the algorithm even when removing the password.
+    const new_algo = state.new_algo as PasswordKdfAlgo.passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow;
+    const salt1 = randomize(new Uint8Array(new_algo.salt1.length + 32));
+    salt1.set(new_algo.salt1);
+    new_algo.salt1 = salt1;
+    const new_password_hash = newPassword ?
+      await this.cryptoWorker.invokeCrypto('computeSRP', newPassword, state, true) as Uint8Array :
+      new Uint8Array();
+    return {_: 'account.passwordInputSettings', new_algo, new_password_hash, hint, email};
   }
 
   public getInputCheckPassword(password: string, state: AccountPassword) {
@@ -91,10 +64,15 @@ export class PasswordManager extends AppManager {
     return this.apiManager.invokeApi('auth.requestPasswordRecovery', {}, options);
   }
 
-  public async confirmPasswordResetEmail(code: string) {
-    const res = await this.apiManager.invokeApi('auth.recoverPassword', {code});
+  public async checkRecoveryPassword(code: string) {
+    if(!await this.apiManager.invokeApi('auth.checkRecoveryPassword', {code})) throw makeError('CODE_INVALID');
+  }
 
-    if(res._ === 'auth.authorization') {
+  public async recoverPassword(code: string, replacement: {newPassword: string, hint: string} | null) {
+    const new_settings = replacement ? await this.buildSettings(await this.getState(), replacement) : undefined;
+    const res = await this.apiManager.invokeApi('auth.recoverPassword', {code, new_settings});
+
+    if(res._ === 'auth.authorization' && !this.rootScope.myId) {
       await this.apiManager.setUser(res.user);
     }
 

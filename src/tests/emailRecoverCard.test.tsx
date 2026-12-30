@@ -3,15 +3,18 @@ import {afterEach, beforeAll, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 
 import langSign from '@/langSign';
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 import {makeLangPackString} from '@/tests/helpers/localLangPack';
-import {flush} from '@/tests/helpers/passwordCheck';
+import {AUTHORIZATION, flush} from '@/tests/helpers/passwordCheck';
+import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
+import {PasswordManager} from '@appManagers/passwordManager';
 
 const mocks = vi.hoisted(() => ({
   deleteAccount: vi.fn(),
   navigate: vi.fn(),
   simpleConfirmation: vi.fn(),
-  confirmPasswordResetEmail: vi.fn(),
+  invokeApi: vi.fn(),
+  toIm: vi.fn(),
   onFill: undefined as ((code: string) => void) | undefined
 }));
 
@@ -34,17 +37,22 @@ vi.mock('@/pages/authFlow', () => ({
   useAuthFlow: () => ({
     managers: {
       appAccountManager: {deleteAccount: mocks.deleteAccount},
-      passwordManager: {confirmPasswordResetEmail: mocks.confirmPasswordResetEmail}
+      passwordManager: Object.assign(new PasswordManager(), {
+        apiManager: {invokeApi: mocks.invokeApi, setUser: vi.fn()},
+        rootScope: {myId: 0},
+        cryptoWorker: {invokeCrypto: async() => new Uint8Array([42])}
+      })
     },
     navigate: mocks.navigate,
-    toIm: vi.fn()
+    toIm: mocks.toIm,
+    isLeaving: () => false
   })
 }));
 
 let EmailRecoverCard: typeof import('@/pages/cards/EmailRecoverCard').default;
 
 beforeAll(async() => {
-  stubBrowserGlobals();
+  stubComponentGlobals();
   // * the link is written inside the string
   (await import('@lib/langPack')).default.strings.set('TroubleEmail', makeLangPackString('TroubleEmail', langSign.TroubleEmail));
   EmailRecoverCard = (await import('@/pages/cards/EmailRecoverCard')).default;
@@ -52,8 +60,9 @@ beforeAll(async() => {
 
 let dispose: (() => void) | undefined;
 
-afterEach(() => {
+afterEach(async() => {
   dispose?.();
+  if(vi.isFakeTimers()) await closePopups();
   document.body.replaceChildren();
   vi.clearAllMocks();
 });
@@ -61,7 +70,7 @@ afterEach(() => {
 async function mount() {
   const container = document.createElement('div');
   document.body.append(container);
-  dispose = render(() => <EmailRecoverCard spec={{name: 'emailRecover', payload: {email_pattern: 'a***@b.c'}}} />, container);
+  dispose = render(() => <EmailRecoverCard spec={{name: 'emailRecover', payload: {email_pattern: 'alex@example.org'}}} />, container);
   await flush();
   return container;
 }
@@ -91,7 +100,7 @@ it.each([
   ['INTERNAL_SERVER_ERROR', 'Error.AnError']
 ])('a refused code is told of with its reason (%s)', async(type, key) => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  mocks.confirmPasswordResetEmail.mockRejectedValue({type});
+  mocks.invokeApi.mockRejectedValue({type});
   const container = await mount();
   mocks.onFill!('123456');
   await flush();
@@ -105,4 +114,35 @@ it('nothing is deleted when the second question is declined', async() => {
 
   expect(mocks.simpleConfirmation).toHaveBeenCalledTimes(2);
   expect(mocks.deleteAccount).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('checks the recovery code before changing or explicitly removing the password (skip: %s)', async(skip) => {
+  mocks.invokeApi.mockResolvedValueOnce(true).mockResolvedValue(AUTHORIZATION);
+  await mount();
+  vi.useFakeTimers();
+  mocks.onFill!('012345');
+  await settlePopups();
+  expect(mocks.invokeApi.mock.calls).toEqual([['auth.checkRecoveryPassword', {code: '012345'}]]);
+  expect(mocks.toIm).not.toHaveBeenCalled();
+
+  const [save, skipButton] = document.querySelectorAll<HTMLButtonElement>('.popup.active .popup-button');
+  if(skip) {
+    skipButton.click();
+  } else {
+    const [password, repeat, hint] = document.querySelectorAll<HTMLInputElement>('.popup.active input.input-field-input');
+    password.value = 'new';
+    save.click();
+    await settlePopups();
+    expect(mocks.invokeApi).toHaveBeenCalledTimes(1);
+    repeat.value = 'new';
+    hint.value = 'garden';
+    mocks.invokeApi.mockResolvedValueOnce({new_algo: {salt1: new Uint8Array([5])}});
+    save.click();
+  }
+  await settlePopups();
+  expect(mocks.invokeApi).toHaveBeenLastCalledWith('auth.recoverPassword', {
+    code: '012345',
+    new_settings: skip ? undefined : {_: 'account.passwordInputSettings', new_algo: expect.anything(), new_password_hash: new Uint8Array([42]), hint: 'garden'}
+  });
+  expect(mocks.toIm).toHaveBeenCalledOnce();
 });

@@ -26,6 +26,8 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import appNavigationController from '@components/appNavigationController';
 import Modes from '@config/modes';
 import {getMiddleware} from '@helpers/middleware';
+import idleController from '@helpers/idleController';
+import sessionStorage from '@lib/sessionStorage';
 
 export type PushSubscriptionNotifyType = 'init' | 'subscribe' | 'unsubscribe';
 export type PushSubscriptionNotifyEvent = `push_${PushSubscriptionNotifyType}`;
@@ -42,7 +44,7 @@ export class WebPushApiManager extends EventListenerBase<{
 }> {
   public isAvailable = true;
   private localNotificationsAvailable = true;
-  private settings: NotificationSettings & {baseUrl?: string} = {} as any;
+  private settings: NotificationSettings & {baseUrl?: string, onlyAccount?: ActiveAccountNumber} = {} as any;
   private isAliveTO: any;
   private isAliveMiddlewareHelper = getMiddleware();
   private isFirefox = navigator.userAgent.toLowerCase().indexOf('firefox') > -1;
@@ -177,25 +179,28 @@ export class WebPushApiManager extends EventListenerBase<{
       );
     }
 
-    // * both reads are waited for: a slow one is not asked again while it is out, and a failed one costs this ping only
-    const [signedInAccounts, keysIdsBase64] = await Promise.allSettled([
+    // Wait for every read so a slow one is not asked again while it is out.
+    const [signedInAccounts, keysIdsBase64, active] = await Promise.allSettled([
       AccountController.getAccounts(),
-      apiManagerProxy.pushSingleManager.getKeysIdsBase64()
+      apiManagerProxy.pushSingleManager.getKeysIdsBase64(),
+      // Background tabs ping too. Keep the account of the last active tab, as for t.me links.
+      this.settings.onlyAccount && idleController.isIdle ? sessionStorage.get('xt_instance', false) : undefined
     ]);
     if(!middleware()) {
       return;
     }
 
-    if(signedInAccounts.status === 'fulfilled' && keysIdsBase64.status === 'fulfilled') {
+    if(signedInAccounts.status === 'fulfilled' && keysIdsBase64.status === 'fulfilled' && active.status === 'fulfilled') {
       const accounts: ServicePushPingTaskPayload['accounts'] = {};
       signedInAccounts.value.forEach(([accountNumber, accountData]) => {
         accounts[accountNumber] = accountData.userId;
       });
 
+      const lastAccount = active.value?.accountNumber;
       const payload: ServicePushPingTaskPayload = {
         localNotifications: this.localNotificationsAvailable,
         lang: lang,
-        settings: this.settings,
+        settings: lastAccount && accounts[lastAccount] ? {...this.settings, onlyAccount: lastAccount} : this.settings,
         accounts,
         keysIdsBase64: keysIdsBase64.value
       };

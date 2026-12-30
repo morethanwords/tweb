@@ -16,7 +16,7 @@ export default class ControlsHover extends EventListenerBase<{
   protected element: HTMLElement;
   protected listenerSetter: ListenerSetter;
   protected showOnLeaveToClassName: string | string[];
-  protected ignoreClickClassName: string;
+  protected ignoreClickClassName: string | string[];
 
   constructor() {
     super(false);
@@ -29,7 +29,7 @@ export default class ControlsHover extends EventListenerBase<{
     canHideControls?: () => boolean,
     canShowControls?: () => boolean,
     showOnLeaveToClassName?: string | string[],
-    ignoreClickClassName?: string
+    ignoreClickClassName?: string | string[]
   }) {
     safeAssign(this, options);
 
@@ -46,7 +46,8 @@ export default class ControlsHover extends EventListenerBase<{
 
     if(IS_TOUCH_SUPPORTED) {
       listenerSetter.add(element)('click', (e) => {
-        if(this.ignoreClickClassName && findUpClassName(e.target, this.ignoreClickClassName)) {
+        const ignoreClassNames = Array.isArray(this.ignoreClickClassName) ? this.ignoreClickClassName : [this.ignoreClickClassName];
+        if(ignoreClassNames.some((className) => className && findUpClassName(e.target, className))) {
           return;
         }
 

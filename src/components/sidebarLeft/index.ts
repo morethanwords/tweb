@@ -34,6 +34,8 @@ import isLastInputPointer from '@helpers/dom/inputModality';
 import {attachClickEvent, CLICK_EVENT_NAME, isKeyboardClick, isTouchPress, simulateClickEvent} from '@helpers/dom/clickEvent';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import anchorCallback from '@helpers/dom/anchorCallback';
+import getRectMiddle from '@helpers/dom/getRectMiddle';
 import ButtonIcon from '@components/buttonIcon';
 import confirmationPopup from '@components/confirmationPopup';
 import {replaceButtonIcon} from '@components/button';
@@ -99,7 +101,7 @@ import showSliderPopup from '@components/sliderPopup';
 import {AppEditFolderTab} from '@components/solidJsTabs/tabs';
 import addLeftSidebarShortcuts from '@components/sidebarLeft/shortcuts';
 import tsNow from '@helpers/tsNow';
-import {toastNew} from '@components/toast';
+import {hideToast, toastNew} from '@components/toast';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import createLockButton from '@components/sidebarLeft/lockButton';
 import createSubmenuTrigger, {CreateSubmenuArgs} from '@components/createSubmenuTrigger';
@@ -969,24 +971,30 @@ export class AppSidebarLeft extends SidebarSlider {
     {middleware}: CreateSubmenuArgs,
     closeTabsBefore: (clb: () => void) => void
   ) {
-    const toggleTheme = () => {
-      const item = btns[0].element;
-      const icon = item?.querySelector('.tgico');
-      const rect = (icon || item)?.getBoundingClientRect();
-      themeController.switchTheme(undefined, rect ? {
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2
-      } : undefined);
-    };
-
-    const darkModeText = document.createElement('span');
-    darkModeText.append(i18n(themeController.isNight() ? 'DisableDarkMode': 'EnableDarkMode'));
     const animationsText = document.createElement('span');
 
     const btns: ButtonMenuItemOptionsVerifiable[] = [{
       icon: 'darkmode',
-      regularText: darkModeText,
-      onClick: () => {}
+      text: themeController.isNight() ? 'DisableDarkMode' : 'EnableDarkMode',
+      keepOpen: true,
+      onClick: (e) => {
+        const item = e.currentTarget as HTMLElement;
+        const icon = item.querySelector('.tgico') || item;
+        const {clientX: x, clientY: y} = getRectMiddle(icon.getBoundingClientRect());
+        const followedSystem = useAppSettings()[0].theme === 'system';
+        themeController.switchTheme(undefined, {x, y});
+        pause(20).then(() => contextMenuController.close());
+        if(followedSystem) {
+          toastNew({
+            langPackKey: 'AutoNightSystemModeOff',
+            langPackArguments: [anchorCallback(() => {
+              hideToast();
+              appImManager.openUrl('tg://settings/appearance/auto-night-mode');
+            })],
+            duration: 5000
+          });
+        }
+      }
     }, {
       id: 'animations-toggle',
       icon: 'animations',
@@ -1103,13 +1111,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
     menu.append(getVersionLink());
     menu.classList.add('sidebar-tools-submenu');
-
-    const darkModeBtn = btns[0].element;
-    darkModeBtn?.addEventListener(CLICK_EVENT_NAME, (e) => {
-      e.stopPropagation();
-      toggleTheme();
-      pause(20).then(() => contextMenuController.close());
-    }, true);
 
     updateAnimationsToggleButton();
 

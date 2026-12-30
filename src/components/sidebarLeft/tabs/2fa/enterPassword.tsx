@@ -7,6 +7,9 @@ import {AccountPassword} from '@layer';
 import I18n, {i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import Button from '@components/buttonTsx';
+import toggleDisability from '@helpers/dom/toggleDisability';
+import {toastNew} from '@components/toast';
+import {passwordSetError} from '@components/sidebarLeft/tabs/2fa/openPasswordSet';
 import {putPreloader} from '@components/putPreloader';
 import PasswordMonkey from '@components/monkeys/password';
 import PasswordInputField from '@components/passwordInputField';
@@ -25,10 +28,10 @@ const TwoStepVerificationEnterPassword: Component = () => {
   const [tab] = useSuperTab<typeof AppTwoStepVerificationEnterPasswordTab>();
   const promiseCollector = usePromiseCollector();
   let state: AccountPassword = tab.payload.state;
-  const plainPassword = tab.payload.plainPassword;
+  const {plainPassword, recoveryCode} = tab.payload;
   const isFirst = tab.payload.isFirst ?? true;
 
-  const isNew = !state.pFlags.has_password || plainPassword;
+  const isNew = !state.pFlags.has_password || plainPassword || recoveryCode;
 
   const passwordInputField = new PasswordInputField({
     name: 'enter-password',
@@ -156,17 +159,34 @@ const TwoStepVerificationEnterPassword: Component = () => {
         cancelEvent(e);
       }
 
-      if(!verifyInput()) return;
+      if(btnContinue.disabled || !verifyInput()) return;
 
       tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationReEnterPasswordTab).open({
         state,
         newPassword: passwordInputField.value,
+        recoveryCode,
         plainPassword
       });
     };
   }
 
-  let btnContinue!: HTMLElement;
+  let btnContinue!: HTMLButtonElement;
+  let btnSkip!: HTMLButtonElement;
+  const skipPassword = async() => {
+    if(!recoveryCode || btnContinue.disabled) return;
+    const {managers} = tab;
+    const enable = toggleDisability([btnContinue, btnSkip], true);
+    try {
+      await managers.passwordManager.recoverPassword(recoveryCode, null);
+      toastNew({langPackKey: 'PasswordDeactivated'});
+      tab.slider.sliceTabsUntilTab(hotReloadGuard.tabs.AppSettingsTab, tab);
+      tab.close();
+    } catch(err) {
+      passwordSetError(tab, err as ApiError);
+    } finally {
+      enable();
+    }
+  };
 
   onMount(() => {
     tab.container.classList.add('two-step-verification', 'two-step-verification-enter-password');
@@ -204,6 +224,9 @@ const TwoStepVerificationEnterPassword: Component = () => {
         <Button ref={btnContinue} primaryFilled onClick={onContinueClick}>
           {textEl.element}
         </Button>
+        {recoveryCode && (
+          <Button ref={btnSkip} class="btn-primary btn-secondary btn-primary-transparent primary" text="YourEmailSkip" onClick={skipPassword} />
+        )}
       </div>
     </Section>
   );

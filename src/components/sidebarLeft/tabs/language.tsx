@@ -51,7 +51,7 @@ const TranslateSection = () => {
       >
         <RowTsx.CheckboxFieldToggle>
           <CheckboxFieldTsx
-            checked={appSettings.translations.enabled}
+            checked={isPremium() && appSettings.translations.enabled}
             toggle
             onChange={(checked) => {
               setAppSettings('translations', 'enabled', checked);

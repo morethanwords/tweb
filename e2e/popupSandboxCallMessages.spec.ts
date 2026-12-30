@@ -43,6 +43,20 @@ test.describe('messages of a video chat', () => {
     await expect(messages(page)).toHaveCount(4);
   });
 
+  test('after clicking Send, typing and pressing Enter sends the next message to the call', async({page}) => {
+    await preparePopupSandbox(page, false);
+    expect(await openStory(page, 'call/groupCallMessages')).toBeNull();
+    await messageButton(page).click();
+    const field = page.locator('.group-call-message-field');
+    await expect(field.locator('[contenteditable]').first()).toBeFocused();
+    await page.keyboard.type('I can hear you');
+    await field.getByRole('button', {name: 'Send', exact: true}).click();
+    await expect(messages(page).filter({hasText: 'I can hear you'})).toHaveCount(1);
+    await page.keyboard.type('Next slide please');
+    await page.keyboard.press('Enter');
+    await expect(messages(page).filter({hasText: 'Next slide please'})).toHaveCount(1);
+  });
+
   test('Escape closes the field and leaves the call open; a too long message stays in the field', async({page}) => {
     await preparePopupSandbox(page, false);
     expect(await openStory(page, 'call/groupCallMessages')).toBeNull();

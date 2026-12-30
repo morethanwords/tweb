@@ -6,6 +6,8 @@ vi.mock('@components/groupCall/allowedToSpeakCue', () => ({default: vi.fn()}));
 vi.mock('@helpers/dom/safePlay', () => ({default: vi.fn()}));
 
 import {AppGroupCallsManager} from '@appManagers/appGroupCallsManager';
+import {AppChatsManager} from '@appManagers/appChatsManager';
+import {AppProfileManager} from '@appManagers/appProfileManager';
 import {AppCallsManager} from '@appManagers/appCallsManager';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
@@ -25,7 +27,7 @@ const CALL: GroupCall.groupCall = {
   unmuted_video_limit: 0,
   version: 1
 };
-const INPUT_CALL = {_: 'inputGroupCall', id: '42', access_hash: '7'};
+const INPUT_CALL: InputGroupCall.inputGroupCall = {_: 'inputGroupCall', id: '42', access_hash: '7'};
 const MY_ID = (1000).toPeerId();
 const CHANNEL_ID = (5000).toPeerId(true);
 const CHAT_PEER_ID = (6000).toPeerId(true);
@@ -76,6 +78,39 @@ function makeManager(options: {
 
   return {manager, invokeApi, processUpdateMessage, saveApiPeers};
 }
+
+it('drops the live badge and active chat only when its own video chat ends', async() => {
+  const {manager} = makeManager();
+  const id = CHAT_PEER_ID.toChatId();
+  const chat = {_: 'channel', id, pFlags: {megagroup: true, call_active: true, call_not_empty: true}};
+  const full = {_: 'channelFull', call: {...INPUT_CALL, id: '43'}};
+  const rootScope = {dispatchEvent: vi.fn()};
+  const appProfileManager = new AppProfileManager();
+  Object.assign(appProfileManager, {rootScope, chatsFull: {[id]: full}, getChatFull: () => full});
+  const appChatsManager = new AppChatsManager();
+  Object.assign(appChatsManager, {
+    rootScope, appProfileManager, chats: {[id]: chat},
+    mirrorChat: vi.fn(), peersStorage: {isPeerNeeded: () => false}
+  });
+  Object.assign(manager, {
+    appChatsManager, appProfileManager, dialogsStorage: {getFolderDialogs: () => [{peerId: CHAT_PEER_ID}]}
+  });
+
+  manager.saveGroupCall(full.call, CHAT_PEER_ID);
+  manager.saveGroupCall({...CALL, id: '43'}, CHAT_PEER_ID);
+  const end = (callId: string) => manager.saveGroupCall({
+    _: 'groupCallDiscarded', id: callId, access_hash: CALL.access_hash, duration: 60
+  }, CHAT_PEER_ID);
+  end('42');
+  expect(full.call).toMatchObject({id: '43'});
+  expect(await manager.getActiveGroupCalls()).toEqual([{peerId: CHAT_PEER_ID, rtmp: false}]);
+
+  end('43');
+  expect(await manager.getActiveGroupCalls()).toEqual([]);
+  expect(chat.pFlags).toEqual({megagroup: true});
+  expect(full.call).toBeUndefined();
+  expect(rootScope.dispatchEvent).toHaveBeenCalledWith('chat_update', id);
+});
 
 describe('a participant who leaves', () => {
   const leave = (userId: number, version: number) => ({

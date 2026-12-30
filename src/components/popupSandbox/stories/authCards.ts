@@ -81,6 +81,8 @@ const phoneCardManagers = {
 const surface = '#auth-pages';
 
 const passwordManager = {
+  checkRecoveryPassword: () => true,
+  recoverPassword: () => true,
   getState: () => ({_: 'account.password', pFlags: {has_password: true}, hint: 'hint'}),
   requestRecovery: async() => {
     await pause(1000);
@@ -241,6 +243,16 @@ defineStories('SIGN IN', [
       passwordManager
     },
     open: () => mount({_: 'authStatePassword'})
+  },
+  {
+    id: 'auth/passwordRecovery',
+    title: 'Change cloud password',
+    fixtureOnly: true,
+    managers: {passwordManager},
+    open: async() => {
+      const {default: showPasswordRecovery} = await import('@components/popups/passwordRecovery');
+      showPasswordRecovery(rootScope.managers, 'sandbox-code', () => {});
+    }
   },
   {
     id: 'auth/phoneToPassword',

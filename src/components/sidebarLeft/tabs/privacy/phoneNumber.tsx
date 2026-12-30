@@ -1,6 +1,6 @@
 import {Component, onMount} from 'solid-js';
 import PrivacySection from '@components/privacySection';
-import {i18n, LangPackKey} from '@lib/langPack';
+import {i18n} from '@lib/langPack';
 import anchorCopy from '@helpers/dom/anchorCopy';
 import PrivacyType from '@appManagers/utils/privacy/privacyType';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
@@ -17,17 +17,20 @@ const PrivacyPhoneNumber: Component = () => {
 
   promiseCollector.collect((async() => {
     const formatted = '+' + (await tab.managers.appUsersManager.getSelf()).phone;
-    const captionEl = document.createElement('div');
-    captionEl.append(
-      i18n('PrivacyPhoneInfo'),
-      document.createElement('br'),
-      document.createElement('br'),
-      i18n('PrivacyPhoneInfo4'),
-      document.createElement('br'),
-      anchorCopy({
-        mePath: formatted
-      })
-    );
+    // Both sections render their captions even when hidden, so each needs its own link.
+    const createPublicCaption = () => {
+      const caption = document.createElement('div');
+      caption.append(
+        i18n('PrivacyPhoneInfo'),
+        document.createElement('br'),
+        document.createElement('br'),
+        i18n('PrivacyPhoneInfo4'),
+        document.createElement('br'),
+        anchorCopy({mePath: formatted})
+      );
+      return caption;
+    };
+    const captionEl = createPublicCaption();
 
     // * "added by phone" goes back to "Everybody" as the phone number's type changes, never as it loads: the two
     // * sections' rules come in any order, and a reset then would stand for a change nobody made
@@ -49,12 +52,11 @@ const PrivacyPhoneNumber: Component = () => {
       managers: tab.managers
     });
 
-    const sCaption: LangPackKey = 'PrivacyPhoneInfo3';
     const s = new PrivacySection({
       tab,
       title: 'PrivacyPhoneTitle2',
       inputKey: 'inputPrivacyKeyAddedByPhone',
-      captions: [sCaption, sCaption, ''],
+      captions: [createPublicCaption(), i18n('PrivacyPhoneInfo3'), ''],
       noExceptions: true,
       skipTypes: [PrivacyType.Nobody],
       managers: tab.managers

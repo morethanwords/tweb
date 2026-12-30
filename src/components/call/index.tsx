@@ -1,4 +1,5 @@
 import IS_SCREEN_SHARING_SUPPORTED from '@environment/screenSharingSupport';
+import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {IS_MOBILE} from '@environment/userAgent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ControlsHover from '@helpers/dom/controlsHover';
@@ -126,6 +127,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
   const [show, setShow] = createSignal(true);
   const [noVideo, setNoVideo] = createSignal(true);
+  const [showControls, setShowControls] = createSignal(false);
   const [isFull, setIsFull] = createSignal(false);
   const [twoButtonRows, setTwoButtonRows] = createSignal(false);
   const [canAddPeople, setCanAddPeople] = createSignal(false);
@@ -647,7 +649,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       updateSignal();
 
       const isPendingIncoming = !instance.isOutgoing && connectionState === CALL_STATE.PENDING;
-      setDeclineLabel(connectionState === CALL_STATE.PENDING ? 'Call.Decline' : 'Call.End');
+      setDeclineLabel(isPendingIncoming ? 'Call.Decline' : 'CallSettings.EndCall');
       setCanAccept(isPendingIncoming);
       setTwoButtonRows(isPendingIncoming);
       // * tdesktop: shown as the server allows it, but not while the call rings unanswered here
@@ -787,9 +789,16 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
         element: containerEl,
         listenerSetter,
         showOnLeaveToClassName: 'call-buttons',
-        ignoreClickClassName: 'encryption-badge'
+        ignoreClickClassName: ['encryption-badge', 'call-button'],
+        // Faded controls take no press: they stay while the mouse rests on one, or it would have to press twice (tdesktop keeps them under the mouse)
+        canHideControls: () => IS_TOUCH_SUPPORTED || !containerEl.querySelector('.call-button:hover, .popup-header:hover, .encryption-badge-card:hover')
       });
-      controlsHover.showControls(false);
+      // A button keeps the controls up for another 3 s, as on Android, and a click of a mouse at rest brings the faded ones back
+      listenerSetter.add(containerEl)('click', (e) => {
+        if(!IS_TOUCH_SUPPORTED || findUpClassName(e.target, 'call-button')) controlsHover.showControls();
+      });
+      // The first frame replaces the container's class while the button's hide timer is still running.
+      listenerSetter.add(controlsHover)('toggleControls', setShowControls);
 
       updateInstance();
     });
@@ -877,6 +886,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
         'night',
         inviteInstance && 'is-conference-invite',
         noVideo() && 'no-video',
+        showControls() && 'show-controls',
         !inviteInstance && !IS_SCREEN_SHARING_SUPPORTED && 'no-screen',
         isFull() && 'is-full-screen',
         twoButtonRows() && 'two-button-rows',

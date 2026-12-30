@@ -653,8 +653,9 @@ export class AppGroupCallsManager extends AppManager {
     if(call._ === 'groupCall') {
       this.saveParticipantVersion(call.id, call.version);
     }
-    if(call._ === 'groupCallDiscarded' && oldCall?._ !== 'groupCallDiscarded') {
-      this.invalidateParticipantFetches(call.id);
+    if(call._ === 'groupCallDiscarded') {
+      if(oldCall?._ !== 'groupCallDiscarded') this.invalidateParticipantFetches(call.id);
+      if(peerId && !peerId.isUser()) this.appChatsManager.clearGroupCall(peerId.toChatId(), call.id);
     }
     if(call._ === 'groupCall' && oldCall?._ === 'groupCall') {
       this.keepOwnCallFields(oldCall, call);

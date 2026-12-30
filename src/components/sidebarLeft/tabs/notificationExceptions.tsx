@@ -38,13 +38,14 @@ const NotificationExceptions = () => {
 
   const addException = () => {
     showPickUserPopup({
+      managers,
       titleLangKey: 'NotificationsAddAnException',
       placeholder: 'Search',
       filterPeerTypeBy: PEER_TYPES[inputKey],
       exceptSelf: true,
       excludeMonoforums: true,
       excludePeerIds: new Set(peerIds()),
-      onSelect: ([{peerId}]) => showMutePopup(peerId)
+      onSelect: ([{peerId}]) => showMutePopup(peerId, undefined, undefined, {addingException: true, managers})
     });
   };
 

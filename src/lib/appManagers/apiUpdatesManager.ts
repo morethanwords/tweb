@@ -37,6 +37,7 @@ type UpdatesState = {
     timeout: number
   } | null,
   syncLoading: Promise<void> | null,
+  initialSync?: boolean,
   syncProgressTime?: number,
   /** came while a difference was on its way, which may have been made before them */
   postponedUpdates?: Update[],
@@ -549,6 +550,8 @@ class ApiUpdatesManager {
     // no difference brings a read again
     const reads = channelState.pendingPtsUpdates.filter((update) => update._ === 'updateReadChannelInbox');
     if(!wasSyncing) {
+      // The account's first difference can finish before the channel differences it starts.
+      channelState.initialSync = this.isInitialSync();
       channelState.pendingPtsUpdates = [];
     }
 
@@ -822,8 +825,9 @@ class ApiUpdatesManager {
     }
   }
 
-  public isInitialSync() {
-    return !this.initialSynced.isFulfilled;
+  public isInitialSync(channelId?: ChatId) {
+    const channel = channelId ? this.channelStates[channelId] : undefined;
+    return !this.initialSynced.isFulfilled || !!(channel?.syncLoading && channel.initialSync);
   }
 
   /** The server has taken requests sent by this device's clock, so the offset to the server's is its word now, not just the one kept on disk */

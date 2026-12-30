@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   hide: undefined as ReturnType<typeof import('vitest').vi.fn> | undefined,
   groupCallPopupShown: false,
   onClose: undefined as (() => void) | undefined,
+  isTouch: false,
   icons: [] as {destroyed: boolean}[]
 }));
 
@@ -128,12 +129,7 @@ vi.mock('@helpers/movablePanel', () => ({
   }
 }));
 
-vi.mock('@helpers/dom/controlsHover', () => ({
-  default: class ControlsHover {
-    public setup() {}
-    public showControls() {}
-  }
-}));
+vi.mock('@environment/touchSupport', () => ({get default() { return mocks.isTouch; }}));
 
 vi.mock('@helpers/themeController', () => ({default: {setThemeColor: vi.fn()}}));
 vi.mock('@components/animationIntersector', () => ({default: {checkAnimations: vi.fn()}}));
@@ -181,6 +177,9 @@ const STRINGS: {[key: string]: string} = {
   'VoipUserMicrophoneIsOff': '%s\'s microphone is off',
   'Call.Toast.LowBattery': '%@\'s battery is low',
   'ConferenceCall.Invite.Title': 'Add People',
+  'Call.Decline': 'Decline',
+  'Call.End': 'End',
+  'CallSettings.EndCall': 'End Call',
   'Call.Mute': 'Mute'
 };
 
@@ -217,7 +216,12 @@ class FakeCallInstance extends EventListenerBase<{
   }
 
   public getMediaState(type: 'input' | 'output') {
-    return type === 'output' ? this.outputMediaState : undefined;
+    return type === 'output' ? this.outputMediaState : {videoState: this.isSharingVideo ? 'active' : 'inactive'};
+  }
+
+  public async toggleVideoSharing() {
+    this.isSharingVideo = !this.isSharingVideo;
+    this.dispatchEvent('state', this.connectionState);
   }
 
   public getVideoElement(): HTMLVideoElement | undefined {
@@ -288,6 +292,93 @@ afterEach(() => {
   mocks.dispose?.();
   mocks.dispose = undefined;
   document.body.replaceChildren();
+});
+
+describe('the controls over a video', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    mocks.isTouch = false;
+    vi.useRealTimers();
+  });
+
+  const isShown = () => panel().classList.contains('show-controls');
+  const provideVideo = () => {
+    const video = document.createElement('video');
+    Object.defineProperties(video, {videoWidth: {value: 640}, videoHeight: {value: 480}, paused: {value: false}});
+    vi.spyOn(instance, 'getVideoElement').mockReturnValue(video);
+  };
+  const openWithVideo = () => {
+    open();
+    provideVideo();
+    instance.setRemoteMediaState({videoState: 'active'});
+    expect(panel().classList).not.toContain('no-video');
+  };
+
+  it.each([false, true])('keeps the controls up when the camera brings in the first video (touch: %s)', async(touch) => {
+    mocks.isTouch = touch;
+    open();
+    provideVideo();
+    panel().querySelector<HTMLButtonElement>('.call-button')!.click();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(panel().classList).not.toContain('no-video');
+    expect(isShown()).toBe(true);
+    vi.advanceTimersByTime(1);
+    // a mouse still rests on the button: a press on it must not need another one first
+    expect(isShown()).toBe(!touch);
+    if(!touch) {
+      panel().dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+      panel().dispatchEvent(new MouseEvent('mousemove'));
+      vi.advanceTimersByTime(3000);
+      expect(isShown()).toBe(false);
+    }
+    panel().click();
+    expect(isShown()).toBe(true);
+  });
+
+  it('come back on a click of a mouse at rest', () => {
+    openWithVideo();
+    panel().dispatchEvent(new MouseEvent('mousemove'));
+    vi.advanceTimersByTime(4000);
+    expect(isShown()).toBe(false);
+    panel().click();
+    expect(isShown()).toBe(true);
+  });
+
+  it('stay up when a finger presses one of them and go when it taps the video', async() => {
+    mocks.isTouch = true;
+    openWithVideo();
+    panel().click();
+    expect(isShown()).toBe(true);
+    const button = panel().querySelector<HTMLElement>('.call-button')!;
+    button.click();
+    await vi.advanceTimersByTimeAsync(2000);
+    button.click();
+    vi.advanceTimersByTime(2000);
+    expect(isShown()).toBe(true);
+    panel().click();
+    expect(isShown()).toBe(false);
+  });
+});
+
+describe('call panel hang-up button', () => {
+  const label = () => panel().querySelector('.call-button-red + .call-button-text')!.textContent;
+
+  it('keeps End Call when an outgoing call starts ringing', () => {
+    open({state: CALL_STATE.REQUESTING});
+    expect(label()).toBe('End Call');
+    instance.setState(CALL_STATE.PENDING);
+    expect(label()).toBe('End Call');
+  });
+
+  it('offers Decline only until an incoming call is answered', () => {
+    open({state: CALL_STATE.PENDING, isOutgoing: false});
+    expect(label()).toBe('Decline');
+    instance.setState(CALL_STATE.EXCHANGING_KEYS);
+    expect(label()).toBe('End Call');
+  });
 });
 
 describe('call panel signal bars', () => {

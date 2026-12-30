@@ -5,6 +5,9 @@ import commonStateStorage from '@lib/commonStateStorage';
 import rootScope from '@lib/rootScope';
 import deferredPromise from '@helpers/cancellablePromise';
 import {PromiseCollector} from '@components/solidJsTabs/promiseCollector';
+import {SETTINGS_INIT} from '@config/state';
+import {setAppSettingsSilent} from '@stores/appSettings';
+import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {stubLangPackManagers} from '@/tests/helpers/langPackManagers';
 import type {LangPackDifference} from '@layer';
@@ -13,11 +16,7 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [{header: document.createElement('div'), container: document.createElement('div')}]
 }));
 vi.mock('@components/chat/translation', () => ({pickLanguage: async(): Promise<string[]> => []}));
-vi.mock('@stores/premium', () => ({default: () => () => false}));
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
-vi.mock('@stores/appSettings', () => ({
-  useAppSettings: () => [{translations: {showInMenu: false, enabled: false, doNotTranslate: [] as string[]}}, () => {}]
-}));
 
 function serverPack(langCode: string, value: string): LangPackDifference {
   return {
@@ -98,29 +97,55 @@ describe('picking a language', () => {
     expect(I18n.getLastRequestedLangCode()).toBe('en');
     expect(stored!.lang_code).toBe('en');
   });
+});
 
-  test('keeps a language picked in Settings when the list is opened again before its pack comes', async() => {
+describe('Language settings', () => {
+  beforeEach(async() => {
     packs.en = Promise.resolve(serverPack('en', 'Cancel'));
     await I18n.getLangPackAndApply('en');
-    vi.spyOn(commonStateStorage, 'get').mockImplementation(async() => stored as any);
-
+    setAppSettingsSilent('translations', {...SETTINGS_INIT.translations});
     stubBrowserGlobals();
-    const {default: Language} = await import('@components/sidebarLeft/tabs/language');
-    const openList = async() => {
-      const container = document.createElement('div');
-      document.body.append(container);
-      const collector = PromiseCollector.createHelper();
-      const dispose = render(() => createComponent(PromiseCollector, {
-        onCollect: collector.onCollect,
-        get children() {
-          return createComponent(Language, {});
-        }
-      }), container);
-      await collector.await();
-      const radio = (langCode: string) => container.querySelector<HTMLInputElement>(`input[value="${langCode}"]`)!;
-      return {radio, close: () => (dispose(), container.remove())};
-    };
+  });
 
+  const openList = async() => {
+    const {default: Language} = await import('@components/sidebarLeft/tabs/language');
+    rootScope.dispatchEventSingle('premium_toggle', false);
+    const container = document.createElement('div');
+    document.body.append(container);
+    const collector = PromiseCollector.createHelper();
+    const dispose = render(() => createComponent(PromiseCollector, {
+      onCollect: collector.onCollect,
+      get children() {
+        return createComponent(Language, {});
+      }
+    }), container);
+    await collector.await();
+    const radio = (langCode: string) => container.querySelector<HTMLInputElement>(`input[value="${langCode}"]`)!;
+    return {container, radio, close: () => (dispose(), container.remove())};
+  };
+
+  test('whole-chat translation stays off without Premium and shows the saved choice with Premium', async() => {
+    const showPremiumPopup = vi.fn();
+    registerHotReloadGuard({showPremiumPopup});
+    const list = await openList();
+    try {
+      const toggle = list.container.querySelector<HTMLInputElement>('.is-fake-disabled input[type="checkbox"]')!;
+      expect(toggle.checked).toBe(false);
+      toggle.click();
+      expect(showPremiumPopup).toHaveBeenCalledExactlyOnceWith({feature: 'translations'});
+      expect(toggle.checked).toBe(false);
+
+      rootScope.dispatchEventSingle('premium_toggle', true);
+      expect(toggle.checked).toBe(true);
+      setAppSettingsSilent('translations', 'enabled', false);
+      expect(toggle.checked).toBe(false);
+    } finally {
+      list.close();
+    }
+  }, 60_000);
+
+  test('keeps a language picked in Settings when the list is opened again before its pack comes', async() => {
+    vi.spyOn(commonStateStorage, 'get').mockImplementation(async() => stored as any);
     const ar = deferredPromise<LangPackDifference>();
     packs.ar = ar;
     const list = await openList();

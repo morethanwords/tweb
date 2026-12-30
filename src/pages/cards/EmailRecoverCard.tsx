@@ -4,11 +4,13 @@ import Button from '@components/buttonTsx';
 import CodeInputFieldCompat from '@components/codeInputField';
 import {wrapEmailPattern} from '@components/emailVerification';
 import MediaHeader from '@components/mediaHeader';
+import showPasswordRecovery from '@components/popups/passwordRecovery';
+import {useIsCleaned} from '@hooks/useIsCleaned';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import focusWhenSettled from '@helpers/dom/focusWhenSettled';
 import mediaSizes from '@helpers/mediaSizes';
 import noop from '@helpers/noop';
-import {i18n} from '@lib/langPack';
+import {i18n, LangPackKey} from '@lib/langPack';
 
 import AuthCard from '@/pages/AuthCard';
 import AuthCardError from '@/pages/AuthCardError';
@@ -22,11 +24,16 @@ if(import.meta.hot) import.meta.hot.accept();
 type Spec = Extract<CardSpec, {name: 'emailRecover'}>;
 
 export default function EmailRecoverCard(props: {spec: Spec}) {
-  const {managers, navigate, toIm} = useAuthFlow();
-
+  const {managers, navigate, toIm, isLeaving} = useAuthFlow();
+  const isCleaned = useIsCleaned();
   const stickerSize = mediaSizes.isMobile ? 100 : 130;
 
   const [errorContent, setErrorContent] = createSignal<JSX.Element>();
+
+  function showCodeError(key: LangPackKey) {
+    codeInputField.error = true;
+    setErrorContent(i18n(key));
+  }
 
   const codeInputField = new CodeInputFieldCompat({
     length: 6,
@@ -36,21 +43,25 @@ export default function EmailRecoverCard(props: {spec: Spec}) {
       setErrorContent(undefined);
     },
     onFill: (code) => {
-      managers.passwordManager.confirmPasswordResetEmail(code).then(() => {
-        toIm();
+      codeInputField.input.readOnly = true;
+      managers.passwordManager.checkRecoveryPassword(code).then(() => {
+        if(isCleaned() || isLeaving()) return;
+        codeInputField.value = '';
+        showPasswordRecovery(managers, code, toIm, showCodeError);
       }).catch((err: ApiError) => {
-        codeInputField.error = true;
+        if(isCleaned() || isLeaving()) return;
         codeInputField.value = '';
 
         if(err.type === 'CODE_INVALID') {
-          setErrorContent(i18n('PHONE_CODE_INVALID'));
+          showCodeError('PHONE_CODE_INVALID');
         } else if(err.type === 'PASSWORD_RECOVERY_EXPIRED') {
-          setErrorContent(i18n('PHONE_CODE_EXPIRED'));
+          showCodeError('PHONE_CODE_EXPIRED');
         } else {
-          console.error('auth.recoverPassword error:', err);
+          codeInputField.error = true;
+          console.error('auth.checkRecoveryPassword error:', err);
           setErrorContent(loginError(err));
         }
-      });
+      }).finally(() => codeInputField.input.readOnly = false);
     }
   });
 

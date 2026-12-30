@@ -221,6 +221,7 @@ export default class CallInstance extends CallInstanceBase<{
   /** What the microphone button chose before the microphone was open: the call starts with it */
   private startMuted = false;
   private isOpeningMicrophone = false;
+  private startWithoutVideo = false;
 
   public signalBars: number | undefined;
 
@@ -255,7 +256,7 @@ export default class CallInstance extends CallInstanceBase<{
     constraints: MediaStreamConstraints
   ): Promise<boolean> {
     const initialState = this.p2p;
-    if(!initialState || (kind === 'audio' ? !this.hasLocalMicrophone() : !this.isSharingVideo)) return true;
+    if(!initialState || (kind === 'audio' ? !this.hasLocalMicrophone() : !this.getOwnTrackEnabled('video'))) return true;
 
     return this.runInputDeviceSwap({
       kind,
@@ -427,7 +428,7 @@ export default class CallInstance extends CallInstanceBase<{
     const stream = type === 'input' ?
       (this.isSharingScreen ? streams.ownPresentation : streams.ownVideo) :
       (streams.presentation || streams.video);
-    if(!stream) {
+    if(!stream || stream === this.p2p?.blackVideo) {
       return undefined;
     }
 
@@ -459,12 +460,15 @@ export default class CallInstance extends CallInstanceBase<{
     });
   }
 
-  public toggleVideoSharing() {
-    // A camera picked in the settings and still opening would come on after this press.
-    this.beginMediaDeviceChange('video');
-    return this.toggleStream('video').then(() => {
-      this.dispatchEvent('mediaState', this.getMediaState('input'));
-    });
+  public async toggleVideoSharing() {
+    if(this.isChoosingInitialVideo) {
+      this.startWithoutVideo = !this.startWithoutVideo;
+    } else {
+      // A camera picked in the settings and still opening would come on after this press.
+      this.beginMediaDeviceChange('video');
+      await this.toggleStream('video');
+    }
+    this.dispatchEvent('mediaState', this.getMediaState('input'));
   }
 
   private getOwnTrackEnabled(streamType: StreamType) {
@@ -495,7 +499,15 @@ export default class CallInstance extends CallInstanceBase<{
     this.dispatchEvent('mediaState', mediaState);
   }
 
+  // The connection exists while the microphone permission prompt is up, but the camera choice still applies.
+  private get isChoosingInitialVideo() {
+    return this.isBeforeMicrophone && !this.isClosing && this.call && 'pFlags' in this.call && !!this.call.pFlags.video;
+  }
+
   public get isSharingVideo() {
+    if(this.isChoosingInitialVideo) {
+      return !this.startWithoutVideo;
+    }
     return this.getOwnTrackEnabled('video');
   }
 
@@ -1662,7 +1674,7 @@ export default class CallInstance extends CallInstanceBase<{
       await this.startOwnStreamOnJoin('audio');
     }
 
-    if(shouldStartVideo) {
+    if(shouldStartVideo && !this.startWithoutVideo) {
       await this.startOwnStreamOnJoin('video');
     }
 
@@ -1670,7 +1682,13 @@ export default class CallInstance extends CallInstanceBase<{
       this.p2p.isStarting = false;
     }
 
-    if(isOutgoing) {
+    // The callee may have answered while the camera permission prompt was still up.
+    if(isOutgoing || (
+      this.p2p?.connection.localDescription?.type === 'answer' &&
+      !this.p2p.isApplyingRemoteNegotiation &&
+      !this.p2p.pendingLocalExchangeId &&
+      this.hasUnnegotiatedLocalMedia()
+    )) {
       await this.sendOffer();
     }
   }
@@ -2089,6 +2107,10 @@ export default class CallInstance extends CallInstanceBase<{
       this.p2p.pendingLocalContentMids = undefined;
       this.p2p.handledRemoteExchangeIds.add(pendingRemoteNegotiation.exchangeId);
       this.p2p.pendingRemoteNegotiation = undefined;
+      // A camera that opened while the audio offer was in flight can now get its own section.
+      if(!this.p2p.isStarting && this.hasUnnegotiatedLocalMedia()) {
+        await this.sendOffer();
+      }
       return;
     }
     if(!isAnswer) {

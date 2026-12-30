@@ -16,6 +16,7 @@ vi.mock('@lib/apiManagerProxy', () => ({
   default: {
     isPremiumFeaturesHidden: async() => false,
     isPremiumPurchaseBlocked: async() => false,
+    getChat: (id: ChatId) => id === 45 ? {_: 'chat', participants_count: 83} : {_: 'channel', participants_count: 27},
     getUser: () => ({_: 'user', id: 777, first_name: 'Bob', pFlags: {}})
   }
 }));
@@ -208,6 +209,34 @@ const expectTheRestKept = (sent: GlobalPrivacySettings[], pFlags: GlobalPrivacyS
     pFlags: {keep_archived_unmuted: true, display_gifts_button: true, ...pFlags}
   });
 };
+
+describe('Privacy and Security summaries', () => {
+  const row = (title: RegExp) => Array.from(document.querySelectorAll('.privacy-navigation-container .row'))
+  .find((row) => title.test(row.querySelector('.row-title')!.textContent))!;
+
+  test('counts group members and individual users on both sides of the rule', async() => {
+    const session = signIn();
+    vi.spyOn(session.managers.appPrivacyManager, 'getPrivacy').mockResolvedValue([
+      {_: 'privacyValueAllowChatParticipants', chats: [45]},
+      {_: 'privacyValueAllowUsers', users: [1]},
+      {_: 'privacyValueDisallowChatParticipants', chats: [46]},
+      {_: 'privacyValueAllowContacts'}
+    ]);
+    const tab = await openPrivacyAndSecurity(session);
+    expect(row(/phone number/).querySelector('.row-subtitle')?.textContent).toBe('My Contacts (-27, +84)');
+    await tab.back();
+  });
+
+  test('labels gift auto-display separately from permission to send gifts', async() => {
+    const session = signIn();
+    session.account.disallowed_gifts = undefined;
+    const tab = await openPrivacyAndSecurity(session);
+    const gifts = row(/gifts/i);
+    expect(gifts.querySelector('.row-subtitle')?.textContent).toBe('Nobody');
+    expect(gifts.querySelector('.row-title')?.textContent).toBe('Gifts');
+    await tab.back();
+  });
+});
 
 describe('a switch of the global privacy settings, saved', () => {
   test('"Hide Read Time" keeps the rest of the settings', async() => {

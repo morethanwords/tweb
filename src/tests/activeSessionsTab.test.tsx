@@ -4,6 +4,7 @@ import {render} from 'solid-js/web';
 import {For, JSX} from 'solid-js';
 import '@helpers/peerIdPolyfill';
 import ActiveSessions from '@components/sidebarLeft/tabs/activeSessions';
+import SessionTab from '@components/sidebarLeft/tabs/session';
 import {Authorization, ConnectedBot} from '@layer';
 import * as mocked1 from '@components/solidJsTabs/tabs';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -36,6 +37,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@lib/apiManagerProxy', () => ({default: {pushSingleManager: {registerAgain: mocks.registerAgain}}}));
+vi.mock('@helpers/dom/createContextMenu', () => ({default: vi.fn()}));
+vi.mock('@components/mediaHeader', () => ({default: () => null}));
+vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [mocks.tab]
@@ -227,6 +231,26 @@ afterEach(() => {
   dispose = undefined;
   document.body.replaceChildren();
   vi.clearAllMocks();
+});
+
+describe('session details', () => {
+  const calls = 'AuthSessions.View.AcceptIncomingCalls';
+  const secretChats = 'AuthSessions.View.AcceptSecretChats';
+
+  it.each([
+    [2040, 'Telegram Desktop', false, [calls]],
+    [2496, 'Telegram Web', false, [calls]],
+    [1025907, 'Telegram WebK', true, [calls]],
+    [6, 'Telegram Android', false, [secretChats, calls]]
+  ] as const)('shows supported switches for %i (%s), current=%s', (api_id, app_name, current, expected) => {
+    const authorization = makeAuthorization({api_id, app_name, hash: current ? 0 : 1, pFlags: current ? {current} : {}});
+    mocks.tab = {payload: {authorization}};
+    const container = document.createElement('div');
+    dispose = render(() => <SessionTab />, container);
+
+    const switches = container.querySelectorAll('input[type="checkbox"]');
+    expect(Array.from(switches, (input) => input.closest('label')?.textContent)).toEqual(expected);
+  });
 });
 
 describe('active sessions tab', () => {

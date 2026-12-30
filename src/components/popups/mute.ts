@@ -4,17 +4,19 @@ import RadioFormTsx from '@components/radioFormTsx';
 import showPeerPopup, {PopupPeerButton} from '@components/popups/peer';
 import showDatePickerPopup from '@components/popups/datePicker';
 import createCommunityAvatarElement from '@components/communities/communityAvatarElement';
-import {createComponent} from 'solid-js';
+import {createComponent, createSignal} from 'solid-js';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import type {AppManagers} from '@lib/managers';
 import type {NotificationSound} from '@layer';
 import toastError from '@components/toastError';
 import {getServerTime, getServerTimeMs} from '@stores/serverTime';
 
 const ONE_HOUR = 3600;
+const UNMUTE = -2;
 const FOREVER = -1;
 const CUSTOM = 0;
-const times: {value: number, langPackKey: LangPackKey, checked?: boolean}[] = [{
+const times: {value: number, langPackKey: LangPackKey}[] = [{
   value: ONE_HOUR,
   langPackKey: 'ChatList.Mute.1Hour'
 }, {
@@ -31,8 +33,7 @@ const times: {value: number, langPackKey: LangPackKey, checked?: boolean}[] = [{
   langPackKey: 'ChatList.Mute.3Days'
 }, {
   value: FOREVER,
-  langPackKey: 'ChatList.Mute.Forever',
-  checked: true
+  langPackKey: 'ChatList.Mute.Forever'
 }, {
   value: CUSTOM,
   langPackKey: 'MuteForPopup'
@@ -41,15 +42,17 @@ const times: {value: number, langPackKey: LangPackKey, checked?: boolean}[] = [{
 export default function showMutePopup(
   peerId?: PeerId,
   threadId?: number,
-  communityId?: ChatId
+  communityId?: ChatId,
+  options?: {addingException: boolean, managers: AppManagers}
 ) {
-  const managers = bindManagersToSession(rootScope.managers);
+  const managers = options?.managers ?? bindManagersToSession(rootScope.managers);
 
   const communityAvatar = communityId ?
     createCommunityAvatarElement(communityId, 32) :
     undefined;
 
-  let time = times.find((option) => option.checked)?.value ?? FOREVER;
+  const [values, setValues] = createSignal(times);
+  const [selected, setSelected] = createSignal(FOREVER);
 
   const mute = (muteUntil: number) => {
     if(communityId) {
@@ -60,8 +63,16 @@ export default function showMutePopup(
   };
 
   const buttons: PopupPeerButton[] = [{
-    langKey: 'ChatList.Context.Mute',
+    get langKey() {
+      return selected() === UNMUTE ? 'ChatList.Context.Unmute' : 'ChatList.Context.Mute';
+    },
     callback: () => {
+      const time = selected();
+      if(time === UNMUTE) {
+        mute(0);
+        return;
+      }
+
       if(time !== CUSTOM) {
         mute(time === FOREVER ? MUTE_UNTIL : getServerTime() + time);
         return;
@@ -118,16 +129,16 @@ export default function showMutePopup(
   }
 
   const popup = showPeerPopup('popup-mute', {
+    managers,
     peerId: communityId ? undefined : peerId,
     avatar: communityAvatar?.element,
     titleLangKey: 'Notifications',
     deferShow: !!soundTarget,
     buttons,
-    content: createComponent(RadioFormTsx<number | string>, {
-      values: times,
-      onChange: (value) => {
-        time = +value;
-      }
+    content: createComponent(RadioFormTsx<number>, {
+      get values() { return values(); },
+      get selected() { return selected(); },
+      onChange: setSelected
     }),
     onCloseAfterTimeout: communityAvatar?.dispose
   });
@@ -141,7 +152,20 @@ export default function showMutePopup(
     .then((_sound) => {
       sound = _sound;
       soundLabel.update({key: sound?._ === 'notificationSoundNone' ? 'SoundOn' : 'SoundOff'});
+      // getPeerSound loads the chat's own settings and the defaults it inherits.
+      if(options?.addingException && !soundError) {
+        return managers.appNotificationsManager.isPeerLocalMuted(soundTarget);
+      }
+    })
+    .then((muted) => {
+      if(muted) {
+        setValues([
+          ...times.filter(({value}) => value !== FOREVER),
+          {value: UNMUTE, langPackKey: 'ChatList.Context.Unmute'}
+        ]);
+        setSelected(UNMUTE);
+      }
       popup.show();
-    });
+    }, popup.show);
   }
 }

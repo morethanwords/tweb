@@ -39,15 +39,18 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
     autoplay: true
   }, 'Mailbox');
 
-  const goNext = () => {
+  function goNext(code: string) {
     if(forPasswordReset) {
-      toastNew({langPackKey: 'PasswordDeactivated'});
-      tab.slider.sliceTabsUntilTab(hotReloadGuard.tabs.AppSettingsTab, tab);
-      tab.close();
+      if(!tab.slider.getHistory().includes(tab)) return;
+      freeze(false);
+      codeInputField.value = '';
+      tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationEnterPasswordTab).open({
+        state, recoveryCode: code, isFirst: false
+      });
     } else {
       openPasswordSet(tab, justSetPasssword ? 'password' : 'email');
     }
-  };
+  }
 
   const freeze = (disable: boolean) => {
     toggleDisability([btnChange, btnResend].filter((el): el is HTMLElement => !!el), disable);
@@ -65,12 +68,10 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
       freeze(true);
 
       const promise = forPasswordReset ?
-      tab.managers.passwordManager.confirmPasswordResetEmail('' + code) :
-        tab.managers.passwordManager.confirmPasswordEmail('' + code)
+        tab.managers.passwordManager.checkRecoveryPassword(code) :
+        tab.managers.passwordManager.confirmPasswordEmail(code);
 
-      promise.then((value) => {
-        goNext();
-      })
+      promise.then(() => goNext(code))
       .catch((err) => {
         switch(err.type) {
           case 'CODE_INVALID':

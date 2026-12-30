@@ -1,10 +1,11 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, describe, expect, test, vi} from 'vitest';
-import {createMemo, createRoot} from 'solid-js';
+import {createMemo, createRoot, createSignal} from 'solid-js';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import {isOnDeviceSpeechAvailable} from '@lib/dictation/speechAvailability';
 import {getSettingsSearchSuggestions, searchSettings} from '@lib/settingsSearch';
 import {isSectionAvailable, openSectionTab} from '@lib/settingsSearch/openers';
+import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type SidebarSlider from '@components/slider';
 
 const availability = vi.hoisted(() => ({listeners: new Set<() => void>()}));
@@ -25,6 +26,19 @@ beforeAll(async() => {
 });
 
 const found = (query: string) => searchSettings(query).map((item) => item.sectionId);
+
+test('All Accounts needs a second account in both search results and recents', () => {
+  const [hasMultipleAccounts, setHasMultipleAccounts] = createSignal(false);
+  registerHotReloadGuard({uiNotificationsManager: {hasMultipleAccounts} as any});
+  const id = 'AppNotificationsTab:MultiAccount.AllAccounts';
+  const results = createMemo(() => searchSettings('All Accounts').map((item) => item.id));
+  expect(results()).not.toContain(id);
+  expect(getSettingsSearchSuggestions([id])).toEqual([]);
+
+  setHasMultipleAccounts(true);
+  expect(results()).toContain(id);
+  expect(getSettingsSearchSuggestions([id])).toHaveLength(1);
+});
 
 describe('Transcription in the settings search', () => {
   test('there while speech is recognised on this device: its screen and its rows', () => {

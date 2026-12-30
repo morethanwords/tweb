@@ -20,3 +20,11 @@ test('synonyms are parted by the comma of the language', () => {
     for(const word of words) expect([word, finds(words.join(comma), word)]).toEqual([word, true]);
   }
 });
+
+test('the former gift privacy question still finds the Gifts screen', () => {
+  installLocalStrings();
+  expect(searchSettings('Who can send me gifts?')).toContainEqual(expect.objectContaining({
+    sectionId: 'AppPrivacyGiftsTab',
+    titleLangKey: 'PrivacyGifts'
+  }));
+});

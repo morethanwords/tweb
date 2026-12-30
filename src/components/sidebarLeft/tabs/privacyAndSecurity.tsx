@@ -11,6 +11,7 @@ import toggleDisability from '@helpers/dom/toggleDisability';
 import convertKeyToInputKey from '@helpers/string/convertKeyToInputKey';
 import getPrivacyRulesDetails from '@appManagers/utils/privacy/getPrivacyRulesDetails';
 import PrivacyType from '@appManagers/utils/privacy/privacyType';
+import {getCommunityPeerParticipantsCount} from '@components/communities/communityPeerStatus';
 import confirmationPopup, {PopupConfirmationOptions} from '@components/confirmationPopup';
 import noop from '@helpers/noop';
 import createOptimisticSave from '@helpers/createOptimisticSave';
@@ -35,6 +36,14 @@ import {renderComponent} from '@helpers/solid/renderComponent';
 import type {AppPrivacyLastSeenTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import toastError from '@components/toastError';
+
+function countExceptionUsers({users, chats}: ReturnType<typeof getPrivacyRulesDetails>['allowPeers']) {
+  let count = users.length;
+  for(const chatId of chats) {
+    count += getCommunityPeerParticipantsCount(apiManagerProxy.getChat(chatId)) || 1;
+  }
+  return count;
+}
 
 const PrivacyAndSecurity: Component = () => {
   const [tab] = useSuperTab<typeof AppPrivacyAndSecurityTab>();
@@ -432,7 +441,7 @@ const PrivacyAndSecurity: Component = () => {
         addRow('inputPrivacyKeyBirthday', i18n('Privacy.BirthdayRow'), () => {
           tab.slider.createTab(hotReloadGuard.tabs.AppPrivacyBirthdayTab).open();
         });
-        addRow('inputPrivacyKeyStarGiftsAutoSave', i18n('Privacy.GiftsRow'), () => {
+        addRow('inputPrivacyKeyStarGiftsAutoSave', i18n('PrivacyGifts'), () => {
           openTabWithGlobalPrivacy(hotReloadGuard.tabs.AppPrivacyGiftsTab, 'inputPrivacyKeyStarGiftsAutoSave');
         });
         addRow('inputPrivacyKeySavedMusic', i18n('Privacy.SavedMusicRow'), () => {
@@ -496,8 +505,8 @@ const PrivacyAndSecurity: Component = () => {
             } else if(details.type === PrivacyType.Contacts && details.allowMiniApps) {
               langKey = 'PrivacyContactsAndMiniApps';
             }
-            const disallowLength = details.disallowPeers.users.length + details.disallowPeers.chats.length;
-            const allowLength = details.allowPeers.users.length + details.allowPeers.chats.length;
+            const disallowLength = countExceptionUsers(details.disallowPeers);
+            const allowLength = countExceptionUsers(details.allowPeers);
 
             const subtitle: JSX.Element[] = [i18n(langKey)];
             if(disallowLength || allowLength) {

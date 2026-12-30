@@ -837,7 +837,8 @@ export class AppMessagesManager extends AppManager {
     topMention?: MyMessage,
     /** Our own, sent at the time picked for it: apart, not to take the place of an incoming one */
     scheduledMessage?: MyMessage,
-    isInitialSync?: boolean
+    /** A live message can replace the last missed one in the same batch, which can still hold an older mention. */
+    initialSyncMaxId?: number
   }} = {};
 
   private reloadConversationsPromise: Promise<void> | null | undefined;
@@ -11410,9 +11411,10 @@ export class AppMessagesManager extends AppManager {
     return threadId || getMessageThreadId(message as Message.message, {isForum, isBotforum});
   }
 
-  private isPinNotificationOff(message: MyMessage) {
-    return message._ === 'messageService' &&
-      message.action._ === 'messageActionPinMessage' &&
+  private skipServiceNotification(message: MyMessage) {
+    if(message._ !== 'messageService') return false;
+    if(message.action._ === 'messageActionContactSignUp') return !!message.pFlags.silent;
+    return message.action._ === 'messageActionPinMessage' &&
       this.appStateManager.getLoadedSettings()?.notifications.pinnedMessages === false;
   }
 
@@ -11470,7 +11472,7 @@ export class AppMessagesManager extends AppManager {
           this.notifyAboutMessage(message, {
             fwdCount: message === topMessage ? notifyPeerToHandle.fwdCount : 0,
             notifySettings: isScheduled && notifySettings.muted ? {...notifySettings, soundOff: true} : notifySettings,
-            isInitialSync: notifyPeerToHandle.isInitialSync
+            isInitialSync: message.mid! <= (notifyPeerToHandle.initialSyncMaxId ?? 0)
           });
         });
       }).catch(noop);
@@ -12090,13 +12092,16 @@ export class AppMessagesManager extends AppManager {
     const isAnswerOfChannel = message._ === 'message' && !!fromId && !fromId.isUser() &&
       this.appPeersManager.isMonoforum(peerId) && this.appPeersManager.canManageDirectMessages(peerId);
     // * not queued at all: the queue keeps a chat's last message only, and a pin would take the place of the post it pins
-    if(((!isLocalThreadUpdate && !isForum) || isTopic) && (inboxUnread || isScheduled) && !isAnswerOfChannel && !this.isPinNotificationOff(message)) {
+    if(((!isLocalThreadUpdate && !isForum) || isTopic) && (inboxUnread || isScheduled) && !isAnswerOfChannel && !this.skipServiceNotification(message)) {
       const notifyPeer = threadKey || peerId;
       const notifyPeerToHandle = this.notificationsToHandle[notifyPeer] ??= {
         fwdCount: 0,
-        fromId: NULL_PEER_ID,
-        isInitialSync: this.apiUpdatesManager.isInitialSync()
+        fromId: NULL_PEER_ID
       };
+
+      if(this.apiUpdatesManager.isInitialSync(getPeerChannelId(message.peer_id))) {
+        notifyPeerToHandle.initialSyncMaxId = Math.max(notifyPeerToHandle.initialSyncMaxId ?? 0, mid);
+      }
 
       if(isScheduled) {
         notifyPeerToHandle.scheduledMessage = message;

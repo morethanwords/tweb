@@ -946,7 +946,7 @@
 "Privacy.SavedMusic" = "Who can see my saved music";
 "Privacy.SavedMusicCaption" = "You can restrict who can see your saved music with granular precision.";
 "PrivacyGifts" = "Gifts";
-"Privacy.GiftsRow" = "Who can send me gifts?";
+"PrivacyGifts.SearchKeywords" = "Who can send me gifts?";
 "Privacy.Gifts" = "Who can display gifts on my profile";
 "Privacy.GiftsCaption" = "You can restrict who can display gifts on your profile with granular precision.";
 "Privacy.GiftsAcceptedTypes" = "Accepted Gift Types";
@@ -2331,6 +2331,8 @@
 "PleaseEnterCurrentPassword" = "Enter your password";
 "PleaseEnterFirstPassword" = "Enter a password";
 "PleaseReEnterPassword" = "Re-enter your password";
+"PasswordRecovery.Change" = "Change cloud password";
+"PasswordRecovery.Mismatch" = "Passwords do not match";
 "Continue" = "Continue";
 "YourEmailSkip" = "Skip";
 "YourEmailSkipWarning" = "Warning";
@@ -2975,6 +2977,7 @@
 "ThemeLight" = "Day";
 "ThemeTinted" = "Dark";
 "AutoNightSystemDefault" = "System Default";
+"AutoNightSystemModeOff" = "System Default theme is disabled. [Settings]()";
 "GlobalAttachPlainRestricted" = "Sending text messages isn't allowed in this group.";
 "GlobalAttachDocumentsRestricted" = "Sending documents isn't allowed in this group.";
 "GlobalAttachMediaRestricted" = "Sending media isn't allowed in this group.";

@@ -12,11 +12,11 @@ import toggleDisability from '@helpers/dom/toggleDisability';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppTwoStepVerificationHintTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-import openPasswordSet from '@components/sidebarLeft/tabs/2fa/openPasswordSet';
+import openPasswordSet, {passwordSetError} from '@components/sidebarLeft/tabs/2fa/openPasswordSet';
 
 const TwoStepVerificationHint: Component = () => {
   const [tab] = useSuperTab<typeof AppTwoStepVerificationHintTab>();
-  const {state, plainPassword, newPassword} = tab.payload;
+  const {state, plainPassword, newPassword, recoveryCode} = tab.payload;
 
   let inputField!: InputField;
   let btnContinue!: HTMLButtonElement;
@@ -48,17 +48,18 @@ const TwoStepVerificationHint: Component = () => {
 
     // * an email given along with the password holds the new password back until it is confirmed, so the one linked
     // * already is left alone, as on Android. No `email` at all: an empty one takes it away
-    if(state.pFlags.has_recovery) {
+    if(recoveryCode || state.pFlags.has_recovery) {
       const toggle = toggleDisability([btnContinue, btnSkip], true);
       const d = putPreloader(saveHint ? btnContinue : btnSkip);
-      tab.managers.passwordManager.updateSettings({
-        hint,
-        currentPassword: plainPassword,
-        newPassword
-      }).then(() => openPasswordSet(tab, 'password'), (err) => {
+      const {passwordManager} = tab.managers;
+      const save = recoveryCode ?
+        passwordManager.recoverPassword(recoveryCode, {newPassword, hint: hint ?? ''}) :
+        passwordManager.updateSettings({hint, currentPassword: plainPassword, newPassword});
+      save.then(() => openPasswordSet(tab, 'password'), (err) => {
         toggle();
         d.remove();
-        toastError(err, 'password set error', tab.managers);
+        if(recoveryCode) passwordSetError(tab, err);
+        else toastError(err, 'password set error', tab.managers);
       });
       return;
     }

@@ -421,14 +421,12 @@ const Settings = () => {
             <Row.Icon icon="business_filled" />
             <Row.Title>{i18n('TelegramBusiness')}</Row.Title>
           </Row>
-          <Show when={!!stars()}>
-            <Row clickable={() => hotReloadGuard.showStarsPopup()}>
-              <Row.Icon icon="star_circle_filled" />
-              <Row.Title titleRight={'' + stars()} titleRightSecondary>
-                {i18n('MenuTelegramStars')}
-              </Row.Title>
-            </Row>
-          </Show>
+          <Row clickable={() => hotReloadGuard.showStarsPopup()}>
+            <Row.Icon icon="star_circle_filled" />
+            <Row.Title titleRight={stars() || undefined} titleRightSecondary>
+              {i18n('MenuTelegramStars')}
+            </Row.Title>
+          </Row>
           <Show when={hasTonTransactions() || String(starsTon()) !== '0'}>
             <Row clickable={() => hotReloadGuard.showStarsPopup({ton: true})}>
               <Row.Icon icon="gram_filled" />

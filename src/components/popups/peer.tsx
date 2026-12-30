@@ -5,6 +5,7 @@ import setInnerHTML from '@helpers/dom/setInnerHTML';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {AvatarNewTsx} from '@components/avatarNew';
 import rootScope from '@lib/rootScope';
+import type {AppManagers} from '@lib/managers';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import InputField from '@components/inputField';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
@@ -29,6 +30,7 @@ export type PopupPeerCheckboxOptions = CheckboxFieldOptions & {
 };
 
 export type PopupPeerOptions = PopupOptions & Partial<{
+  managers: AppManagers,
   peerId: PeerId,
   threadId: number,
   /** The peer's account, when the tab may show another one meanwhile (a call's). */

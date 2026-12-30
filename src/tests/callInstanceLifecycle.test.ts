@@ -59,6 +59,7 @@ import {P2PMessage} from '@lib/calls/types';
 import makeCallInstance from '@/tests/helpers/callInstance';
 import {makeSender, makeStream} from '@/tests/helpers/callMedia';
 import deferred from '@/tests/helpers/deferred';
+import {REMOTE_SETUP} from '@/tests/helpers/p2pSdp';
 
 function fakeTrack(kind: 'audio' | 'video', enabled = false) {
   return {
@@ -120,6 +121,7 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
 
   beforeEach(() => {
     vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
+    vi.stubGlobal('MediaStream', class {});
     vi.stubGlobal('AudioContext', class {
       public close = vi.fn(async() => {});
     });
@@ -178,6 +180,51 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
     await instance.toggleMuted();
     expect(mocks.getCallStream).toHaveBeenCalledOnce();
     expect(instance.isMuted).toBe(false);
+  });
+
+  it.each([true, false])('keeps the camera off when switched off while ringing (outgoing = %s)', async(isOutgoing) => {
+    const {instance} = makeCallInstance({isOutgoing, video: true});
+    instance.overrideConnectionState(CALL_STATE.PENDING);
+    const connectedCall = instance.call as PhoneCall.phoneCall;
+    instance.setPhoneCall(isOutgoing ?
+      {...connectedCall, _: 'phoneCallWaiting', receive_date: 1} :
+      {...connectedCall, _: 'phoneCallRequested', g_a_hash: new Uint8Array(32)});
+    const changed = vi.fn();
+    instance.addEventListener('mediaState', changed);
+    expect.soft(instance.isSharingVideo).toBe(true);
+    await instance.toggleVideoSharing();
+    expect(changed).toHaveBeenCalledWith(expect.objectContaining({type: 'input', videoState: 'inactive'}));
+    expect(instance.isSharingVideo).toBe(false);
+
+    instance.setPhoneCall(connectedCall);
+    vi.spyOn(instance as any, 'sendOffer').mockResolvedValue(undefined);
+    await (instance as any).joinPhoneCall([], true, true);
+    expect(mocks.getStream).not.toHaveBeenCalled();
+    expect(instance.isSharingVideo).toBe(false);
+    expect(instance.isMuted).toBe(false);
+    await instance.hangUp();
+  });
+
+  it('keeps a voice call audio-only when the camera button is pressed while ringing', async() => {
+    const {instance} = makeCallInstance({isOutgoing: false});
+    instance.overrideConnectionState(CALL_STATE.PENDING);
+    await instance.toggleVideoSharing();
+    expect(instance.isSharingVideo).toBe(false);
+    await (instance as any).joinPhoneCall([], false, true);
+    expect(mocks.getStream).not.toHaveBeenCalled();
+    await instance.hangUp();
+  });
+
+  it('lets the camera be turned back on before answer without opening it early', async() => {
+    const {instance} = makeIncomingCall();
+    await instance.toggleVideoSharing();
+    await instance.toggleVideoSharing();
+    expect(instance.isSharingVideo).toBe(true);
+    expect(mocks.getStream).not.toHaveBeenCalled();
+    await (instance as any).joinPhoneCall([], true, true);
+    expect(mocks.getStream).toHaveBeenCalledOnce();
+    expect(instance.isSharingVideo).toBe(true);
+    await instance.hangUp();
   });
 
   it('is muted by a press made while its microphone is still opening', async() => {
@@ -290,10 +337,6 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
   });
 
   describe('a device button pressed while the call is still opening the device', () => {
-    beforeEach(() => {
-      vi.stubGlobal('MediaStream', class {});
-    });
-
     function deferCaptures(kind: 'audio' | 'video') {
       const captures: ReturnType<typeof deferred<unknown>>[] = [];
       const getDeviceStream = kind === 'audio' ? mocks.getCallStream : mocks.getStream;
@@ -349,6 +392,24 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
       expect(areStopped(microphones)).toEqual([true]);
     });
 
+    it('keeps the camera off when switched off while the microphone permission is pending', async() => {
+      const {captures, openAll} = deferCaptures('audio');
+      const {instance} = makeIncomingCall();
+      const joining = (instance as any).joinPhoneCall([], true, true);
+      await vi.waitFor(() => expect(captures).toHaveLength(1));
+      expect.soft(instance.isSharingVideo).toBe(true);
+      expect(instance.getVideoElement('input')).toBeUndefined();
+      await instance.setInputVideoDeviceId('camera');
+      expect(mocks.getStream).not.toHaveBeenCalled();
+
+      await instance.toggleVideoSharing();
+      openAll();
+      await joining;
+      expect(mocks.getStream).not.toHaveBeenCalled();
+      expect(instance.isSharingVideo).toBe(false);
+      await instance.hangUp();
+    });
+
     it('opens one camera, sent once and stopped with the call', async() => {
       const {captures, openAll} = deferCaptures('video');
       const {instance} = makeIncomingCall();
@@ -365,6 +426,51 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
 
       await instance.hangUp('phoneCallDiscardReasonHangup');
       expect(areStopped(cameras)).toEqual([true]);
+    });
+
+    it.each([true, false])('offers a late camera once the callee audio is acknowledged (ack first = %s)', async(ackFirst) => {
+      const {captures, openAll} = deferCaptures('video');
+      const {instance} = makeIncomingCall();
+      const sent = vi.spyOn(instance, 'sendCallSignalingData').mockResolvedValue(undefined);
+      const call = instance as any;
+      const joining = call.joinPhoneCall([], true, true);
+      await vi.waitFor(() => expect(captures).toHaveLength(1));
+
+      const {connection} = call.p2p;
+      const sdp = [
+        'v=0', 'm=audio 9 UDP/TLS/RTP/SAVPF 111', 'a=mid:0', 'a=sendrecv', 'a=rtpmap:111 opus/48000/2',
+        'a=ice-ufrag:local', 'a=ice-pwd:localpassword', 'a=fingerprint:sha-256 AA:BB', 'a=setup:active',
+        'a=ssrc:1111 cname:local', 'm=video 9 UDP/TLS/RTP/SAVPF 96', 'a=mid:3333', 'a=recvonly',
+        'a=rtpmap:96 VP8/90000', ''
+      ].join('\r\n');
+      connection.createAnswer = async() => ({type: 'answer', sdp});
+      connection.createOffer = async() => ({
+        type: 'offer',
+        sdp: sdp + 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:1\r\na=sendrecv\r\na=rtpmap:96 VP8/90000\r\na=ssrc:4444 cname:local\r\n'
+      });
+      connection.setRemoteDescription = async(description: RTCSessionDescriptionInit) => connection.remoteDescription = description;
+      connection.setLocalDescription = async(description: RTCSessionDescriptionInit) => connection.localDescription = description;
+      const audio = {type: 'audio', ssrc: '2222', payloadTypes: [{id: 111, name: 'opus', clockrate: 48000, channels: 2}]};
+      const video = {type: 'video', ssrc: '3333', payloadTypes: [{id: 96, name: 'VP8', clockrate: 90000}]};
+      const offer = {'@type': 'NegotiateChannels', exchangeId: '51', contents: [audio, video]};
+      await call.processSignalingMessage(REMOTE_SETUP);
+      await call.processSignalingMessage(offer);
+      const ack = sent.mock.lastCall![0];
+      expect(ack).toMatchObject({'@type': 'NegotiateChannels', contents: [{type: 'audio'}]});
+      if(ackFirst) await call.processSignalingMessage(ack);
+      openAll();
+      await joining;
+      expect(instance.isSharingVideo).toBe(true);
+      if(!ackFirst) {
+        expect(sent.mock.lastCall![0]).toBe(ack);
+        await call.processSignalingMessage(ack);
+      }
+
+      const offers = sent.mock.calls.flatMap(([message]) =>
+        message['@type'] === 'NegotiateChannels' && message.exchangeId !== offer.exchangeId ?
+          [message.contents.map((content) => content.type)] : []);
+      expect(offers).toEqual([['audio'], ['audio', 'video']]);
+      await instance.hangUp();
     });
 
     it('says the microphone was refused, and asks for it again on the next press', async() => {

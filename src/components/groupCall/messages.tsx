@@ -272,7 +272,7 @@ function MessageField(props: MessageFieldProps) {
     return {_: 'textWithEntities', text: value, entities: (entities || []).filter(isGroupCallMessageEntity)};
   };
 
-  const send = () => {
+  const send = (click?: MouseEvent) => {
     // one longer than a message may be stays in the field, which shows by how much
     if(!inputField.isValid()) return;
     const text = getText();
@@ -280,6 +280,8 @@ function MessageField(props: MessageFieldProps) {
     // at once: the emptied field asks for the reactions
     batch(() => {
       inputField.value = '';
+      // Typing with Send focused would go to the chat behind the call.
+      if(click) placeCaretAtEnd(inputField.input);
       props.onEmpty(false);
     });
     props.send(text, () => {

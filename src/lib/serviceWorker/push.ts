@@ -181,6 +181,8 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
     ]);
     _lang = lang;
 
+    if(settings.onlyAccount && accountNumber !== settings.onlyAccount) return;
+
     const nowTime = Date.now();
     if(
       userInvisibleIsSupported() &&

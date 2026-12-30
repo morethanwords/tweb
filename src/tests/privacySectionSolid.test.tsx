@@ -390,6 +390,7 @@ describe('PrivacyPhoneNumber', () => {
 
     const sections = ([...scrollable.children] as HTMLElement[]).slice(0, 2);
     return {
+      sections,
       checked: () => sections.map((section) => section.querySelector<HTMLInputElement>('input:checked')?.value),
       choose: (type: PrivacyType) => chooseRadio(sections[0], type),
       close: async() => {
@@ -399,6 +400,24 @@ describe('PrivacyPhoneNumber', () => {
       }
     };
   };
+
+  it('shows the public link unless only contacts can find the hidden number', async() => {
+    const screen = await open([{_: 'privacyValueDisallowAll'}], [{_: 'privacyValueAllowAll'}]);
+    const [visibility, discovery] = screen.sections;
+    const link = 'a[href="https://t.me/+0"]';
+    expect(discovery.querySelector(link)).not.toBeNull();
+
+    chooseRadio(discovery, PrivacyType.Contacts);
+    expect(discovery.textContent).toContain('PrivacyPhoneInfo3');
+    expect(discovery.querySelector(link)).toBeNull();
+    chooseRadio(discovery, PrivacyType.Everybody);
+    expect(discovery.querySelector(link)).not.toBeNull();
+
+    screen.choose(PrivacyType.Contacts);
+    expect(visibility.querySelector(link)).not.toBeNull();
+    screen.choose(PrivacyType.Nobody);
+    expect(discovery.querySelector(link)).not.toBeNull();
+  });
 
   it('keeps "added by phone" as the account has it when the phone number\'s rules come second', async() => {
     const screen = await open([{_: 'privacyValueDisallowAll'}], [{_: 'privacyValueAllowContacts'}]);

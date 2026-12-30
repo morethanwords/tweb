@@ -468,6 +468,23 @@ export class AppChatsManager extends AppManager {
     return this.chats;
   }
 
+  public clearGroupCall(chatId: ChatId, callId: Long) {
+    this.appProfileManager.modifyCachedFullChat(chatId, (fullChat) => {
+      if(fullChat._ === 'communityFull') return false;
+      // The profile can share the object that saveGroupCall replaced in place, so only its id is stable.
+      const {call} = fullChat;
+      if(!call || !('id' in call) || String(call.id) !== String(callId)) return false;
+
+      delete fullChat.call;
+      const chat = this.chats[chatId];
+      if(chat?._ === 'chat' || chat?._ === 'channel') {
+        delete chat.pFlags.call_active;
+        delete chat.pFlags.call_not_empty;
+        this.onChatChanged(chat);
+      }
+    });
+  }
+
   public setLinkedCommunityId(chatId: ChatId, communityId?: ChatId) {
     const chat = this.chats[chatId];
     communityId = communityId?.toChatId();

@@ -2,6 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {JSX} from 'solid-js';
+import {PasswordManager} from '@appManagers/passwordManager';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const mocks = vi.hoisted(() => ({
@@ -144,7 +145,9 @@ describe('two-step verification errors', () => {
     const confirm = vi.fn();
     const mountCode = () => {
       const container = mount(TwoStepVerificationEmailConfirmation, {state: {pFlags: {}}, email: 'a@b.c', length: 6, forPasswordReset: true});
-      mocks.tab.managers.passwordManager.confirmPasswordResetEmail = confirm;
+      mocks.tab.managers.passwordManager = Object.assign(new PasswordManager(), {
+        apiManager: {invokeApi: confirm}
+      });
       return container;
     };
 
@@ -275,6 +278,22 @@ describe('the hint of a new password', () => {
     expect(mocks.updateSettings.mock.calls[0][0].email).toBeUndefined();
     expect(createTab).toHaveBeenCalledExactlyOnceWith(tabs.AppTwoStepVerificationSetTab);
     expect(open).toHaveBeenCalledWith({messageFor: 'password'});
+  });
+
+  it('keeps the password when skipping the hint, but returns to the code if it expired', async() => {
+    const container = mount(TwoStepVerificationHint, {
+      state: {pFlags: {has_password: true, has_recovery: true}}, recoveryCode: '012345', newPassword: 'new'
+    });
+    const recover = mocks.tab.managers.passwordManager.recoverPassword = vi.fn().mockRejectedValue({type: 'PASSWORD_RECOVERY_EXPIRED'});
+    const code = {};
+    mocks.tab.slider.getTab = () => code;
+    const back = mocks.tab.slider.closeTabsUntilTab = vi.fn();
+    await skip(container);
+
+    expect(recover).toHaveBeenCalledExactlyOnceWith('012345', {newPassword: 'new', hint: ''});
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'TwoStepAuth.RecoveryCodeExpired'});
+    expect(back).toHaveBeenCalledWith(code);
   });
 
   it('sets the new password once however many times Enter is pressed', async() => {

@@ -36,7 +36,6 @@ export default function SessionTab() {
   const canTerminate = () => !!tab.payload.onTerminate;
 
   // `call_requests_disabled` / `encrypted_requests_disabled` are stored inverted: the switches read as "accept". The current session has hash 0, which the server accepts here like any other.
-  // The secret-chat switch is hidden: tweb has no secret chats to accept.
   const [acceptsCalls, setAcceptsCalls] = createSignal(!authorization().pFlags.call_requests_disabled);
   const [acceptsSecretChats, setAcceptsSecretChats] = createSignal(
     !authorization().pFlags.encrypted_requests_disabled
@@ -106,7 +105,8 @@ export default function SessionTab() {
       </Section>
 
       <Section name="AuthSessions.View.AcceptTitle">
-        <Show when={!isCurrent()}>
+        {/* Android and iOS exclude Desktop (2040) and Web (2496). Web K itself can run under a different API ID. */}
+        <Show when={!isCurrent() && ![2040, 2496].includes(authorization().api_id)}>
           <Row>
             <Row.CheckboxFieldToggle>
               <CheckboxFieldTsx

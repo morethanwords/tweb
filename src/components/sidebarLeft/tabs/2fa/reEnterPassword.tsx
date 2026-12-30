@@ -13,7 +13,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 const TwoStepVerificationReEnterPassword: Component = () => {
   const [tab] = useSuperTab<typeof AppTwoStepVerificationReEnterPasswordTab>();
   const promiseCollector = usePromiseCollector();
-  const {state, plainPassword, newPassword} = tab.payload;
+  const {newPassword} = tab.payload;
 
   const passwordInputField = new PasswordInputField({
     name: 're-enter-password',
@@ -38,11 +38,7 @@ const TwoStepVerificationReEnterPassword: Component = () => {
 
     if(!verifyInput()) return;
 
-    tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationHintTab).open({
-      state,
-      plainPassword,
-      newPassword
-    });
+    tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationHintTab).open(tab.payload);
   };
 
   onMount(() => {

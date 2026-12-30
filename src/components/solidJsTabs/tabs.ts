@@ -1140,16 +1140,15 @@ export const AppTwoStepVerificationTab = Object.assign(
 );
 
 
-type AppTwoStepVerificationEnterPasswordTabPayload = {
-  state: AccountPassword,
-  plainPassword?: string,
+type AppTwoStepVerificationEnterPasswordTabPayload = AppTwoStepVerificationTabPayload & {
+  recoveryCode?: string,
   isFirst?: boolean,
   onPassed?: (screen: Promise<InstanceOf<typeof AppTwoStepVerificationTab>>) => void
 };
 
 export const AppTwoStepVerificationEnterPasswordTab =
   scaffoldSolidJSTab<AppTwoStepVerificationEnterPasswordTabPayload>({
-    title: (p) => (!p.state.pFlags.has_password || p.plainPassword) ? 'PleaseEnterFirstPassword' : 'PleaseEnterCurrentPassword',
+    title: (p) => (!p.state.pFlags.has_password || p.plainPassword || p.recoveryCode) ? 'PleaseEnterFirstPassword' : 'PleaseEnterCurrentPassword',
     getComponentModule: () => import('../sidebarLeft/tabs/2fa/enterPassword'),
     onOpenAfterTimeout: function() {
       (this as any)._onOpenAfterTimeout?.();
@@ -1160,14 +1159,13 @@ export const AppTwoStepVerificationEnterPasswordTab =
   });
 
 
-type AppTwoStepVerificationReEnterPasswordTabPayload = {
-  state: AccountPassword,
-  plainPassword?: string,
-  newPassword?: string
+type NewPasswordPayload = AppTwoStepVerificationTabPayload & {
+  recoveryCode?: string,
+  newPassword: string
 };
 
 export const AppTwoStepVerificationReEnterPasswordTab =
-  scaffoldSolidJSTab<AppTwoStepVerificationReEnterPasswordTabPayload>({
+  scaffoldSolidJSTab<NewPasswordPayload>({
     title: 'PleaseReEnterPassword',
     getComponentModule: () => import('../sidebarLeft/tabs/2fa/reEnterPassword'),
     onOpenAfterTimeout: function() {
@@ -1176,14 +1174,8 @@ export const AppTwoStepVerificationReEnterPasswordTab =
   });
 
 
-type AppTwoStepVerificationHintTabPayload = {
-  state: AccountPassword,
-  plainPassword?: string,
-  newPassword?: string
-};
-
 export const AppTwoStepVerificationHintTab =
-  scaffoldSolidJSTab<AppTwoStepVerificationHintTabPayload>({
+  scaffoldSolidJSTab<NewPasswordPayload>({
     title: 'TwoStepAuth.SetupHintTitle',
     getComponentModule: () => import('../sidebarLeft/tabs/2fa/hint'),
     onOpenAfterTimeout: function() {

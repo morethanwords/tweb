@@ -435,6 +435,7 @@ const NotificationsSection = () => {
     IS_NOTIFICATION_SUPPORTED ? Notification.permission : 'denied'
   );
   const isGranted = createMemo(() => permission() === 'granted');
+  const {hasMultipleAccounts} = uiNotificationsManager;
 
   const onClick = (e: MouseEvent) => {
     cancelEvent(e);
@@ -477,7 +478,7 @@ const NotificationsSection = () => {
   return (
     <Section
       name="Notifications.Web"
-      caption={isGranted() ? 'MultiAccount.ShowNotificationsFromCaption' : 'Notifications.Default'}
+      caption={isGranted() ? hasMultipleAccounts() && 'MultiAccount.ShowNotificationsFromCaption' : 'Notifications.Default'}
     >
       <NotificationRow>
         <Row.CheckboxFieldToggle>
@@ -499,16 +500,18 @@ const NotificationsSection = () => {
         </Row.CheckboxFieldToggle>
         <Row.Title>{i18n('Notifications.Offline')}</Row.Title>
       </NotificationRow>
-      <NotificationRow>
-        <Row.CheckboxFieldToggle>
-          <NotificationCheckbox
-            checked={appSettings.notifyAllAccounts}
-            onChange={(value) => setAppSettings('notifyAllAccounts', value)}
-            toggle
-          />
-        </Row.CheckboxFieldToggle>
-        <Row.Title>{i18n('MultiAccount.AllAccounts')}</Row.Title>
-      </NotificationRow>
+      <Show when={hasMultipleAccounts()}>
+        <NotificationRow>
+          <Row.CheckboxFieldToggle>
+            <NotificationCheckbox
+              checked={appSettings.notifyAllAccounts}
+              onChange={(value) => setAppSettings('notifyAllAccounts', value)}
+              toggle
+            />
+          </Row.CheckboxFieldToggle>
+          <Row.Title>{i18n('MultiAccount.AllAccounts')}</Row.Title>
+        </NotificationRow>
+      </Show>
       {!isGranted() && (
         <Button
           text="Notifications.Enable"

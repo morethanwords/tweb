@@ -30,6 +30,14 @@
     cursor: none;
   }
 
+  &:not(.show-controls, .no-video) {
+    > .popup-header,
+    .encryption-badge-card,
+    .call-button {
+      pointer-events: none;
+    }
+  }
+
   &.show-controls,
   &.no-video {
     .call-title,

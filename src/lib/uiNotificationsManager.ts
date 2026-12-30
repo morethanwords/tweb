@@ -6,7 +6,7 @@ import getPeerTitle from '@components/wrappers/getPeerTitle';
 import wrapMessageForReply from '@components/wrappers/messageForReply';
 import {wrapGramTransferReactionText} from '@components/wallet/transferText';
 import {FontFamily} from '@config/font';
-import {getNotificationTag, NOTIFICATION_BADGE_PATH, NOTIFICATION_ICON_PATH} from '@config/notifications';
+import {getNotificationTag, getNotificationTagAccount, NOTIFICATION_BADGE_PATH, NOTIFICATION_ICON_PATH} from '@config/notifications';
 import {IS_APPLE_MOBILE, IS_MOBILE} from '@environment/userAgent';
 import IS_VIBRATE_SUPPORTED from '@environment/vibrateSupport';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
@@ -20,6 +20,7 @@ import singleInstance from '@lib/singleInstance';
 import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
+import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import getReactionEmoticon from '@appManagers/utils/reactions/getReactionEmoticon';
 import type {MyMessage} from '@appManagers/appMessagesManager';
 import isOwnScheduledMessage from '@appManagers/utils/messages/isOwnScheduledMessage';
@@ -46,7 +47,7 @@ import {unwrap} from 'solid-js/store';
 import AudioAssetPlayer from '@helpers/audioAssetPlayer';
 import {ObjectURLScope} from '@helpers/objectUrl';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
-import {createEffect, createRoot, on} from 'solid-js';
+import {createEffect, createRoot, createSignal, on} from 'solid-js';
 import appNavigationController from '@components/appNavigationController';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -163,6 +164,8 @@ export class UiNotificationsManager {
   private log: ReturnType<typeof logger>;
 
   public accounts: Map<ActiveAccountNumber, Account>;
+  private multipleAccounts = createSignal(false);
+  public hasMultipleAccounts = this.multipleAccounts[0];
 
   private audioAssetPlayer: AudioAssetPlayer<Record<'notification', string>>;
   // * of its own, for the default sound to stay loaded
@@ -242,6 +245,22 @@ export class UiNotificationsManager {
     const ranges = this.cancelledRanges;
     this.cancelledKeys = new Set();
     this.cancelledRanges = new Map();
+
+    // Pushes delivered while the tab was closed are absent from notificationsShown.
+    if(ranges.size && webPushApiManager.isAvailable && Notification.permission === 'granted') {
+      navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((notifications) => {
+        for(const notification of notifications) {
+          const data: PushNotificationObject = notification.data;
+          if(!data?.custom?.peerId || !/^(?:CHAT_|CHANNEL_)?MESSAGE/.test(data.loc_key)) continue;
+          const accountNumber = getNotificationTagAccount(notification.tag) as ActiveAccountNumber;
+          const maxId = ranges.get(accountNumber)?.get(+data.custom.peerId);
+          const messageId = +data.custom.msg_id;
+          if(maxId !== undefined && messageId > 0 && messageId <= getServerMessageId(maxId)) {
+            this.closeNotification(notification);
+          }
+        }
+      }).catch(noop);
+    }
 
     const accountNumbers = new Set<ActiveAccountNumber>(ranges.keys());
     for(const key of keys) {
@@ -795,6 +814,7 @@ export class UiNotificationsManager {
       managers: createProxiedManagersForAccount(accountNumber)
     };
     this.accounts.set(accountNumber, account);
+    this.multipleAccounts[1](this.accounts.size > 1);
     account.managers.apiUpdatesManager.attach();
   }
 
@@ -821,6 +841,7 @@ export class UiNotificationsManager {
       }
 
       if(!idle) {
+        if(this.appSettings.notifyAllAccounts === false) void this.updateLocalSettings();
         for(const accountNumber of this.accounts.keys()) {
           if(
             (SHOW_NOTIFICATIONS_FOR_OTHER_ACCOUNT && !apiManagerProxy.hasTabOpenFor(accountNumber)) ||
@@ -1112,7 +1133,10 @@ export class UiNotificationsManager {
   }
 
   public updateLocalSettings = async() => {
-    webPushApiManager.setSettings(unwrap(this.settings));
+    webPushApiManager.setSettings({
+      ...unwrap(this.settings),
+      onlyAccount: this.appSettings.notifyAllAccounts === false ? getCurrentAccount() : undefined
+    });
   };
 
   public getLocalSettings() {
@@ -1242,6 +1266,7 @@ export class UiNotificationsManager {
   };
 
   public onAccountSwitch(accountNumber: ActiveAccountNumber) {
+    if(this.appSettings.notifyAllAccounts === false) void this.updateLocalSettings();
     if(!this.stopped) {
       this.clear(accountNumber);
     }
@@ -1252,6 +1277,7 @@ export class UiNotificationsManager {
     this.closeShown();
     webPushApiManager.hidePushNotifications();
     this.accounts.clear();
+    this.multipleAccounts[1](false);
     this.soundsPlayed = {};
     this.ringtoneURLs.clear();
     this.ringtoneURLsScope.dispose();

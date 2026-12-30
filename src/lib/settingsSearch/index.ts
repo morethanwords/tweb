@@ -1,6 +1,7 @@
 import SearchIndex from '@lib/searchIndex';
 import I18n, {LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {hotListen} from '@helpers/hotModule';
 import {
   bumpSettingsSearchVersion,
@@ -133,7 +134,9 @@ const build = () => {
   }
 };
 
-const isAvailable = (item: SettingsSearchItem) => getSectionChain(item.sectionId).every(isSectionAvailable);
+const isAvailable = (item: SettingsSearchItem) =>
+  (item.titleLangKey !== 'MultiAccount.AllAccounts' || hotReloadGuard.uiNotificationsManager.hasMultipleAccounts()) &&
+  getSectionChain(item.sectionId).every(isSectionAvailable);
 
 let builtVersion = -1;
 

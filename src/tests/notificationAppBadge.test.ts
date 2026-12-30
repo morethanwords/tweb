@@ -12,6 +12,7 @@ import idle from '@helpers/idleController';
 import {setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import proxy from '@lib/apiManagerProxy';
+import AccountController from '@lib/accounts/accountController';
 import rootScope from '@lib/rootScope';
 import webPushApiManager from '@lib/webPushApiManager';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -33,7 +34,7 @@ vi.mock('@lib/apiManagerProxy', () => ({default: {
 }}));
 vi.mock('@lib/accounts/accountController', () => ({default: {
   getTotalAccounts: async() => 1,
-  getAccountNumbers: async(): Promise<ActiveAccountNumber[]> => [],
+  getAccountNumbers: vi.fn(async(): Promise<ActiveAccountNumber[]> => []),
   getAccounts: async() => [[1, {userId: 100}], [2, {userId: 200}]]
 }}));
 vi.mock('@lib/commonStateStorage', () => ({modifyPendingNotifications: async() => false}));
@@ -68,6 +69,20 @@ afterEach(() => {
   rootScope.cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+test('a second signed-in account becomes available in the open settings', async() => {
+  vi.mocked(AccountController.getAccountNumbers).mockResolvedValueOnce([1, 3]);
+  const {manager} = await start();
+  expect(manager.hasMultipleAccounts()).toBe(true);
+  manager.closeForLock();
+  expect(manager.hasMultipleAccounts()).toBe(false);
+
+  vi.mocked(AccountController.getAccountNumbers).mockResolvedValueOnce([1]);
+  await manager.start();
+  expect(manager.hasMultipleAccounts()).toBe(false);
+  rootScope.dispatchEventSingle('account_logged_in', {accountNumber: 2, userId: 200 as UserId});
+  expect(manager.hasMultipleAccounts()).toBe(true);
 });
 
 function buildStory(manager: UiNotificationsManager, storyId: number, hideSender: boolean) {
@@ -211,6 +226,40 @@ test('a page leaving clears what every account shows; a replacement that fails l
   window.dispatchEvent(new Event('pagehide'));
   expect(closed).toHaveLength(2);
   expect(hidePushNotifications).toHaveBeenLastCalledWith(undefined);
+});
+
+test('reading an inbox closes only its delivered message pushes through the read id', async() => {
+  stubNotification();
+  await start();
+  idle.isIdle = false;
+  const push = (tag: string, peerId: string, msg_id: string, loc_key = 'MESSAGE_TEXT') => ({
+    tag, data: {loc_key, custom: {peerId, msg_id}}, close: vi.fn()
+  });
+  const delivered = [
+    push('1_peer5', '5', '7'),
+    push('2_peer5', '5', '7'),
+    push('1_peer6', '6', '7'),
+    push('1_peer7', '7', '6', 'REACT_TEXT'),
+    push('1_peer-55', '-55', '6', 'CHAT_MESSAGE_TEXT'),
+    push('1_peer-56', '-56', '8', 'CHAT_MESSAGE_TEXT')
+  ];
+  const getNotifications = vi.fn(async() => delivered);
+  vi.stubGlobal('navigator', {serviceWorker: {ready: Promise.resolve({getNotifications})}});
+  const available = webPushApiManager.isAvailable;
+  webPushApiManager.isAvailable = true;
+  vi.useFakeTimers();
+  try {
+    for(const peerId of [5, 7, -55, -56]) {
+      const maxId = peerId > 0 ? 7 : MESSAGE_ID_OFFSET + 7;
+      rootScope.dispatchEventSingle('notification_cancel_up_to', {accountNumber: 1, peerId, maxId});
+    }
+    await vi.advanceTimersByTimeAsync(200);
+    expect(delivered.map(({close}) => close.mock.calls.length)).toEqual([1, 0, 0, 0, 1, 0]);
+    expect(getNotifications).toHaveBeenCalledOnce();
+  } finally {
+    webPushApiManager.isAvailable = available;
+    vi.useRealTimers();
+  }
 });
 
 test('a message read while its replacement is looked up in the service worker does not close the replacement', async() => {
