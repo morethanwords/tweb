@@ -1916,8 +1916,8 @@ class TiptapChatInputEditor implements ChatInputEditor {
           }
           const {onTextPaste} = this.options;
           const paste = takeTextPaste(view, event, slice, this.options);
-          if(paste === 'message') {
-            // Tiptap checks the original HTML for data-pm-slice, before we restore a copied message.
+          if(paste === 'literal') {
+            // `uiEvent: paste` would let Tiptap parse Markdown even on Shift-paste or in a restored message.
             view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true));
             return true;
           }

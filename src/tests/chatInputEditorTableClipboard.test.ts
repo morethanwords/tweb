@@ -631,6 +631,9 @@ describe('chat input table clipboard integration', () => {
       current.position + 1 + map.map[map.map.length - 1]
     )));
 
+    expect(tiptap.view.pasteText('**x**')).toBe(true);
+    expect(currentTable(tiptap).table.textContent).toBe('**x**'.repeat(4));
+
     pasteClipboardText(input, '1\t2\n3\t4');
     current = currentTable(tiptap);
     expect(current.table.textContent).toBe('1234');
@@ -641,9 +644,9 @@ describe('chat input table clipboard integration', () => {
     expect(tableCount).toBe(1);
 
     tiptap.commands.setTextSelection(tiptap.state.doc.content.size - 1);
-    expect(tiptap.view.pasteText('plain\ttext')).toBe(true);
+    expect(tiptap.view.pasteText('plain\t**text**')).toBe(true);
     current = currentTable(tiptap);
     expect(current.table.textContent).toBe('1234');
-    expect(tiptap.state.doc.textContent).toContain('plain\ttext');
+    expect(tiptap.state.doc.textContent).toContain('plain\t**text**');
   });
 });

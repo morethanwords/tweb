@@ -6,6 +6,7 @@ import {
   currentTable
 } from '@/tests/helpers/chatInputEditorHarness';
 import {dispatchPaste} from '@/tests/helpers/chatInputEditor';
+import pressKey from '@/tests/helpers/pressKey';
 import {prepareMessagesForCopying} from '@components/chat/richMessageCopy';
 import type {JSONContent} from '@tiptap/core';
 import {Slice} from '@tiptap/pm/model';
@@ -158,6 +159,23 @@ describe('Tiptap chat input editor: Clipboard', () => {
       value,
       entities: [{_: entity, offset: 0, length: value.length}]
     });
+  });
+
+  test.each([false, true])('Ctrl+Shift+V keeps Markdown literal when replacing a selection, plainOnly=%s', async(plainOnly) => {
+    const onTextPaste = vi.fn();
+    const {editor, input} = mountEditor(undefined, {plainOnly, onTextPaste});
+    const text = '**important** and ~~old~~\n\n__init__';
+    editor.setTextWithEntities('Before draft after');
+    editor.restoreSelection({from: 8, to: 13}, false);
+
+    pressKey(input, 'v', {ctrlKey: true, shiftKey: true});
+    dispatchPaste(input, '', text);
+    await Promise.resolve();
+
+    expect(onTextPaste).not.toHaveBeenCalled();
+    expect(editor.getLegacyValueIfLossless()).toEqual({value: `Before ${text} after`, entities: []});
+    expect(editor.undo()).toBe(true);
+    expect(editor.getRichValue().value).toBe('Before draft after');
   });
 
   test.each([false, true])('pastes literal Markdown from a copied message, plainOnly=%s', (plainOnly) => {

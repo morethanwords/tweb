@@ -1,7 +1,7 @@
 import {Extension} from '@tiptap/core';
 import {DOMParser as ProseMirrorDOMParser, DOMSerializer, Fragment, type Mark, type Node as ProseMirrorNode, type ResolvedPos, type Schema, Slice} from '@tiptap/pm/model';
 import {Plugin} from '@tiptap/pm/state';
-import {isInTable} from '@tiptap/pm/tables';
+import {CellSelection, isInTable} from '@tiptap/pm/tables';
 import type {EditorView} from '@tiptap/pm/view';
 import {effectiveOrderedListItemValue, listItemMarkers} from '@components/chat/inputEditor/orderedList';
 import {entitiesFittingSchema, telegramTextToTiptap} from '@components/chat/inputEditor/model';
@@ -947,10 +947,12 @@ export function takeTextPaste(
   event: ClipboardEvent,
   slice: Slice,
   options: ChatInputEditorOptions
-): TextPaste | 'message' | undefined {
+): TextPaste | 'literal' | undefined {
   const read = textPastes.get(view);
   textPastes.delete(view);
-  if(read === 'message') return isInTable(view.state) ? undefined : read;
+  if(read === 'message') return isInTable(view.state) ? undefined : 'literal';
+  // The table plugin fills every selected cell with the pasted text.
+  if(read?.plain) return view.state.selection instanceof CellSelection ? undefined : 'literal';
   if(!options.onTextPaste || options.takesTextPaste?.() === false) return;
   const limits = options.richMessageLimits?.();
   const {storedMarks, selection: {$from}} = view.state;
@@ -958,7 +960,7 @@ export function takeTextPaste(
   // source code copied from VS Code goes to the code block's own reading of it, with its language
   if(event.clipboardData?.getData('vscode-editor-data')) return;
   if(read) {
-    const message = !read.plain && parsePastedMarkdown(read.text, limits);
+    const message = parsePastedMarkdown(read.text, limits);
     return message ? {text: read.text, message} : undefined;
   }
   const shown = sliceOnlyText(slice);
