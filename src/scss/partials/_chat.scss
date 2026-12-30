@@ -482,9 +482,11 @@
         }
 
         .reply-wrapper {
+          visibility: hidden !important;
           height: 0 !important;
           opacity: 0 !important;
           pointer-events: none;
+          transition-property: height;
         }
 
         .btn-send {
@@ -952,6 +954,7 @@
 	.reply-wrapper {
 		justify-content: flex-start;
     align-items: flex-end;
+    visibility: hidden;
 		height: 0;
 		width: 100%;
 		padding: 0 var(--padding-horizontal);
@@ -971,10 +974,11 @@
     }
 
 		@include animation-level(2) {
-			transition: height var(--transition-standard-out);
+      transition: height var(--transition-standard-out), visibility var(--transition-standard-out);
 		}
 
 		.chat.is-helper-active & {
+      visibility: inherit;
 			pointer-events: unset;
 			height: #{$chat-helper-size};
 			opacity: 1;

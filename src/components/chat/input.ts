@@ -7489,6 +7489,9 @@ export default class ChatInput {
       !willHaveHelper
     ) {
       appNavigationController.removeByType('input-helper');
+      if(Modes.a11y && this.replyElements.cancelBtn.matches(':focus') && this.chat.peerId && !this.isSendHeldByOpening()) {
+        this.focusMessageInput();
+      }
       this.chat.container.classList.remove('is-helper-active');
       this.helperVisible = false;
       this.notifyChatInputHeight();

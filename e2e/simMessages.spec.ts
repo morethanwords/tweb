@@ -8,6 +8,33 @@ async function choose(page: Page, text: string, action: string, side = '') {
   await page.locator('.btn-menu.active .btn-menu-item', {hasText: action}).first().click();
 }
 
+test('the reply bar exposes Cancel only when visible and returns focus to the message field', async({simWorld}) => {
+  const world = await simWorld({users: USERS, messages: [{from: 'bob', to: 'me', text: 'Where?'}]});
+  const me = await world.open('me', {params: '?a11y=1'});
+  await expect(chatRow(me, 'Bob')).toBeVisible({timeout: 90_000});
+  await openChat(me, 'Bob');
+  const chat = me.locator('.chat.active');
+  const attach = chat.locator('.attach-file');
+  const cancel = chat.locator('.reply-wrapper').getByRole('button', {name: 'Cancel', exact: true});
+  await expect(composer(me)).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+
+  await choose(me, 'Where?', 'Reply');
+  await expect(cancel).toBeVisible();
+  await choose(me, 'Where?', 'Select');
+  await expect(cancel).toHaveCount(0);
+  await me.keyboard.press('Escape');
+  await expect(cancel).toBeVisible();
+
+  await attach.press('Shift+Tab');
+  await expect(cancel).toBeFocused();
+  await me.keyboard.press('Enter');
+  await expect(cancel).toHaveCount(0);
+  await expect(composer(me)).toBeFocused();
+  await attach.press('Shift+Tab');
+  await expect(chat.locator('.reply-cancel')).not.toBeFocused();
+});
+
 test('a message answered, corrected and deleted for both', async({simWorld}) => {
   const world = await simWorld({users: USERS, messages: [{from: 'bob', to: 'me', text: 'Where?'}, {from: 'me', to: 'bob', text: 'At the staton'}]});
   const [me, bob] = await Promise.all([openIn(world, 'Bob'), openIn(world, 'Me', 'bob')]);
