@@ -831,12 +831,13 @@ export class ApiManager extends ApiManagerMethods {
           }
         }
 
-        if(networkers.length < maxNetworkers && onlineRequests) {
-          networker = undefined;
-        } else if(onlineNetworker) {
+        const canOpen = networkers.length < maxNetworkers && onlineRequests;
+        if(onlineNetworker) {
+          // another one is for the requests after this: to connect takes several round trips, to wait behind the others less
+          if(canOpen) this.openNetworker(dcId, connectionType, transportType).catch(noop);
           networker = onlineNetworker;
         } else {
-          networker = minNetworker;
+          networker = canOpen ? undefined : minNetworker;
         }
       }
 
@@ -975,8 +976,7 @@ export class ApiManager extends ApiManagerMethods {
 
   /**
    * Connects for an upload that is about to start; to be called every few seconds for as long as it is. All the
-   * connections an upload takes: a file goes in parts of 64 KB, and with one connection open all of them but the first
-   * would wait for the next one to open
+   * connections an upload takes: a file goes in parts of 64 KB, and with one connection open they would all go over it
    */
   public async keepUploadReady() {
     this.uploadReadyUntil = Date.now() + UPLOAD_READY_TIME;

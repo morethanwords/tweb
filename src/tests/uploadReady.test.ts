@@ -71,6 +71,25 @@ describe('the connections kept ready for an upload', () => {
     expect(opened).toHaveLength(3);
   });
 
+  test.each(['fileUpload', 'fileDownload'])('one more is opened beside a busy one, which takes the requests meanwhile (%s)', async(kind) => {
+    const {apiManager, opened} = await setup();
+    const get = () => apiManager.getNetworker(DC_ID, {[kind]: true});
+    const [first] = await Promise.all([get(), get()]);
+    expect(opened).toEqual([first]);
+
+    first.isOnline = true;
+    expect(await get()).toBe(first);
+    expect(opened).toHaveLength(1);
+
+    first.activeRequests = 1;
+    expect(await get()).toBe(first);
+    expect(await get()).toBe(first);
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+
+    opened[1].isOnline = true;
+    expect(await get()).toBe(opened[1]);
+  });
+
   test('stays for as long as it is asked for, and goes some time after; a download\'s goes as usual', async() => {
     const {apiManager, opened, closed} = await setup();
     const download = await apiManager.getNetworker(DC_ID, {fileDownload: true});
