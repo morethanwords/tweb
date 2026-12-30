@@ -16,7 +16,7 @@ import {ROW_SELECTION_CHECKBOX_CLASS, ROW_SELECTION_MEDIA_CLASS, ROW_WITH_CHECKB
 import cancelEvent from '@helpers/dom/cancelEvent';
 import InputSearch from '@components/inputSearch';
 import windowSize from '@helpers/windowSize';
-import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, isTouchPress, simulateClickEvent} from '@helpers/dom/clickEvent';
 import filterUnique from '@helpers/array/filterUnique';
 import safeAssign from '@helpers/object/safeAssign';
 import {ReadingManagers} from '@lib/managers';
@@ -420,14 +420,23 @@ export default class AppSelectPeers {
 
     this.children.push(this.heightContainer);
 
+    const focusAfterPick = (e: MouseEvent) => {
+      // The chat takes the next keystroke if the mouse leaves focus on the page.
+      if(this.multiSelect === 'enabled' && e.detail && !isTouchPress()) {
+        e.preventDefault();
+        this.input?.focus({preventScroll: true});
+      }
+    };
+
     if(!this.noSearch) {
       this.selectorSearch = new SelectorSearch({
         middlewareHelper: this.middlewareHelper,
         multiSelect: this.multiSelect !== 'disabled',
         placeholder: this.placeholder,
         onInput: () => this.onInput(),
-        onChipClick: (key) => {
+        onChipClick: (key, e) => {
           if(this.freezed) return;
+          focusAfterPick(e);
           const li = this.getElementByKey(key) as HTMLElement;
           if(!li) {
             this.remove(key);
@@ -453,6 +462,7 @@ export default class AppSelectPeers {
       ) return;
       cancelEvent(e);
       if(this.freezed || target.classList.contains('is-disabled')) return;
+      focusAfterPick(e);
 
       let key: PeerId | string = target.dataset.peerId!;
       key = key.isPeerId() ? key.toPeerId() : key;

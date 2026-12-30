@@ -34,7 +34,7 @@ export default class SelectorSearch {
     multiSelect: boolean,
     placeholder?: LangPackKey,
     onInput: () => void,
-    onChipClick: (key: string | PeerId) => void
+    onChipClick: (key: string | PeerId, e: MouseEvent) => void
   }) {
     this.middlewareHelper = options.middlewareHelper;
     this.chipsMap = new Map();
@@ -73,7 +73,7 @@ export default class SelectorSearch {
       const rawKey = target.dataset.key;
       if(rawKey === undefined) return;
       const key: string | PeerId = rawKey.isPeerId() ? rawKey.toPeerId() : rawKey;
-      options.onChipClick(key);
+      options.onChipClick(key, e);
     });
 
     let content!: HTMLElement;
