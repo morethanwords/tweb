@@ -43,6 +43,15 @@ type FolderRow = {
   dispose: VoidFunction
 };
 
+// of a whole folder, and next to another type or exceptions
+const FOLDER_TYPES: {[flag in 'contacts' | 'non_contacts' | 'groups' | 'broadcasts' | 'bots']: [all: LangPackKey, name: LangPackKey]} = {
+  contacts: ['FilterAllContacts', 'ChatList.Filter.Contacts'],
+  non_contacts: ['FilterAllNonContacts', 'ChatList.Filter.NonContacts'],
+  groups: ['FilterAllGroups', 'ChatList.Filter.Groups'],
+  broadcasts: ['FilterAllChannels', 'ChatList.Filter.Channels'],
+  bots: ['FilterAllBots', 'ChatList.Filter.Bots']
+};
+
 const ChatFolders: Component = () => {
   const [tab] = useSuperTab<typeof AppChatFoldersTab>();
   const promiseCollector = usePromiseCollector();
@@ -72,43 +81,45 @@ const ChatFolders: Component = () => {
     append?: boolean
   ) => {
     let filter: MyDialogFilter;
-    let description = '';
-    const d: HTMLElement[] = [];
+    let description: JSX.Element;
     if(dialogFilter._ === 'dialogFilterSuggested') {
       filter = dialogFilter.filter as MyDialogFilter;
       description = dialogFilter.description;
     } else {
       filter = dialogFilter;
 
-      const pFlags = (filter as DialogFilter.dialogFilter).pFlags || {};
-      const enabledFilters = Object.keys(pFlags).length;
-
-      if(enabledFilters === 1) {
-        let k: LangPackKey | undefined;
-        if(pFlags.contacts) k = 'FilterAllContacts';
-        else if(pFlags.non_contacts) k = 'FilterAllNonContacts';
-        else if(pFlags.groups) k = 'FilterAllGroups';
-        else if(pFlags.broadcasts) k = 'FilterAllChannels';
-        else if(pFlags.bots) k = 'FilterAllBots';
-
-        if(k) {
-          d.push(i18n(k));
+      // as Android lists them; a folder of picked chats alone says how many it has
+      if(filter._ === 'dialogFilter') {
+        const {pFlags, include_peers, exclude_peers} = filter;
+        const all = Object.entries(FOLDER_TYPES) as [keyof typeof FOLDER_TYPES, [LangPackKey, LangPackKey]][];
+        const types = all.filter(([flag]) => pFlags[flag]);
+        const exceptions = include_peers.length + exclude_peers.length;
+        const isWhole = !exceptions && !pFlags.exclude_muted && !pFlags.exclude_read && !pFlags.exclude_archived;
+        if(types.length) {
+          const parts = types.length === all.length ?
+            [i18n('FilterAllChats')] :
+            types.map(([, [whole, name]]) => i18n(types.length === 1 && isWhole ? whole : name));
+          if(exceptions) parts.push(i18n('Permissions.ExceptionsCount', [exceptions]));
+          description = join(parts, false);
         }
       }
 
-      if(!d.length) {
-        const folder = await tab.managers.dialogsStorage.getFolderDialogs(filter.id);
+      if(!description) {
+        const {managers} = tab;
+        const folder = await managers.dialogsStorage.getFolderDialogs(filter.id);
         let chats = 0, channels = 0, groups = 0;
         await Promise.all(folder.map(async(dialog) => {
           const {peerId} = dialog;
-          if(peerId !== undefined && await tab.managers.appPeersManager.isAnyGroup(peerId)) ++groups;
-          else if(peerId !== undefined && await tab.managers.appPeersManager.isBroadcast(peerId)) ++channels;
+          if(peerId !== undefined && await managers.appPeersManager.isAnyGroup(peerId)) ++groups;
+          else if(peerId !== undefined && await managers.appPeersManager.isBroadcast(peerId)) ++channels;
           else ++chats;
         }));
 
+        const d: HTMLElement[] = [];
         if(chats) d.push(i18n('Chats', [chats]));
         if(channels) d.push(i18n('Channels', [channels]));
         if(groups) d.push(i18n('Groups', [groups]));
+        if(d.length) description = join(d);
       }
     }
 
@@ -119,7 +130,7 @@ const ChatFolders: Component = () => {
           i18n('FilterAllChats') :
           undefined
       );
-      const subtitle = createSignal<JSX.Element>(description || (d.length ? join(d) : undefined));
+      const subtitle = createSignal<JSX.Element>(description);
       const color = createSignal(isSuggested ? undefined : getFolderTagColor(filter));
       let buttonRight: HTMLElement | undefined;
       const mounted = mountSolidComponent(() => (
@@ -195,7 +206,7 @@ const ChatFolders: Component = () => {
         row.title[1](await wrapFolderTitle(filter.title, row.middleware));
       }
 
-      row.subtitle[1](d.length ? join(d) : undefined);
+      row.subtitle[1](description);
       row.color[1](getFolderTagColor(filter));
     }
 

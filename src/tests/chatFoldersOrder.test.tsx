@@ -4,12 +4,13 @@ import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
+import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import deferred from '@/tests/helpers/deferred';
 import createDeferredCalls, {type DeferredCall} from '@/tests/helpers/deferredCalls';
 import pause from '@helpers/schedulers/pause';
 import showFolderError from '@components/showFolderError';
 import {FOLDER_ID_ARCHIVE} from '@appManagers/constants';
-import type {DialogFilterSuggested} from '@layer';
+import type {DialogFilterSuggested, InputPeer} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   listeners: new Map<string, (...args: any[]) => any>(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@lib/rootScope', () => ({
   default: {
     premium: false,
+    dispatchEventSingle: vi.fn(),
     managers: {},
     addEventListener: (event: string, callback: (...args: any[]) => any) => mocks.listeners.set(event, callback),
     removeEventListener: (event: string) => mocks.listeners.delete(event)
@@ -49,10 +51,6 @@ vi.mock('@components/wrappers/folderTitle', async() => {
     }
   };
 });
-vi.mock('@lib/langPack', async() => ({
-  i18n: (await import('@/tests/helpers/domMocks')).textSpan,
-  join: (elements: HTMLElement[]) => elements
-}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 vi.mock('@helpers/dom/sortable', () => ({
   default: class {
@@ -74,6 +72,7 @@ vi.mock('@components/checkboxFieldTsx', () => ({default: (): null => null}));
 let ChatFolders: typeof import('@components/sidebarLeft/tabs/chatFolders')['default'];
 beforeAll(async() => {
   stubBrowserGlobals();
+  applyLocalLangPack();
   ChatFolders = (await import('@components/sidebarLeft/tabs/chatFolders')).default;
 }, 60_000);
 
@@ -111,7 +110,7 @@ beforeEach(async() => {
     listenerSetter: new ListenerSetter()
   };
   dispose = render(() => <ChatFolders />, document.body);
-  await vi.waitFor(() => expect(rowTitles()).toEqual(['FilterAllChats', 'A', 'B', 'C', 'D']));
+  await vi.waitFor(() => expect(rowTitles()).toEqual(['All Chats', 'A', 'B', 'C', 'D']));
 });
 
 afterEach(() => {
@@ -119,6 +118,32 @@ afterEach(() => {
   mocks.tab.listenerSetter.removeAll();
   mocks.tab.middlewareHelper.destroy();
   document.body.replaceChildren();
+});
+
+test('a folder shows its chat types and exceptions when added and edited', async() => {
+  const groups = makeDialogFilter(6, 8, {pFlags: {groups: true}});
+  const removed: InputPeer.inputPeerChat = {_: 'inputPeerChat', chat_id: 40};
+  const excluded = {...groups, exclude_peers: [removed], excludePeerIds: [-40]};
+  await emit('filter_update', excluded);
+  const row = document.querySelector('.row-sortable:last-child')!;
+  const subtitle = () => row.querySelector('.row-subtitle')?.textContent;
+  expect(subtitle()).toBe('Groups, 1 exception');
+
+  const pinned: InputPeer.inputPeerChat = {_: 'inputPeerChat', chat_id: 20};
+  await emit('filter_update', {...excluded, include_peers: [pinned], pinned_peers: [pinned], includePeerIds: [-20], pinnedPeerIds: [-20]});
+  expect(subtitle()).toBe('Groups, 2 exceptions');
+
+  await emit('filter_update', {...excluded, pFlags: {groups: true, contacts: true, exclude_muted: true}});
+  expect(subtitle()).toBe('Contacts, Groups, 1 exception');
+
+  await emit('filter_update', {...groups, pFlags: {groups: true, exclude_read: true}});
+  expect(subtitle()).toBe('Groups');
+
+  await emit('filter_update', {...groups, pFlags: {groups: true, contacts: true, non_contacts: true, broadcasts: true, bots: true}});
+  expect(subtitle()).toBe('All Chats');
+
+  await emit('filter_update', groups);
+  expect(subtitle()).toBe('All Groups');
 });
 
 test('a folder added first stands first, though its row is drawn after the order that puts it there', async() => {
@@ -130,7 +155,7 @@ test('a folder added first stands first, though its row is drawn after the order
   titles.resolve();
 
   await vi.waitFor(() => expect(rowTitles()).toHaveLength(6));
-  expect(rowTitles()).toEqual(['FilterAllChats', 'New', 'A', 'B', 'C', 'D']);
+  expect(rowTitles()).toEqual(['All Chats', 'New', 'A', 'B', 'C', 'D']);
 });
 
 test('without Premium the card of folders goes with the last of them: the row of all chats is hidden', async() => {
@@ -138,27 +163,27 @@ test('without Premium the card of folders goes with the last of them: the row of
   expect(card().classList.contains('hide')).toBe(false);
 
   FILTERS.slice(2).forEach((filter) => emit('filter_delete', filter));
-  expect(rowTitles()).toEqual(['FilterAllChats']);
+  expect(rowTitles()).toEqual(['All Chats']);
   expect(card().classList.contains('hide')).toBe(true);
 });
 
 test('a new order moves the rows drawn to their places', () => {
   emit('filter_order', [0, 1, 5, 4, 3, 2]);
-  expect(rowTitles()).toEqual(['FilterAllChats', 'D', 'C', 'B', 'A']);
+  expect(rowTitles()).toEqual(['All Chats', 'D', 'C', 'B', 'A']);
 
   emit('filter_order', [3, 1, 0, 2, 4, 5]);
-  expect(rowTitles()).toEqual(['B', 'FilterAllChats', 'A', 'C', 'D']);
+  expect(rowTitles()).toEqual(['B', 'All Chats', 'A', 'C', 'D']);
 });
 
 test('a folder made with the id of one deleted goes last, not where the deleted one stood', async() => {
   emit('filter_order', [0, 1, 5, 2, 3, 4]);
   emit('filter_delete', folder(5, 2, 'D'));
-  expect(rowTitles()).toEqual(['FilterAllChats', 'A', 'B', 'C']);
+  expect(rowTitles()).toEqual(['All Chats', 'A', 'B', 'C']);
 
   // Deleting the highest folder ID lets the next folder reuse it without a separate filter_order event.
   emit('filter_update', folder(5, 7, 'E'));
   await vi.waitFor(() => expect(rowTitles()).toHaveLength(5));
-  expect(rowTitles()).toEqual(['FilterAllChats', 'A', 'B', 'C', 'E']);
+  expect(rowTitles()).toEqual(['All Chats', 'A', 'B', 'C', 'E']);
 });
 
 test('a row drawn while a drag is being saved leaves the dragged rows where they are', async() => {
@@ -169,7 +194,7 @@ test('a row drawn while a drag is being saved leaves the dragged rows where they
 
   emit('filter_update', folder(6, 8, 'New'));
   await vi.waitFor(() => expect(rowTitles()).toHaveLength(6));
-  expect(rowTitles()).toEqual(['FilterAllChats', 'D', 'A', 'B', 'C', 'New']);
+  expect(rowTitles()).toEqual(['All Chats', 'D', 'A', 'B', 'C', 'New']);
 });
 
 test('an order the server refuses is told of, and the rows stay where they were dragged to', async() => {
@@ -180,7 +205,7 @@ test('an order the server refuses is told of, and the rows stay where they were 
   mocks.sortable!.onSort();
 
   await vi.waitFor(() => expect(showFolderError).toHaveBeenCalledWith(err, expect.any(String), mocks.tab.managers));
-  expect(rowTitles()).toEqual(['FilterAllChats', 'D', 'A', 'B', 'C']);
+  expect(rowTitles()).toEqual(['All Chats', 'D', 'A', 'B', 'C']);
 });
 
 describe('the recommended folders', () => {
