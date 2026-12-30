@@ -489,6 +489,7 @@
 "RichMessage.Error.TooManyTableColumns" = "A table has too many columns (%1$d of %2$d).";
 "RichMessage.Error.TooLarge" = "This rich text message is too large (%1$d of %2$d bytes).";
 "RichMessage.Error.MediaUnsupported" = "Rich text can't be combined with attachment media. Send it as a separate message.";
+"RichMessage.Error.MediaInvalidFile" = "Sorry, this file can only be added as a file here.";
 "RichMessage.Error.UnsupportedContent" = "This rich text message contains content that this editor can't safely edit yet.";
 "RichMessage.Error.InsertTargetChanged" = "The message changed before the file could be inserted. Try again.";
 "AiEditor.MessageChanged" = "The message has changed. Reopen the AI editor to apply a result to the current message.";
@@ -2115,6 +2116,8 @@
 "AreYouSureDeleteAndExitName" = "Are you sure you want to delete and leave the group **%1$s**?";
 "AreYouSureDeleteThisChatSavedMessages" = "Are you sure you want to delete **Saved Messages**?";
 "AreYouSureDeleteThisChatWithUser" = "Are you sure you want to delete the chat with **%1$s**?";
+"DeleteChat.AllSavedMessages" = "Are you sure you want to delete all your saved messages?\n\nThis action cannot be undone.";
+"DeleteChat.HistoryWithUser" = "Are you sure you want to delete all message history with %1$s?\n\nThis action cannot be undone.";
 "AreYouSureSessionTitle" = "Terminate session";
 "AreYouSureSessionsTitle" = "Terminate sessions";
 "AreYouSureSessions" = "Are you sure you want to terminate all other sessions?";
@@ -4936,6 +4939,7 @@
 "Chat.Poll.AddAnOption" = "Add an Option";
 "Chat.Poll.Unvote" = "Retract Vote";
 "Chat.Poll.Stop" = "Stop Poll";
+"Chat.Quiz.Stop" = "Stop Quiz";
 "Chat.Poll.ViewVotes" = "View Votes (%s)";
 "Chat.Poll.SubmitVote" = "Vote";
 "Chat.Poll.Type.Anonymous" = "Anonymous Poll";
@@ -4966,6 +4970,10 @@
 "Chat.Quiz.TotalVotesEmpty" = "No answers yet";
 "Chat.Quiz.TotalVotesResultEmpty" = "No answers";
 "Chat.Quiz.Explanation" = "Explanation";
+"Chat.Poll.Stop.Confirm.Header" = "Stop Poll?";
+"Chat.Poll.Stop.Confirm.Text" = "If you stop this poll now, nobody will be able to vote in it anymore. This action cannot be undone.";
+"Chat.Quiz.Stop.Confirm.Header" = "Stop Quiz?";
+"Chat.Quiz.Stop.Confirm.Text" = "If you stop this quiz now, nobody will be able to answer in it anymore. This action cannot be undone.";
 "Chat.Pinned.DontShow" = "Hide Pinned Messages";
 "Chat.Title.Comments_one" = "%d Comment";
 "Chat.Title.Comments_other" = "%d Comments";

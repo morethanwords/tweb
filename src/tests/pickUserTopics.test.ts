@@ -6,15 +6,20 @@ import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import {setAppStateSilent} from '@stores/appState';
 import rootScope from '@lib/rootScope';
 import showForwardPopup from '@components/popups/forward';
+import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import type {ForumTopic} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   selectors: [] as any[],
+  copy: vi.fn(),
+  toast: vi.fn(),
   send: vi.fn(),
   firstRender: undefined as Promise<void> | undefined,
   topics: [] as any[]
 }));
 
+vi.mock('@helpers/clipboard', () => ({copyTextToClipboard: mocks.copy}));
+vi.mock('@components/toast', () => ({toastNew: mocks.toast, toast: vi.fn(), hideToast: vi.fn()}));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 vi.mock('@components/chat/input', () => ({default: {sendMessageWithForward: mocks.send}}));
 vi.mock('@components/emojiDropdownButton', () => ({default: () => ({button: document.createElement('button'), dispose: vi.fn()})}));
@@ -246,6 +251,27 @@ describe('forward comment', () => {
     const editor = getChatInputEditor(input)!;
     return {input, editor};
   }
+
+  test.each([
+    ['', 'c/300', 'LinkCopiedPrivateInfo'],
+    ['publicchannel', 'publicchannel', 'LinkCopied']
+  ])('Copy Link warns only for a members-only post (username "%s")', async(username, path, langPackKey) => {
+    vi.useFakeTimers();
+    const channel = (300 as ChatId).toPeerId(true);
+    rootScope.managers = {
+      apiManager: {getConfig: async() => ({message_length_max: 4096})},
+      appPeersManager: {getPeerUsername: async() => username},
+      appMessagesManager: {getMessageByPeer: async() => ({_: 'message', pFlags: {post: true}})}
+    } as any;
+    setAppStateSilent('appConfig', {} as any);
+    const mid = new AppMessagesIdsManager().generateMessageId(7, channel.toChatId());
+    await showForwardPopup({[channel]: [mid]});
+    await settlePopups();
+    document.querySelector<HTMLElement>('.popup-forward-footer-content .popup-footer-button')!.click();
+    await settlePopups();
+    expect(mocks.copy).toHaveBeenLastCalledWith(`https://t.me/${path}/7`);
+    expect(mocks.toast).toHaveBeenLastCalledWith({langPackKey});
+  });
 
   test.each([
     ['a forward', undefined],

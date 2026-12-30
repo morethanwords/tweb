@@ -122,6 +122,7 @@ import callbackify from '@helpers/callbackify';
 import ChatBotCommands from '@components/chat/botCommands';
 import copy from '@helpers/object/copy';
 import getEmojiEntityFromEmoji from '@lib/richTextProcessor/getEmojiEntityFromEmoji';
+import {splitGraphemesPlain} from '@lib/richTextProcessor/graphemes';
 import {matchUrlProtocolText} from '@lib/richTextProcessor/matchUrlProtocol';
 import mergeEntities from '@lib/richTextProcessor/mergeEntities';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
@@ -151,6 +152,7 @@ import {getEmojiFromElement} from '@components/emoticonsDropdown/tabs/emoji';
 import RichInputHandler from '@helpers/dom/richInputHandler';
 import draftsAreEqual from '@appManagers/utils/drafts/draftsAreEqual';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
+import wrapEmojiTextSpan from '@lib/richTextProcessor/wrapEmojiTextSpan';
 import {ObjectURLScope} from '@helpers/objectUrlScope';
 import attachMenuBotMatchesPeer from '@appManagers/utils/attachMenuBots/attachMenuBotMatchesPeer';
 import getAttachMenuBotIcon from '@appManagers/utils/attachMenuBots/getAttachMenuBotIcon';
@@ -190,7 +192,7 @@ import forwardKeepsAuthor from '@appManagers/utils/messages/forwardKeepsAuthor';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import showTooltip from '@components/tooltip';
 import createContextMenu from '@helpers/dom/createContextMenu';
-import {Accessor, createComponent, createEffect, createRoot, createSignal, on, Setter} from 'solid-js';
+import {Accessor, createComponent, createEffect, createRoot, createSignal, on, onCleanup, Setter} from 'solid-js';
 import {unwrapSolidElement, wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {AGENT_COMPOSER_TOOLBAR_HEIGHT, AgentModelChip, attachAgentModelMenu} from '@components/chat/agent/agentComposer';
 import {AGENT_API_AVAILABLE} from '@components/chat/agent/agentChat';
@@ -257,6 +259,9 @@ import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 import toastError from '@components/toastError';
 import matchInlineBotQuery from '@components/chat/matchInlineBotQuery';
 import {getServerTime} from '@stores/serverTime';
+import {usePeer} from '@stores/peers';
+import {hasEnoughBoosts} from '@appManagers/utils/chats/hasRights';
+import eachSecond from '@helpers/eachSecond';
 import ComposerDictation from '@components/chat/dictation';
 import {hotHostsBy} from '@helpers/hotModule';
 
@@ -306,7 +311,7 @@ const canEditIntoRichMessage = (message: Message.message) => !message.media || m
 type ChatInputHelperType = 'edit' | 'webpage' | 'forward' | 'reply' | 'suggested';
 
 type ChatInputOffset = {type: 'commands' | 'as' | null, forwards: boolean};
-type ChatSendBtnIcon = 'send' | 'record' | 'record-video' | 'edit' | 'schedule' | 'forward' | 'stop';
+type ChatSendBtnIcon = 'send' | 'record' | 'record-video' | 'edit' | 'schedule' | 'forward' | 'stop' | 'slowmode';
 type SendingFlags = Pick<ChatInput, 'scheduleDate' | 'scheduleRepeatPeriod' | 'sendSilent' | 'sendWithoutAiStyle'>;
 // * `saveRevision`: the field's saves as the send left it - a save after it is of the next message, not of the clear
 type OwnSend = {clears: number, until: number, saveRevision: number};
@@ -318,6 +323,9 @@ type ChatInputAttachMenuButton = ButtonMenuItemOptionsVerifiable & {
 export type ForwardDrops = Pick<MessageForwardParams, 'dropAuthor' | 'dropCaptions'>;
 
 export type ChatInputReplyTo = Pick<MessageSendingParams, 'replyToMsgId' | 'replyToQuote' | 'replyToPollOption' | 'replyToStoryId' | 'replyToPeerId' | 'replyToMonoforumPeerId'>;
+
+const hasSlowMode = (chat: MTChat.channel) => chat.pFlags.slowmode_enabled && !chat.pFlags.creator && !chat.admin_rights;
+const slowModeLeft = (until?: number) => Math.max(0, (until || 0) - getServerTime());
 
 const CLASS_NAME = 'chat-input';
 const PEER_EXCEPTIONS = new Set<ChatType>([ChatType.Scheduled, ChatType.Stories, ChatType.Saved, ChatType.Welcome]);
@@ -511,6 +519,7 @@ export default class ChatInput {
   public btnSendContainer: HTMLDivElement;
   private streamStoppable = false;
   private sendBtnIcon: ChatSendBtnIcon;
+  private slowModeTime = '';
 
   private replyKeyboard: ReplyKeyboard;
 
@@ -561,6 +570,7 @@ export default class ChatInput {
   private replyHover: DropdownHover;
   private currentHover?: DropdownHover;
   private forwardWasDroppingAuthor: boolean;
+  private updateForwardPreview?: () => void;
 
   private getWebPagePromise?: Promise<void>;
   public willSendWebPage: WebPage | null = null;
@@ -1045,14 +1055,7 @@ export default class ChatInput {
             this.forwardWasDroppingAuthor = !checked;
           }
 
-          const replyTitle = this.replyElements.content.querySelector('.reply-title');
-          if(replyTitle) {
-            const el = replyTitle.firstElementChild as HTMLElement;
-            const i = I18n.weakMap.get(el) as I18n.IntlElement;
-            const langPackKey: LangPackKey = forwardElements.showSender.checkboxField!.checked ? 'Chat.Accessory.Forward' : 'Chat.Accessory.Hidden';
-            i.key = langPackKey;
-            i.update();
-          }
+          this.updateForwardPreview?.();
         },
         checked: 0
       }, {
@@ -1952,7 +1955,11 @@ export default class ChatInput {
     const getIconClasses = (type: string) => ['animated-button-icon-icon', 'btn-send-icon-' + type];
     const stopSquare = document.createElement('span');
     stopSquare.classList.add(...getIconClasses('stop'));
+    const timer = document.createElement('span');
+    timer.classList.add(...getIconClasses('slowmode'));
+    timer.dir = 'ltr';
     this.btnSend.append(
+      timer,
       ...(['send', 'schedule', 'edit'] as const).map((type) => createSendGlyph(type, ...getIconClasses(type))),
       ...icons.map(([name, type]) => Icon(name, ...getIconClasses(type))),
       stopSquare
@@ -1976,6 +1983,26 @@ export default class ChatInput {
       this.effect = effect;
       this.setEffect = setEffect;
       this.btnSendContainer.append(unwrapSolidElement(SelectedEffect({effect: () => this.effect() ?? ''})) as HTMLElement);
+
+      createEffect(on(() => {
+        const full = this.chat.fullPeer();
+        if(full?._ !== 'channelFull' || !full.slowmode_next_send_date) return;
+        const chat = usePeer(this.chat.peerId);
+        if(chat?._ === 'channel' && hasSlowMode(chat) && !hasEnoughBoosts(full)) return full.slowmode_next_send_date;
+      }, (until) => {
+        if(!until && !this.slowModeTime) return;
+        const tick = () => {
+          const left = slowModeLeft(until);
+          const visibilityChanged = !!left !== !!this.slowModeTime;
+          timer.textContent = this.slowModeTime = left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
+          if(visibilityChanged) this.updateSendBtn();
+          else if(this.sendBtnIcon === 'slowmode') this.updateSendBtnLabel();
+          if(!left) dispose();
+        };
+        const dispose = eachSecond(tick, false);
+        onCleanup(dispose);
+        tick();
+      }));
 
       const [aiSendStylePeerId, setAiSendStylePeerId] = createSignal<PeerId>();
       this.setAiSendStylePeerId = setAiSendStylePeerId;
@@ -3811,7 +3838,9 @@ export default class ChatInput {
       }
 
       this.destroyReplacedSendAs();
-      setSendAsCallback?.();
+      // An uncached sender can mount while the first screen renders, before the offset reset above.
+      if(sendAs?.container.parentElement) this.updateOffset('as', true, true);
+      else setSendAsCallback?.();
       replyKeyboard?.setPeer(peerId);
       this.stopAiSendStyle?.();
       this.aiStyledContent = undefined;
@@ -4222,7 +4251,7 @@ export default class ChatInput {
       const topic = await this.managers.dialogsStorage.getForumTopic(peerId, GENERAL_TOPIC_ID);
       if(topic) {
         key = 'TypeMessageIn';
-        args = [wrapEmojiText(topic.title)];
+        args = [wrapEmojiTextSpan(topic.title)];
       } else {
         key = 'Message';
       }
@@ -4234,14 +4263,17 @@ export default class ChatInput {
       yieldsToKeyboard = true;
     } else if(this.chat.starsAmount) {
       key = 'PaidMessages.MessageForStars';
+    } else {
+      key = 'Message';
+      yieldsToKeyboard = true;
+    }
+
+    if(key === 'PaidMessages.MessageForStars' || (key === 'Comment' && this.chat.starsAmount)) {
       const starsElement = document.createElement('span');
       const span = inputStarsCountEl = document.createElement('span');
       starsElement.append(Icon('star', 'input-message-placeholder-stars'), span);
 
       args = [starsElement];
-    } else {
-      key = 'Message';
-      yieldsToKeyboard = true;
     }
 
     return {key, args, inputStarsCountEl, yieldsToKeyboard};
@@ -4274,7 +4306,9 @@ export default class ChatInput {
       return;
     }
 
-    const {key, args = [], inputStarsCountEl, yieldsToKeyboard} = params;
+    const {args = [], inputStarsCountEl, yieldsToKeyboard} = params;
+    // Editing a comment is free. Starting and ending an edit refreshes the field with the same params.
+    const key = params.key === 'Comment' && inputStarsCountEl && !this.editMsgId ? 'PaidMessages.MessageForStars' : params.key;
     const dictation = this.dictationPlaceholder;
     const text = !dictation && yieldsToKeyboard && !this.editMsgId ?
       this.replyKeyboard?.getPlaceholder(this.replyToMsgId || 0, this.replyToPeerId) :
@@ -4290,6 +4324,15 @@ export default class ChatInput {
       span.dir = 'auto';
       if(text !== this.keyboardPlaceholder) span.replaceChildren(wrapEmojiText(text));
       if(span.parentElement !== element) element.replaceChildren(span);
+    } else if(this.chat.isAllMessagesForum && this.chat.type === ChatType.Chat && (key === 'TypeMessageIn' || key === 'Message')) {
+      i.update({key, args});
+      const {replyToMsgId, replyToPeerId} = this;
+      const message = replyToMsgId && (replyToPeerId ?? this.chat.peerId) === this.chat.peerId && this.chat.getMessage(replyToMsgId);
+      const threadId = message && getMessageThreadId(message, {isForum: true});
+      if(threadId && threadId !== GENERAL_TOPIC_ID) this.managers.dialogsStorage.getForumTopic(this.chat.peerId, threadId).then((topic) => {
+        if(!topic || this.placeholderParams !== params || this.replyToMsgId !== replyToMsgId || this.replyToPeerId !== replyToPeerId) return;
+        if(!this.keyboardPlaceholder && !this.dictationPlaceholder) i.update({key: 'TypeMessageIn', args: [wrapEmojiTextSpan(topic.title)]});
+      });
     } else if(this.keyboardPlaceholder || this.dictationPlaceholderShown) {
       i.update({key, args});
     } else if(!i.compareAndUpdateBool({key, args})) {
@@ -4495,6 +4538,10 @@ export default class ChatInput {
         });
       }
     }
+
+    this.listenerSetter.add(this.messageInput)('click', () => {
+      if(this.previousQuery) this.checkEmojiSuggestionCaret();
+    });
 
     this.listenerSetter.add(this.messageInput)('keyup', (e) => {
       // * a content-changing key already fired an `input` event before this `keyup`, and the
@@ -5063,7 +5110,7 @@ export default class ChatInput {
 
     RichInputHandler.getInstance().makeFocused(this.messageInput);
 
-    const {value: fullValue, caretPos} = getRichValueWithCaret(this.messageInput);
+    const {value: fullValue, caretPos, entities} = getRichValueWithCaret(this.messageInput);
     const pos = caretPos >= 0 ? caretPos : fullValue.length;
     const prefix = fullValue.substr(0, pos);
 
@@ -5071,21 +5118,40 @@ export default class ChatInput {
 
     const matchIndex = matches?.index !== undefined ? matches.index + (matches[0].length - matches[2].length) : prefix.length;
 
+    const insertEntities = insertEntity ? [insertEntity] : [];
     if(isHelper && caretPos !== -1) {
-      const replaceFrom = replaceText === undefined ? matchIndex : Math.max(0, pos - replaceText.length);
-      this.messageInputEditor.replaceTextRange(
-        replaceFrom,
-        pos,
-        insertText,
-        insertEntity ? [insertEntity] : undefined
-      );
+      let replaceFrom = replaceText === undefined ? matchIndex : Math.max(0, pos - replaceText.length);
+      if(replaceText && insertEntity?._ === 'messageEntityCustomEmoji') {
+        let plainFrom = 0;
+        for(const entity of entities) {
+          if(entity._ === 'messageEntityCustomEmoji' && entity.offset < pos) plainFrom = entity.offset + entity.length;
+        }
+        // A suffix match alone would take the fire out of ❤️‍🔥 before 🔥🔥.
+        const plain = splitGraphemesPlain(prefix.slice(plainFrom));
+        if(plain.pop() !== replaceText) return;
+        while(plain.pop() === replaceText) {
+          replaceFrom -= replaceText.length;
+          insertEntities.push({...insertEntity, offset: insertEntities.length * insertText.length});
+        }
+        insertText = insertText.repeat(insertEntities.length);
+      }
+      this.messageInputEditor.replaceTextRange(replaceFrom, pos, insertText, insertEntities);
     } else {
-      this.messageInputEditor.replaceSelection(insertText, insertEntity ? [insertEntity] : undefined);
+      this.messageInputEditor.replaceSelection(insertText, insertEntities);
     }
+  }
+
+  private checkEmojiSuggestionCaret() {
+    // A pointer move fires neither input nor a navigation key. The strip still belongs to the old prefix.
+    const {value, caretPos} = this.messageInputEditor.getRichValue(false);
+    if(caretPos >= 0 && value.slice(0, caretPos) === this.previousQuery) return true;
+    this.emojiHelper.toggle(true, true);
+    return false;
   }
 
   public onEmojiSelected = (emoji: ReturnType<typeof getEmojiFromElement>, autocomplete: boolean, replaceText?: string) => {
     if(!emoji || !emoji.emoji) return false;
+    if(autocomplete && !this.checkEmojiSuggestionCaret()) return false;
     const entity: MessageEntity = emoji.docId ? {
       _: 'messageEntityCustomEmoji',
       document_id: emoji.docId,
@@ -5184,6 +5250,7 @@ export default class ChatInput {
         const result = this.mentionsHelper.checkQuery(
           query,
           this.chat.peerId.isUser() ? NULL_PEER_ID : this.chat.peerId,
+          fromStart,
           topMsgId!,
           this.globalMentions,
           includeGuestBots
@@ -5359,7 +5426,7 @@ export default class ChatInput {
     const chatId = peerId.toChatId();
     const chat = (knownChat || await managers.appChatsManager.getChat(chatId)) as MTChat.channel;
 
-    if(!chat.pFlags.slowmode_enabled || chat.pFlags.creator || chat.admin_rights) {
+    if(!hasSlowMode(chat)) {
       return false;
     }
 
@@ -5378,7 +5445,7 @@ export default class ChatInput {
         return false;
       }
 
-      const getLeftDuration = () => Math.max(0, (chatFull.slowmode_next_send_date || 0) - getServerTime());
+      const getLeftDuration = () => slowModeLeft(chatFull.slowmode_next_send_date);
       if(!getLeftDuration()) {
         return false;
       }
@@ -5456,6 +5523,8 @@ export default class ChatInput {
     if(this.recordingController.consumeLongPressSuppression()) {
       return;
     }
+
+    if(this.sendBtnIcon === 'slowmode') return this.showSlowModeTooltipIfNeeded();
 
     if(this.sendBtnIcon === 'stop') {
       this.stopStreamedDraft();
@@ -5840,11 +5909,12 @@ export default class ChatInput {
     // other clients — saving an edit, finishing a recording and a dictation (its face, name and
     // press) still win over it; its Stop comes back once they are over.
     else if(this.streamStoppable && !this.recording && !this.dictation?.holdsSendButton) icon = 'stop';
+    else if(this.slowModeTime && DRAFT_CHAT_TYPES.has(this.chat.type) && !this.ephemeralComposer && !this.recordingOrDictating && !this.stopAiSendStyle) icon = 'slowmode';
     else if(!this.recordingController?.hasVoiceRecorder() || this.recording || !isInputEmpty || this.forwarding || this.suggestedPost?.hasMedia || this.isWelcomeComposer || this.dictation?.isActive) icon = this.chat.type === ChatType.Scheduled ? 'schedule' : 'send';
     else icon = this.recordingController.getActiveRecordingMediaType() === 'video' ? 'record-video' : 'record';
 
     this.sendBtnIcon = icon;
-    ['send', 'record', 'record-video', 'edit', 'schedule', 'forward', 'stop'].forEach((i) => {
+    ['send', 'record', 'record-video', 'edit', 'schedule', 'forward', 'stop', 'slowmode'].forEach((i) => {
       this.btnSend.classList.toggle(i, icon === i);
     });
 
@@ -5879,10 +5949,11 @@ export default class ChatInput {
       'edit': 'Edit',
       'schedule': 'Chat.Send.ScheduledMessage',
       'forward': 'Forward',
-      'stop': 'ChatAutomation.Stop'
+      'stop': 'ChatAutomation.Stop',
+      'slowmode': 'SlowModeHint'
     };
 
-    let label = I18n.format(sendBtnLabelKey[icon], true);
+    let label = I18n.format(sendBtnLabelKey[icon], true, icon === 'slowmode' ? [this.slowModeTime] : undefined);
     const aiSendStyle = !this.recording && (icon === 'send' || icon === 'schedule') && chatAiSendStyle;
     if(this.stopAiSendStyle) {
       label = I18n.format('AiEditor.ApplyOnSend.Stop', true);
@@ -6869,6 +6940,7 @@ export default class ChatInput {
     return true;
   }
 
+  // Desktop finishes a forward after submitting a sticker, but waits for the music request to settle.
   public async finishForwarding(sendingParams: MessageSendingParams, after?: Promise<unknown>) {
     const {forwarding} = this;
     if(!forwarding || sendingParams.ephemeral || sendingParams.replyToStoryId) return;
@@ -7149,15 +7221,9 @@ export default class ChatInput {
         (this.forwardWasDroppingAuthor ? forwardElements.hideSender : forwardElements.showSender).checkboxField!.setValueSilently(true);
       }
 
-      const titleKey: LangPackKey = forwardElements.showSender.checkboxField!.checked ? 'Chat.Accessory.Forward' : 'Chat.Accessory.Hidden';
-      const title = i18n(titleKey, [length]);
-
-      const senderTitles = document.createDocumentFragment();
-      if(peerTitles.length < 3) {
-        senderTitles.append(...join(peerTitles, false));
-      } else {
-        senderTitles.append(peerTitles[0], ' ', i18n('AndOther', [peerTitles.length - 1]));
-      }
+      const senderTitles = peerTitles.length < 3 ?
+        join(peerTitles, false) :
+        [peerTitles[0], ' ', i18n('AndOther', [peerTitles.length - 1])];
 
       let firstMessage: Message.message | undefined, usingFullGrouped = false;
       if(fromPeerIds.length === 1) {
@@ -7174,22 +7240,20 @@ export default class ChatInput {
         }
       }
 
-      const subtitleFragment = document.createDocumentFragment();
-      const delimiter = ': ';
+      let preview: ChildNode[] | undefined, mediaOnly: ChildNode[] | undefined;
       if((usingFullGrouped || length === 1) && firstMessage) {
         const mids = existing[fromPeerIds[0]];
-        const replyFragment = await wrapMessageForReply({message: firstMessage, usingMids: mids});
-        subtitleFragment.append(
-          senderTitles,
-          delimiter,
-          replyFragment
-        );
-      } else {
-        subtitleFragment.append(
-          i18n('Chat.Accessory.Forward.From'),
-          delimiter,
-          senderTitles
-        );
+        const reply = await wrapMessageForReply({message: firstMessage, usingMids: mids, managers: this.managers});
+        preview = Array.from(reply.childNodes);
+        if(length === 1 && messagesWithCaptionsLength && !keepsAuthor) {
+          // A grouped preview would take its caption back from the album even with empty text.
+          const media = await wrapMessageForReply({
+            message: {...firstMessage, grouped_id: undefined},
+            text: '',
+            managers: this.managers
+          });
+          mediaOnly = Array.from(media.childNodes);
+        }
       }
 
       // sent, cancelled or changed by another deletion meanwhile
@@ -7197,12 +7261,30 @@ export default class ChatInput {
         return;
       }
 
+      const title = new I18n.IntlElement();
+      const subtitle = document.createElement('span');
+      const updatePreview = () => {
+        const {dropAuthor, dropCaptions} = this.getForwardDrops();
+        title.update({key: dropAuthor ? 'Chat.Accessory.Hidden' : 'Chat.Accessory.Forward', args: [length]});
+        if(dropAuthor && length > 1) {
+          subtitle.replaceChildren(i18n('ForwardedMessageCount', [length]));
+        } else if(preview) {
+          const prefix = dropAuthor ? [] : [...senderTitles, ': '];
+          const message = dropCaptions && mediaOnly ? mediaOnly : preview;
+          subtitle.replaceChildren(...prefix, ...message);
+        } else {
+          subtitle.replaceChildren(i18n('Chat.Accessory.Forward.From'), ': ', ...senderTitles);
+        }
+      };
+      updatePreview();
+
       const newReply = this.setTopInfo({
         type: 'forward',
         callerFunc: f,
-        title,
-        subtitle: subtitleFragment
+        title: title.element,
+        subtitle
       });
+      this.updateForwardPreview = updatePreview;
 
       forwardElements.modifyArgs.forEach((b, idx) => {
         const text = b.textElement!;
@@ -7507,6 +7589,7 @@ export default class ChatInput {
     const wasEditing = !!this.editMsgId;
     this.editMsgId = this.editMessage = undefined;
     this.helperType = this.helperFunc = undefined;
+    this.updateForwardPreview = undefined;
     this.updateKeyboardPlaceholder();
     if(wasEditing) void this.center(true);
     // A link preview still shown over the completed forward keeps its own menu.

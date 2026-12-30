@@ -30,6 +30,7 @@ export default class MentionsHelper extends AutocompletePeerHelper {
   public checkQuery(
     query: string,
     peerId: PeerId,
+    fromStart: boolean,
     topMsgId: number,
     global?: boolean,
     includeGuestBots?: boolean
@@ -42,6 +43,7 @@ export default class MentionsHelper extends AutocompletePeerHelper {
     managers.appProfileManager.getMentions(
       peerId && peerId.toChatId(),
       trimmed,
+      fromStart,
       topMsgId,
       global,
       includeGuestBots

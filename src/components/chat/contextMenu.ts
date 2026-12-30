@@ -41,6 +41,8 @@ import isChannelPostDiscussion from '@appManagers/utils/messages/isChannelPostDi
 import {AppManagers} from '@lib/managers';
 import positionMenu, {MenuPositionPadding, positionFloatingMenu} from '@helpers/positionMenu';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
+import mediaSizes from '@helpers/mediaSizes';
+import clamp from '@helpers/number/clamp';
 import contextMenuController from '@helpers/contextMenuController';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import {getLinkFirstChild, holdLinkPlate} from '@helpers/dom/linkPress';
@@ -636,9 +638,9 @@ export default class ChatContextMenu {
       this.canOpenReactedList = undefined;
       this.canViewReadTime = undefined;
       this.linkToMessage = await m(this.getUrlToMessage());
+      this.bubble = bubble ?? undefined;
       this.selectedMessagesText = await m(this.getSelectedMessagesText());
       this.messageLanguage = await m(this.getMessageLanguage());
-      this.bubble = findUpClassName(e.target, 'bubble');
 
       if(checklistItemId) {
         const media = (this.message as Message.message).media as MessageMedia.messageMediaToDo;
@@ -694,7 +696,21 @@ export default class ChatContextMenu {
       const reactionsCallbacks = reactionsMenu && reactionsMenuPosition && ChatContextMenu.appendReactionsMenu({element, reactionsMenu, reactionsMenuPosition});
 
       const side: 'left' | 'right' = !bubble || bubble.classList.contains('is-in') ? 'left' : 'right';
+      const strip = mediaSizes.isMobile && reactionsMenuPosition === 'horizontal' ? reactionsMenu?.widthContainer : undefined;
+      const width = strip && element.offsetWidth;
+      // Reserve seven reactions and More (8 × 36px + 2px padding) on a cache miss so the open menu stays put.
+      const stripWidth = strip?.classList.contains('is-visible') ? strip.offsetWidth : 290;
       positionMenu((e as TouchEvent).touches ? (e as TouchEvent).touches[0] : e as MouseEvent, element, side, menuPadding);
+      if(strip && width && menuPadding?.right) {
+        const margin = 6;
+        const room = getAppWindow().innerWidth - width;
+        const overhang = clamp(room - margin * 2, 0, menuPadding.right);
+        const start = margin + Math.max(0, stripWidth - width - overhang);
+        const end = margin + overhang;
+        const rtl = I18n.getIsRTL();
+        if(overhang < menuPadding.right) strip.style.setProperty('--bubble-side-offset', -overhang + 'px');
+        element.style.left = clamp(parseFloat(element.style.left), rtl ? end : start, room - (rtl ? start : end)) + 'px';
+      }
 
       const cleanupHighlight = this.highlightPollAnswer();
 
@@ -1037,6 +1053,7 @@ export default class ChatContextMenu {
     };
 
     const self = this;
+    const stopLabel = new I18n.IntlElement();
     const pollVoteRestrictionsButton: ChatContextMenuButton = {
       onClick: noop,
       keepOpen: true,
@@ -1195,7 +1212,7 @@ export default class ChatContextMenu {
       icon: isGif ? 'gifs' : 'favourites',
       text: isGif ? 'SaveToGIFs' : 'AddToFavorites',
       onClick: this.onFaveStickerClick.bind(this, false),
-      verify: () => verifyFavoriteSticker(true)
+      verify: () => (!isGif || !this.contentNoForwards) && verifyFavoriteSticker(true)
     }, {
       icon: isGif ? 'crossgif' : 'crossstar',
       text: isGif ? 'Message.Context.RemoveGif' : 'DeleteFromFavorites',
@@ -1286,7 +1303,11 @@ export default class ChatContextMenu {
     }, {
       icon: 'copy',
       text: 'Message.Context.Selection.Copy',
-      onClick: this.onCopyClick,
+      onClick: () => {
+        if(this.onCopyClick() && !this.chat.selection.isReportSelection) {
+          this.onClearSelectionClick();
+        }
+      },
       verify: async() => {
         if(
           !this.isSelected ||
@@ -1484,14 +1505,17 @@ export default class ChatContextMenu {
       }
     }, {
       icon: 'stop',
-      text: 'Chat.Poll.Stop',
+      textElement: stopLabel.element,
       onClick: this.onStopPoll,
       verify: async() => {
-        const poll = (this.message as any).media?.poll;
-        return await this.managers.appMessagesManager.canEditMessage(this.message, 'poll') &&
-          poll &&
-          !poll.pFlags.closed &&
-          !this.message.pFlags.is_outgoing;
+        const {message} = this;
+        if(message?._ !== 'message' || message.media?._ !== 'messageMediaPoll' ||
+          message.media.poll.pFlags.closed || message.pFlags.is_outgoing) return false;
+
+        if(!await this.managers.appMessagesManager.canEditMessage(message, 'poll')) return false;
+
+        stopLabel.update({key: message.media.poll.pFlags.quiz ? 'Chat.Quiz.Stop' : 'Chat.Poll.Stop'});
+        return true;
       }
     }, {
       icon: 'statistics_chart',
@@ -1524,11 +1548,16 @@ export default class ChatContextMenu {
     }, {
       icon: 'download',
       text: 'Message.Context.Selection.Download',
-      onClick: () => this.selectedMessages && ChatContextMenu.onDownloadClick(
-        this.selectedMessages,
-        this.noForwards,
-        this.chat.bubbles.container
-      ),
+      onClick: () => {
+        const downloads = this.selectedMessages && ChatContextMenu.onDownloadClick(
+          this.selectedMessages,
+          this.noForwards,
+          this.chat.bubbles.container
+        );
+        if(Array.isArray(downloads) && downloads.length && !this.chat.selection.isReportSelection) {
+          this.onClearSelectionClick();
+        }
+      },
       verify: () => !!this.selectedMessages && ChatContextMenu.canDownload(
         this.selectedMessages,
         undefined,
@@ -2337,9 +2366,10 @@ export default class ChatContextMenu {
         middleware: this.middleware.get(),
         close: () => contextMenuController.close()
       });
-      await m(reactionsMenu.init(reactionsMessage));
-
-      menuPadding = ChatContextMenu.getReactionsMenuPadding(reactionsMenuPosition);
+      const hasStrip = await m(reactionsMenu.init(reactionsMessage));
+      if(hasStrip || !mediaSizes.isMobile) {
+        menuPadding = ChatContextMenu.getReactionsMenuPadding(reactionsMenuPosition);
+      }
     }
 
     const emojisButton = filteredButtons.find((button) => button.localName === 'emojis');
@@ -2492,6 +2522,12 @@ export default class ChatContextMenu {
     }) : selected;
   }
 
+  private withShownTranslation(message: Message.message, bubble: HTMLElement | null | undefined): Message.message {
+    const translation = message.message && bubble && message.mid !== undefined ?
+      this.chat.bubbles.getTranslatedText(bubble, message.mid) : undefined;
+    return translation?.text ? {...message, message: translation.text, totalEntities: translation.entities} : message;
+  }
+
   private async getSelectedMessagesText() {
     if(this.avatarPeerId || !isSelectionEmpty()) {
       return;
@@ -2501,14 +2537,17 @@ export default class ChatContextMenu {
     if(this.isSponsored) {
       rawMessages = [this.sponsoredMessage];
     } else if(!this.chat.selection.isSelecting) {
-      const message = this.getMessageWithText();
+      const message = this.getMessageWithText() as Message.message;
       if(!message) {
         return;
       }
 
-      rawMessages = [message as Message.message];
+      rawMessages = [this.withShownTranslation(message, this.bubble)];
     } else {
-      rawMessages = await this.getShownSelectedMessages();
+      rawMessages = await Promise.all((await this.getShownSelectedMessages()).map(async(message) => {
+        const mounted = await this.chat.bubbles.getMountedBubble(message);
+        return this.withShownTranslation(message, findUpClassName(mounted?.bubble, 'bubble'));
+      }));
     }
 
     const messages = (rawMessages as Message.message[]).filter(hasTextToCopy);
@@ -2587,6 +2626,7 @@ export default class ChatContextMenu {
     const document = this.getMessageDocument();
     const docId = document.id;
     if(document.type === 'gif') {
+      if(!unfave && this.contentNoForwards) return;
       this.managers.appGifsManager.saveGif(docId, unfave);
     } else {
       this.managers.appStickersManager.faveSticker(docId, unfave);
@@ -2692,14 +2732,16 @@ export default class ChatContextMenu {
     return !this.contentNoForwards;
   }
 
-  private onCopyClick = async() => {
+  private onCopyClick = () => {
     if(!this.isWidgetTextSelected && isSelectionEmpty()) {
-      if(!this.selectedMessagesText) return;
+      if(!this.selectedMessagesText) return false;
       const {text, html} = this.selectedMessagesText;
       copyTextToClipboard(text, html);
-    } else {
-      getAppWindow().document.execCommand('copy');
+      return true;
     }
+
+    getAppWindow().document.execCommand('copy');
+    return false;
   };
 
   private onCopyMediaClick = () => {
@@ -2748,7 +2790,14 @@ export default class ChatContextMenu {
   };
 
   private onStopPoll = () => {
-    this.managers.appPollsManager.stopPoll(this.message as Message.message);
+    const {message, managers} = this;
+    if(message?._ !== 'message' || message.media?._ !== 'messageMediaPoll') return;
+    const {quiz} = message.media.poll.pFlags;
+    return confirmationPopup({
+      titleLangKey: quiz ? 'Chat.Quiz.Stop.Confirm.Header' : 'Chat.Poll.Stop.Confirm.Header',
+      description: i18n(quiz ? 'Chat.Quiz.Stop.Confirm.Text' : 'Chat.Poll.Stop.Confirm.Text'),
+      button: {langKey: 'ChatAutomation.Stop'}
+    }).then(() => managers.appPollsManager.stopPoll(message), noop);
   };
 
   private onAddTaskClick = async() => {

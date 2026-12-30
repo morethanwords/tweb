@@ -94,7 +94,8 @@ export default async function renderToActualVideo({
   [thumbnailCanvas.width, thumbnailCanvas.height] = snapToViewport(scaledWidth / scaledHeight, Math.min(scaledWidth, THUMBNAIL_MAX_SIZE), Math.min(scaledHeight, THUMBNAIL_MAX_SIZE));
   const thumbnailCtx = thumbnailCanvas.getContext('2d');
 
-  const thumbnailTime = videoThumbnailPosition * video.duration;
+  // The right handle marks the first excluded instant. Keep the fallback seek inside the clip too.
+  const thumbnailTime = clamp(videoThumbnailPosition * video.duration, startTime, Math.max(startTime, endTime - 1 / EXPECTED_FPS));
   // The encode loop uses clip-relative time. The fallback seeks in source time.
   const thumbnailTimeInClip = thumbnailTime - startTime;
 

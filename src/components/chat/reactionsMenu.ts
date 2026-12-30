@@ -308,9 +308,7 @@ export class ChatReactionsMenu {
     }
 
     this.rendered = renderPromise;
-    if(cached) {
-      await renderPromise;
-    }
+    const hasStrip = !cached || !!(await renderPromise);
 
     renderPromise.then((callback) => {
       if(!callback) {
@@ -325,6 +323,7 @@ export class ChatReactionsMenu {
     });
 
     this.inited = true;
+    return hasStrip;
   }
 
   // The expanded picker mounts outside the strip and can outlive it, so the host must close it when it goes away.

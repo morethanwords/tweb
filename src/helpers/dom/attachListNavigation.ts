@@ -17,7 +17,7 @@ const AXIS_X_KEYS: ArrowKey[] = ['ArrowLeft', 'ArrowRight'];
 export type ListNavigationOptions = {
   list: HTMLElement,
   type: 'xy' | 'x' | 'y',
-  onSelect: (target: Element) => void | boolean | Promise<boolean>,
+  onSelect: (target: Element, byTab?: boolean) => void | boolean | Promise<boolean>,
   once?: boolean,
   waitForKey?: string[],
   activeClassName?: string,
@@ -147,7 +147,7 @@ export default function attachListNavigation({
     if(!keyNames.has(key as any)) {
       if(key === 'Enter' || (focusable && key === ' ') || (!focusable && !ignoreTab && type !== 'xy' && key === 'Tab')) {
         cancelEvent(e);
-        if(!e.repeat) fireSelect(getCurrentTarget());
+        if(!e.repeat) fireSelect(getCurrentTarget(), key === 'Tab');
       }
 
       return;
@@ -195,8 +195,8 @@ export default function attachListNavigation({
     fireSelect(getCurrentTarget());
   };
 
-  const fireSelect = async(target: Element) => {
-    const canContinue = await onSelect(target);
+  const fireSelect = async(target: Element, byTab?: boolean) => {
+    const canContinue = await onSelect(target, byTab);
     if(canContinue !== undefined ? !canContinue : once) {
       detach();
     }

@@ -1,6 +1,11 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import {render} from 'solid-js/web';
+import EmoticonsSearch from '@components/emoticonsDropdown/search';
+import {getOverlayRoot} from '@helpers/appWindow';
+import {appSettings, setAppSettingsSilent} from '@stores/appSettings';
+import pressKey from '@/tests/helpers/pressKey';
 import ChatInput from '@components/chat/input';
 import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import showNewMediaPopup, {getCurrentNewMediaPopup} from '@components/popups/newMedia';
@@ -16,6 +21,7 @@ import rootScope from '@lib/rootScope';
 import {setAccountLocking, setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
 import clearPopups from '@/tests/helpers/clearPopups';
 
+vi.mock('@helpers/canvas/getTextWidth', () => ({default: () => 10}));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
 const showLimitPopup = vi.fn();
@@ -318,4 +324,39 @@ describe('a media popup that replaces the media of a message', () => {
     expect(host.onMessageSent).toHaveBeenCalledOnce();
     await close();
   });
+});
+
+test.each(['enter', 'ctrlEnter'])('the %s shortcut sends from the caption but not its emoji search', async(shortcut) => {
+  await clearPopups(destroyPopups);
+  const before = appSettings.sendShortcut;
+  const {host, chat} = openOverDraft('Draft', {destroyMiddlewareHelper: getMiddleware()});
+  const verify = host.verifyEphemeralCommand = vi.fn(() => false);
+  setAppSettingsSilent('sendShortcut', shortcut);
+  const {field, close} = await openWithField(() => showNewMediaPopup(chat, [new File(['x'], 'a.txt', {type: 'text/plain'})], 'document'));
+  const popup = field.closest<HTMLElement>('.popup-new-media')!;
+  await vi.waitFor(() => expect(popup.classList.contains('active')).toBe(true), {timeout: 5000});
+  await vi.advanceTimersByTimeAsync(100);
+  const panel = getOverlayRoot().appendChild(document.createElement('div'));
+  const dispose = render(() => EmoticonsSearch({type: 'emoji', onValue: vi.fn()}), panel);
+  const search = panel.querySelector('input')!;
+  const submit = (target: HTMLElement) => {
+    target.focus();
+    pressKey(target, 'Enter', {keyCode: 13, ctrlKey: shortcut === 'ctrlEnter'});
+    return vi.advanceTimersByTimeAsync(100);
+  };
+  popup.checkVisibility = () => true;
+  try {
+    search.value = 'cat';
+    search.dispatchEvent(new Event('input', {bubbles: true}));
+    await submit(search);
+    expect(verify).not.toHaveBeenCalled();
+    await submit(field);
+    expect(verify).toHaveBeenCalledOnce();
+  } finally {
+    setAppSettingsSilent('sendShortcut', before);
+    chat.destroyMiddlewareHelper.destroy();
+    dispose();
+    panel.remove();
+    await close();
+  }
 });

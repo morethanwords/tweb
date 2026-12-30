@@ -18,7 +18,7 @@ export default class CommandsHelper extends AutocompletePeerHelper {
     super(appendTo,
       controller,
       'commands-helper',
-      (target) => {
+      (target, byTab) => {
         const targetElement = target as HTMLElement;
         const peerIdStr = targetElement.dataset.peerId;
         const nameEl = target.querySelector(`.${AutocompletePeerHelper.BASE_CLASS_LIST_ELEMENT}-name`);
@@ -40,6 +40,7 @@ export default class CommandsHelper extends AutocompletePeerHelper {
           botPeerId.toUserId() :
           undefined;
         hideCommandAutocomplete(controller);
+        if(byTab) return chatInput.insertAtCaret(text + ' ');
         return chatInput.sendBotCommand(text, ephemeralReceiverId);
       },
       'Chat.BotCommands'

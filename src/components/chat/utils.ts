@@ -1,11 +1,13 @@
 import {AdminLog} from '@appManagers/appChatsManager';
 import {MyMessage} from '@appManagers/appMessagesManager';
-import {VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
+import {SEND_WHEN_ONLINE_TIMESTAMP, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {wrapSlowModeLeftDuration} from '@components/wrappers/wrapDuration';
 import {formatFullSentTimeRaw, formatTime} from '@helpers/date';
 import eachSecond from '@helpers/eachSecond';
 import {Document, Message} from '@layer';
+import {getPickedTime} from '@stores/serverTime';
+import {ChatType} from '@components/chat/chatType';
 
 
 export function isMessageForVerificationBot(message: MyMessage) {
@@ -34,6 +36,12 @@ export function getMid(message: MyMessage | AdminLog) {
 
 export function isMessage(message: Message | AdminLog) {
   return message._ === 'message' || message._ === 'messageService';
+}
+
+export function getBubbleTime(message: MyMessage | AdminLog, chatType: ChatType) {
+  if(chatType !== ChatType.Scheduled || message._ !== 'message' || message.pFlags.video_processing_pending) return message.date;
+  if(message.date === SEND_WHEN_ONLINE_TIMESTAMP) return;
+  return getPickedTime(message.date);
 }
 
 export function makeTime(date: Date, includeDate?: boolean) {

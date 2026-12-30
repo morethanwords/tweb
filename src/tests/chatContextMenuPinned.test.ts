@@ -161,7 +161,7 @@ describe('the menu opened on the second item of an album, the first one of which
       peerId: CHANNEL_ID,
       appConfig: {},
       selection: {isSelecting: false, canSelectBubble: () => true, isMidSelected: () => false},
-      bubbles: {contexts: new Map(), feedActions: {}},
+      bubbles: {contexts: new Map(), feedActions: {}, getTranslatedText: () => undefined},
       getMessageByPeer: (_: PeerId, mid: number) => messages.find((message) => message.mid === mid),
       getMidsByMid: async() => ALBUM,
       getScreenMiddleware: () => getMiddleware().get(),

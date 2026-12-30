@@ -59,6 +59,11 @@ export function getPickedTimeOffset() {
   return Math.round(getServerTimeOffset() / 60) * 60;
 }
 
+/** Undo only the seconds that saving a message subtracted beyond the picker's whole-minute offset. */
+export function getPickedTime(timestamp: number) {
+  return timestamp + getServerTimeOffset() - getPickedTimeOffset();
+}
+
 export function getServerTime() {
   return serverNow(getServerTimeOffset());
 }

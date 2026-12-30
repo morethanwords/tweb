@@ -38,6 +38,26 @@ test('an empty file attached is left out, and said to be', async({page}) => {
   await closeStory(page, {surface: undefined});
 });
 
+test('an album and its ungrouped landscape photo fit a narrow popup without changing shape', async({page}) => {
+  await preparePopupSandbox(page, false);
+  const popup = await openNewMediaPopup(page, 'newMedia/album');
+  const preview = popup.locator('.popup-photo');
+  const checkFit = async(item: Locator) => {
+    const wide = (await item.boundingBox())!;
+    await page.setViewportSize({width: 360, height: 800});
+    const narrow = (await item.boundingBox())!;
+    expect.soft(narrow.width).toBe(await preview.evaluate((el) => el.clientWidth));
+    expect.soft(narrow.height).toBeCloseTo(wide.height * narrow.width / wide.width, 0);
+    await page.setViewportSize({width: 800, height: 600});
+  };
+
+  await checkFit(preview.locator('.popup-item-album'));
+  await popup.locator('.btn-menu-toggle').click();
+  await page.locator('.btn-menu-item', {hasText: 'Ungroup all media'}).click();
+  await checkFit(preview.locator(':scope > .popup-item-media').first());
+  await closeStory(page, {surface: undefined});
+});
+
 test.describe('music tags', () => {
   test('a track\'s tags are read out of every container it comes in', async({page}) => {
     await preparePopupSandbox(page, false);

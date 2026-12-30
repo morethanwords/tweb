@@ -171,6 +171,10 @@ export default function EmoticonsSearch(props: {
   });
   inputSearch.container.classList.add('emoticons-search-input-container');
   inputSearch.input.classList.add('emoticons-search-input');
+  // The picker lives outside the caption popup, whose send shortcut listens on the body.
+  inputSearch.input.addEventListener('keydown', (event) => {
+    if(event.key === 'Enter') event.stopPropagation();
+  });
 
   onCleanup(() => {
     inputSearch.remove();

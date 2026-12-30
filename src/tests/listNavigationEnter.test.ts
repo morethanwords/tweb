@@ -19,7 +19,7 @@ function press(init: KeyboardEventInit, plainEnterOnly = true) {
 
 test('Enter takes the highlighted suggestion', () => {
   const {onSelect, event, item} = press({});
-  expect(onSelect).toHaveBeenCalledExactlyOnceWith(item);
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(item, false);
   expect(event.defaultPrevented).toBe(true);
 });
 

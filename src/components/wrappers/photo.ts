@@ -128,6 +128,9 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       container.style.width = boxWidth + 'px';
       container.style.height = boxHeight + 'px';
       isFit = false;
+    } else if(isFit && message?._ === 'message' && message.media?._ === 'messageMediaPhoto') {
+      container.classList.add('media-container-responsive');
+      container.style.aspectRatio = `${set.size.width} / ${set.size.height}`;
     }
     cacheContext = apiManagerProxy.getCacheContext(photo, size?.type);
 

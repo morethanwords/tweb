@@ -1,6 +1,12 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import {createSignal} from 'solid-js';
+import {reconcilePeer} from '@stores/peers';
+import {restoreDeviceClock, SERVER_NOW} from '@/tests/helpers/serverClock';
+import rootScope from '@lib/rootScope';
+import {oneHourInSeconds as HOUR} from '@lib/constants';
+import type {Chat, ChatFull} from '@layer';
 import ChatInput from '@components/chat/input';
 import {ChatType} from '@components/chat/chatType';
 import {BOT_START_PARAM} from '@appManagers/constants';
@@ -22,6 +28,7 @@ vi.mock('@components/chat/inlineHelper', () => ({default: class {}}));
 vi.mock('@components/chat/sendContextMenu', () => ({default: class {}}));
 vi.mock('@components/chat/aiSendSparkles', () => ({default: class {
   public updateLevel() {}
+  public setShown() {}
 }}));
 vi.mock('@components/chat/selectedEffect', () => ({default: () => document.createElement('div')}));
 vi.mock('@components/chat/attachMenuButton', () => ({default: function() {
@@ -44,7 +51,9 @@ function setup() {
     togglePeerMute: vi.fn()
   };
   const destroyMiddlewareHelper = getMiddleware();
+  const [fullPeer, setFullPeer] = createSignal<Partial<ChatFull.channelFull>>();
   const chat = {
+    fullPeer,
     type: ChatType.Chat,
     peerId: PEER_ID,
     peerChanged: true,
@@ -78,14 +87,21 @@ function setup() {
     attachMessageInputListeners: noop,
     setChatListeners: noop,
     constructRecorder: noop,
-    updateSendBtn: noop
+    getAiSendStyle: noop,
+    inputState: {set: noop},
+    recordingController: {
+      consumeLongPressSuppression: () => false,
+      hasVoiceRecorder: () => true,
+      isDictationInstead: () => false,
+      getActiveRecordingMediaType: () => 'voice'
+    }
   });
   input.constructPeerHelpers();
   onTestFinished(() => {
     destroyMiddlewareHelper.destroy();
     input.listenerSetter.removeAll();
   });
-  return {input, chat, actions};
+  return {input, chat, actions, setFullPeer};
 }
 
 test.each([
@@ -123,4 +139,80 @@ test('Start is free again once the bot is started, though its message has cleare
   input.startParam = undefined;
   started!();
   await vi.waitFor(() => expect(input.botStartBtn.hasAttribute('disabled')).toBe(false));
+});
+
+function setupSlowMode() {
+  vi.useFakeTimers({now: (SERVER_NOW + HOUR) * 1000});
+  rootScope.dispatchEventSingle('server_time_offset', -HOUR);
+  onTestFinished(restoreDeviceClock);
+  const {chat, input, setFullPeer} = setup();
+  const button = input.btnSend as HTMLButtonElement;
+  const countdown = () => button.querySelector('.btn-send-icon-slowmode')?.textContent || '';
+  const peerId = chat.peerId = (7).toPeerId(true);
+  const peer = {_: 'channel', pFlags: {slowmode_enabled: true, megagroup: true}} as Chat.channel;
+  reconcilePeer(peerId, {...peer});
+  onTestFinished(() => reconcilePeer(peerId));
+  return {input, chat, peerId, peer, button, countdown, setFullPeer};
+}
+
+test('the first delivery replaces the idle mic and Send until the server deadline, without losing the draft', () => {
+  const {input, button, countdown, setFullPeer} = setupSlowMode();
+  expect(button.classList.contains('record')).toBe(true);
+  setFullPeer({_: 'channelFull', slowmode_next_send_date: SERVER_NOW + 65});
+  expect(countdown()).toBe('1:05');
+  const hint = vi.spyOn(input, 'showSlowModeTooltipIfNeeded').mockResolvedValue(true);
+  button.dispatchEvent(new MouseEvent(CLICK_EVENT_NAME, {bubbles: true}));
+  expect(hint).toHaveBeenCalledOnce();
+  input.messageInput.textContent = 'Which exit?';
+  input.updateSendBtn();
+  vi.advanceTimersByTime(20000);
+  expect(countdown()).toBe('0:45');
+  expect(button.getAttribute('aria-label')).toContain('0:45');
+  button.dispatchEvent(new MouseEvent(CLICK_EVENT_NAME, {bubbles: true}));
+  expect(hint).toHaveBeenCalledTimes(2);
+  input.editMsgId = 42;
+  input.updateSendBtn();
+  expect(button.classList.contains('edit')).toBe(true);
+  input.editMsgId = undefined;
+  input.updateSendBtn();
+  expect(button.classList.contains('slowmode')).toBe(true);
+  vi.advanceTimersByTime(45000);
+  expect(countdown()).toBe('');
+  expect(button.getAttribute('aria-label')).toBe('Send');
+  expect(input.messageInput.textContent).toBe('Which exit?');
+});
+
+test('the timer follows changes to boosts, permissions and the open chat', () => {
+  const {peerId, peer, button, countdown, setFullPeer} = setupSlowMode();
+  const next = {_: 'channelFull', slowmode_next_send_date: SERVER_NOW + HOUR, boosts_unrestrict: 2} as const;
+  setFullPeer(next);
+  expect(countdown()).toBe('60:00');
+  setFullPeer({...next, boosts_applied: 2});
+  expect(countdown()).toBe('');
+  setFullPeer({...next, boosts_applied: 1});
+  expect(countdown()).toBe('60:00');
+  reconcilePeer(peerId, {...peer, admin_rights: {_: 'chatAdminRights', pFlags: {}}});
+  expect(countdown()).toBe('');
+  reconcilePeer(peerId, {...peer});
+  expect(countdown()).toBe('60:00');
+  setFullPeer(undefined);
+  vi.advanceTimersByTime(1000);
+  expect(countdown()).toBe('');
+  expect(button.classList.contains('record')).toBe(true);
+});
+
+test('slow mode leaves scheduling, stopping and recording in control of the button', () => {
+  const {input, chat, button, setFullPeer} = setupSlowMode();
+  input.messageInput.textContent = 'Tomorrow';
+  chat.type = ChatType.Scheduled;
+  input.updateSendBtn();
+  setFullPeer({_: 'channelFull', slowmode_next_send_date: SERVER_NOW + 45});
+  expect(button.classList.contains('schedule')).toBe(true);
+  chat.type = ChatType.Chat;
+  input.streamStoppable = true;
+  input.updateSendBtn();
+  expect(button.classList.contains('stop')).toBe(true);
+  input.recordingController.active = input.recordingController.busy = true;
+  input.updateSendBtn();
+  expect(button.classList.contains('send')).toBe(true);
 });

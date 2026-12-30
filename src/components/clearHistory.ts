@@ -4,6 +4,7 @@ import type {PopupPeerCheckboxOptions} from '@components/popups/peer';
 import confirmationPopup from '@components/confirmationPopup';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
+import isNonSupportBot from '@appManagers/utils/bots/isNonSupportBot';
 import canClearHistory from '@appManagers/utils/chats/canClearHistory';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {toastNew} from '@components/toast';
@@ -13,7 +14,7 @@ function canRevokeUserHistory(peerId: PeerId) {
   const peer = apiManagerProxy.getPeer(peerId);
   return peer?._ === 'user' &&
     peerId !== rootScope.myId &&
-    (!peer.pFlags.bot || !!peer.pFlags.support) &&
+    !isNonSupportBot(peer) &&
     !peer.pFlags.deleted;
 }
 

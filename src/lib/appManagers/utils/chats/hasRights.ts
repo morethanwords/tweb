@@ -1,10 +1,13 @@
-import {Chat, ChatAdminRights, ChatBannedRights} from '@layer';
+import {Chat, ChatAdminRights, ChatBannedRights, ChatFull} from '@layer';
 import {ChatRights} from '@appManagers/appChatsManager';
 import combineParticipantBannedRights from '@appManagers/utils/chats/combineParticipantBannedRights';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 
 // * what a member sends: the rights a group's restrictions take away, and the member's boosts can give back
 export const isSendRight = (action: ChatRights) => action === 'embed_links' || action.startsWith('send_');
+
+export const hasEnoughBoosts = (full?: ChatFull.channelFull) =>
+  !!full?.boosts_unrestrict && (full.boosts_applied || 0) >= full.boosts_unrestrict;
 
 const NO_BANS: ChatBannedRights = {_: 'chatBannedRights', pFlags: {}, until_date: 0};
 

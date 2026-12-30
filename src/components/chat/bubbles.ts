@@ -8855,6 +8855,11 @@ export default class ChatBubbles {
     return modified;
   };
 
+  public getTranslatedText(bubble: HTMLElement, mid: number) {
+    const display = this.getSolidMessageBody(bubble, mid)?.controller.getTextDisplay();
+    return display?.summary ? undefined : display?.value;
+  }
+
   private getSolidMessageBody(bubble: HTMLElement, mid?: number) {
     const entries = this.solidMessageBodies.get(bubble);
     if(!entries) return;

@@ -28,7 +28,7 @@ import Scrollable from '@components/scrollable';
 import appDownloadManager from '@lib/appDownloadManager';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import numberThousandSplitter, {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
-import {makeTime} from '@components/chat/utils';
+import {getBubbleTime, makeTime} from '@components/chat/utils';
 import {useAppConfig} from '@stores/appState';
 import {formatNanoton, NANOTON_DECIMALS} from '@helpers/nanoton';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -290,14 +290,10 @@ export namespace MessageRender {
     const isMessage = !('action' in message);
     const includeDate = message.peerId === rootScope.myId && (!options.isOut);
 
-    let timestamp = message.date;
-    if(includeDate && isMessage && message.fwd_from) {
-      const fwdTime = message.fwd_from.saved_date || message.fwd_from.date;
-      timestamp = fwdTime || timestamp;
-    }
-    const date = new Date(timestamp * 1000);
-
+    const messageTime = getBubbleTime(message, chatType);
     const fwdFrom = isMessage ? message.fwd_from : undefined;
+    const fwdTime = includeDate && fwdFrom && (fwdFrom.saved_date || fwdFrom.date);
+    const date = messageTime === undefined ? undefined : new Date((fwdTime || messageTime) * 1000);
 
     const editDate = isMessage ? (message as Message.message).edit_date : undefined;
     const editedPrimary = isMessage &&
@@ -307,7 +303,7 @@ export namespace MessageRender {
       !(message as Message.message).pFlags.edit_hide &&
       !(includeDate && !!fwdFrom);
 
-    return {includeDate, date, fwdFrom, editDate, editedPrimary};
+    return {includeDate, date, messageTime, fwdFrom, editDate, editedPrimary};
   };
 
   export const makeTimeEffect = (docId: DocId, middleware: Middleware, loadPromises?: Promise<any>[]) => {
@@ -315,6 +311,7 @@ export namespace MessageRender {
   };
 
   export const makeTimeOf = ({date, includeDate, editDate, editedPrimary}: ReturnType<typeof getTimeParts>) => {
+    if(!date) return '';
     return editedPrimary && editDate ?
       makeEditedTime(date, new Date(editDate * 1000)) :
       makeTime(date, includeDate);
@@ -373,9 +370,9 @@ export namespace MessageRender {
       importedSpan: HTMLElement | undefined,
       effectSpan: HTMLElement | undefined;
 
-    const time: HTMLElement = makeTimeOf(timeParts);
+    const time = makeTimeOf(timeParts);
 
-    let title = getFullDate(new Date(message.date * 1000));
+    let title = timeParts.messageTime === undefined ? '' : getFullDate(new Date(timeParts.messageTime * 1000));
     if(isMessage) {
       title += (message.edit_date && !message.pFlags.edit_hide ? `\nEdited: ${getFullDate(new Date(message.edit_date * 1000))}` : '') +
         (fwdFrom ? `\nOriginal: ${getFullDate(new Date(fwdFrom.date * 1000))}` : '');
@@ -477,6 +474,7 @@ export namespace MessageRender {
 
     const inner = document.createElement('div') as TimeInner;
     inner.classList.add('time-inner');
+    if(!timeParts.date) title = title.trimStart();
     if(isMessage && message.views) {
       let forwards = message.forwards;
       inner.updateViewsTooltip = (views, count) => {

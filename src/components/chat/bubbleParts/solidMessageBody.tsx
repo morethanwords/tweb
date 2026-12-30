@@ -59,6 +59,7 @@ export type SolidMessageBodyController = {
   finalize: (message: Message.message, sourceRevision?: number) => boolean,
   setPolicy: (richTextOptions?: WrapRichTextOptions) => void,
   getSnapshot: () => SolidMessageBodySnapshot,
+  getTextDisplay: Accessor<TextTranslationDisplay | undefined>,
   dispose: () => void
 };
 
@@ -124,6 +125,7 @@ export function makeSolidMessageBodySnapshot(
 
 function SolidMessageBody(props: {
   snapshot: Accessor<SolidMessageBodySnapshot>,
+  textDisplayRef: (get: SolidMessageBodyController['getTextDisplay']) => void,
   chat?: Chat,
   richTextOptions: Accessor<WrapRichTextOptions | undefined>,
   translation?: SolidMessageBodyTranslationOptions,
@@ -312,6 +314,7 @@ function SolidMessageBody(props: {
     const translated = activeDisplay();
     return translated?.kind === 'text' ? translated : undefined;
   });
+  props.textDisplayRef(activeTextDisplay);
   const activeRichDisplay = createMemo(() => {
     const translated = activeDisplay();
     return translated?.kind === 'rich' ? translated : undefined;
@@ -408,6 +411,7 @@ export function createSolidMessageBody(
   const [snapshot, setSnapshot] = createSignal(initialSnapshot, {equals: false});
   const [richTextOptions, setRichTextOptions] = createSignal(options.richTextOptions, {equals: false});
   let currentSnapshot = initialSnapshot;
+  let getTextDisplay!: SolidMessageBodyController['getTextDisplay'];
   let disposed = false;
 
   element.classList.add(styles.Host);
@@ -417,6 +421,7 @@ export function createSolidMessageBody(
     <SolidJSHotReloadGuardProvider>
       <SolidMessageBody
         snapshot={snapshot}
+        textDisplayRef={(get) => getTextDisplay = get}
         richTextOptions={richTextOptions}
         translation={options.translation}
         isTranslation={options.isTranslation}
@@ -462,6 +467,7 @@ export function createSolidMessageBody(
       setRichTextOptions(nextRichTextOptions);
     },
     getSnapshot: () => currentSnapshot,
+    getTextDisplay,
     dispose
   };
 }

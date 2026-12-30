@@ -10,7 +10,7 @@ import isObject from '@helpers/object/isObject';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
 import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, ChannelsToggleForum, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputCheckPasswordSRP, InputFile, InputPeer, InputUser, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
 import {AppManager} from '@appManagers/manager';
-import hasRights, {isSendRight} from '@appManagers/utils/chats/hasRights';
+import hasRights, {hasEnoughBoosts, isSendRight} from '@appManagers/utils/chats/hasRights';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import ignoreChatNotModified from '@appManagers/utils/chats/ignoreChatNotModified';
 import {isMemberParticipant} from '@appManagers/utils/chats/isBannedParticipant';
@@ -529,7 +529,7 @@ export class AppChatsManager extends AppManager {
     }
 
     const channelFull = this.appProfileManager.getCachedFullChat(id) as ChatFull.channelFull | undefined;
-    return !!channelFull?.boosts_unrestrict && (channelFull.boosts_applied || 0) >= channelFull.boosts_unrestrict;
+    return hasEnoughBoosts(channelFull);
   }
 
   public editChatDefaultBannedRights(id: ChatId, banned_rights: ChatBannedRights) {

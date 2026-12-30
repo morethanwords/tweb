@@ -5,6 +5,8 @@ import {createComponent, createRoot} from 'solid-js';
 import {render} from 'solid-js/web';
 import RichMessageInput, {type RichMessageInputController, type RichMessageInputOptions} from '@components/richMessageInput';
 import createEditor from '@components/chat/inputEditor';
+import makePhoto from '@/tests/mocks/photo';
+import * as toast from '@components/toast';
 import * as mediaSources from '@components/chat/editMessageMedia';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import * as poster from '@helpers/createPoster';
@@ -189,6 +191,44 @@ test('a GIF previews as an image and joins a photo as a video block', async() =>
   const items = field.input.querySelectorAll('.chat-input-rich-media-item');
   expect([...items].map(item => item.getAttribute('data-media-type'))).toEqual(['pageBlockPhoto', 'pageBlockVideo']);
   expect(items[1].querySelector('img.media-photo')).toBeTruthy();
+});
+
+test('adding a photo and a file to a collage keeps the photo and warns about the file', async() => {
+  const notify = vi.spyOn(toast, 'toastNew').mockImplementation(() => {});
+  mockPhotoPreview();
+  const upload = vi.fn(() => deferredPromise<ChatInputRichMedia>());
+  const {field} = mount({media: {capture: () => ({isCurrent: () => true, authorize: async() => true, prepare: prepareRow, upload, cancel: vi.fn()})}});
+  field.setExpanded(true);
+  const photo = new File(['photo'], 'photo.jpg', {type: 'image/jpeg'});
+  field.editor.insertRichMedia([{type: 'photo', photo: makePhoto(1), previewUrl: 'blob:first'}]);
+  expect(await field.insertMedia(
+    [photo, new File(['file'], 'notes.pdf', {type: 'application/pdf'})],
+    field.editor.captureSelection(),
+    {action: 'add', activeIndex: 0, from: 0, to: 2}
+  )).toBe(true);
+  expect(notify).toHaveBeenCalledExactlyOnceWith({langPackKey: 'RichMessage.Error.MediaInvalidFile'});
+  await vi.waitFor(() => expect(upload).toHaveBeenCalledExactlyOnceWith({file: photo}, expect.any(String), false));
+});
+
+test('a file cannot replace a photo in a collage', async() => {
+  const notify = vi.spyOn(toast, 'toastNew').mockImplementation(() => {});
+  const upload = vi.fn();
+  const {field} = mount({media: {capture: () => ({isCurrent: () => true, authorize: async() => true, prepare: prepareRow, upload, cancel: vi.fn()})}});
+  field.setExpanded(true);
+  field.editor.insertRichMedia([1, 2].map(id => ({
+    type: 'photo',
+    photo: makePhoto(id),
+    previewUrl: 'blob:photo-' + id
+  })));
+  const before = field.editor.getDocument();
+  expect(await field.insertMedia(
+    [new File(['file'], 'notes.pdf', {type: 'application/pdf'})],
+    field.editor.captureSelection(),
+    {action: 'replace', activeIndex: 0, from: 0, to: 2}
+  )).toBe(false);
+  expect(field.editor.getDocument()).toEqual(before);
+  expect(upload).not.toHaveBeenCalled();
+  expect(notify).toHaveBeenCalledExactlyOnceWith({langPackKey: 'RichMessage.Error.MediaInvalidFile'});
 });
 
 test('an insertion given up for a broken preview cancels a row prepared after it', async() => {

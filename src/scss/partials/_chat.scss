@@ -168,6 +168,17 @@
       @include send-button-plane;
     }
 
+    &.slowmode {
+      --primary-color: transparent;
+      --dark-primary-color: var(--light-secondary-text-color);
+    }
+
+    .btn-send-icon-slowmode {
+      color: var(--secondary-text-color);
+      font-size: .875rem;
+      font-variant-numeric: tabular-nums;
+    }
+
     .btn-send-icon-stop {
       @include stop-square;
 
@@ -182,6 +193,7 @@
 		&.record-video .btn-send-icon-record-video,
 		&.edit .btn-send-icon-edit,
 		&.schedule .btn-send-icon-schedule,
+    &.slowmode .btn-send-icon-slowmode,
     &.stop .btn-send-icon-stop,
     &.forward .btn-send-icon-forward {
 			visibility: visible !important;

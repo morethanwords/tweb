@@ -18,7 +18,7 @@ export default class AutocompletePeerHelper extends AutocompleteHelper {
     appendTo: HTMLElement,
     controller: AutocompleteHelperController | undefined,
     protected className: string,
-    onSelect: (target: Element) => boolean | void,
+    onSelect: AutocompleteHelper['onSelect'],
     ariaLabel: LangPackKey
   ) {
     super({

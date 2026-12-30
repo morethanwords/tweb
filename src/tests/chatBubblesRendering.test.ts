@@ -17,6 +17,7 @@ import {createPendingWidgetEditHandler} from '@components/chat/bubbleParts/widge
 import {removeSpoiler} from '@components/wrappers/mediaSpoiler';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
+import generateEmptyThumb from '@lib/storages/utils/thumbs/generateEmptyThumb';
 import {logger, LogTypes} from '@lib/logger';
 import lang from '@/lang';
 import {formatTime} from '@helpers/date';
@@ -24,6 +25,7 @@ import {getFullDate} from '@helpers/date/getFullDate';
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import {getSendingStatusIconState} from '@components/sendingStatusIcon';
 import wrapDocument from '@components/wrappers/document';
+import referencePhoto from '@/tests/helpers/referencePhoto';
 import {ManualIntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {Message, MessageFwdHeader} from '@layer';
@@ -2350,6 +2352,19 @@ describe('chat reactions poll', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(getMessagesReactions).toHaveBeenCalledTimes(1);
   });
+});
+
+test('a single photo keeps its proportions when the chat limits its width', async() => {
+  const {default: wrapPhoto} = await import('@components/wrappers/photo');
+  const photo = referencePhoto('1', []);
+  const message = {_: 'message', message: '', media: {_: 'messageMediaPhoto', pFlags: {}, photo}} as Message.message;
+  const container = document.createElement('div');
+  container.className = 'attachment';
+  vi.mocked(apiManagerProxy.getCacheContext).mockReturnValueOnce(generateEmptyThumb('x'));
+  await wrapPhoto({photo, message, container, boxWidth: 340, boxHeight: 340, lazyLoadQueue: {push: vi.fn()} as any});
+
+  expect(container.style.aspectRatio).toBe('340 / 255');
+  expect(container.classList).toContain('media-container-responsive');
 });
 
 describe('a non-autoplay video without a thumbnail', () => {

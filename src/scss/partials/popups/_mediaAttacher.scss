@@ -47,6 +47,12 @@
   // the box keeps room inside the clipping scroll and body for the files' card shadow; the body's negative margin hands those pixels back to the caption
   .popup-photo {
     padding-bottom: $popup-scroll-bleed;
+
+    > .popup-item {
+      max-width: 100%;
+      // Spoilers read the original inline dimensions even when the preview shrinks.
+      height: auto !important;
+    }
   }
 
   .popup-body {

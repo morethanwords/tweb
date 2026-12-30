@@ -14,7 +14,7 @@ import {avatarNew} from '@components/avatarNew';
 import {MiddlewareHelper} from '@helpers/middleware';
 import {ChatType} from './chatType';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
-import {getGuestChatViaFromId, getMid, isMessage, isMessageForVerificationBot} from '@components/chat/utils';
+import {getBubbleTime, getGuestChatViaFromId, getMid, isMessage, isMessageForVerificationBot} from '@components/chat/utils';
 import {canHaveSuggestedPostReplyMarkup} from '@components/chat/bubbleParts/suggestedPostReplyMarkup';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import type {BubbleElementAddons} from '@components/chat/types';
@@ -722,20 +722,19 @@ export default class BubbleGroups {
     return fromId;
   }
 
-  generateGroupMid(message: MyMessage | AdminLog, dateTimestamp: number) {
-    const {date: timestamp} = message;
-    const mid = getMid(message);
+  generateGroupMid(mid: number, timestamp: number, dateTimestamp: number) {
     return this.chat.type === ChatType.Scheduled ? +`${(timestamp * 1000 - dateTimestamp) / 1000}.${+('' + mid).replace('.', '')}` : mid;
   }
 
   createItem(bubble: HTMLElement, message: MyMessage | AdminLog, reverse: boolean) {
     const single = !(message._ === 'message' || (message._ === 'messageService' && message.action && SERVICE_AS_REGULAR.has(message.action._)));
-    const {date: timestamp} = message;
+    // "When online" has no clock, but its marker still identifies its own group.
+    const timestamp = getBubbleTime(message, this.chat.type) ?? message.date;
     const mid = getMid(message) ?? 0;
     const {dateTimestamp} = this.chat.bubbles.getDateForDateContainer(timestamp);
     const item: GroupItem = {
       mid,
-      groupMid: this.generateGroupMid(message, dateTimestamp),
+      groupMid: this.generateGroupMid(mid, timestamp, dateTimestamp),
       fromId: this.getMessageFromId(message),
       bubble,
       timestamp,

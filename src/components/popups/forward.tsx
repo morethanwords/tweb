@@ -171,7 +171,7 @@ export default async function showForwardPopup(
     }
 
     copyTextToClipboard(url);
-    toastNew({langPackKey: 'LinkCopied'});
+    toastNew({langPackKey: username ? 'LinkCopied' : 'LinkCopiedPrivateInfo'});
     onLinkCopied?.();
     handle.hide();
   };

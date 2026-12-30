@@ -3,9 +3,52 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {AppPollsManager} from '@appManagers/appPollsManager';
 import {AppUsersManager} from '@appManagers/appUsersManager';
 import {AppChatsManager} from '@appManagers/appChatsManager';
+import deferred from '@/tests/helpers/deferred';
+import flushTimers from '@/tests/helpers/flushTimers';
 import type {Message, Update, Updates} from '@layer';
 
 const PEER_ID = (2).toPeerId(false);
+
+describe('read time in the message menu', () => {
+  function setup() {
+    const manager = new AppMessagesManager();
+    const profile = {
+      getProfile: vi.fn().mockResolvedValue({pFlags: {}}),
+      getCachedFullUser: vi.fn()
+    };
+    Object.assign(manager, {
+      appPeersManager: {peerId: 1, isBot: () => false, isBroadcast: () => false, isMonoforum: () => false},
+      apiManager: {getAppConfig: () => ({pm_read_date_expire_period: 7 * 86400})},
+      appProfileManager: profile
+    });
+    const message = {
+      _: 'message', peerId: PEER_ID, mid: 10, date: Math.floor(Date.now() / 1000) - 60, pFlags: {out: true}
+    } as Message.message;
+    return {manager, message, profile};
+  }
+
+  it('does not hold the menu up for the profile, even without a cached user', async() => {
+    const {manager, message, profile} = setup();
+    const pending = deferred<{pFlags: {}}>();
+    profile.getProfile.mockReturnValue(pending.promise);
+    const ready = manager.canViewMessageReadParticipants(message);
+    const beforeProfile = await Promise.race([ready, flushTimers(1)]);
+    pending.resolve({pFlags: {}});
+    expect(beforeProfile).toBe(true);
+
+    profile.getCachedFullUser.mockReturnValue({pFlags: {read_dates_private: true}});
+    expect(await manager.canViewMessageReadParticipants(message)).toBe(false);
+  });
+
+  it.each(['voice', 'round'])('requires the recipient to play a %s message even after reading the chat', async(type) => {
+    const {manager, message} = setup();
+    message.media = {_: 'messageMediaDocument', document: {_: 'document', type}} as Message.message['media'];
+    message.pFlags.media_unread = true;
+    expect(await manager.canViewMessageReadParticipants(message)).toBe(false);
+    delete message.pFlags.media_unread;
+    expect(await manager.canViewMessageReadParticipants(message)).toBe(true);
+  });
+});
 
 describe('AppMessagesManager: rating a transcription', () => {
   const makeManager = () => {

@@ -1074,6 +1074,7 @@ export class AppProfileManager extends AppManager {
   public getMentions(
     chatId: ChatId,
     query: string,
+    fromStart: boolean,
     threadId?: number,
     global?: boolean,
     includeGuestBots?: boolean
@@ -1123,7 +1124,7 @@ export class AppProfileManager extends AppManager {
     }
 
     return Promise.all([
-      global ? [] as MyTopPeer[] : this.appUsersManager.getTopPeers('bots_inline').catch(() => [] as MyTopPeer[]),
+      global || !fromStart ? [] as MyTopPeer[] : this.appUsersManager.getTopPeers('bots_inline').catch(() => [] as MyTopPeer[]),
       promise,
       global && this.appUsersManager.getContactsPeerIds(query, false, 'rating', 30),
       includeGuestBots ? this.appUsersManager.getTopPeers('bots_guestchat').catch(() => [] as MyTopPeer[]) : [] as MyTopPeer[]

@@ -36,7 +36,7 @@ export interface ChatSendAsOptions {
 
 export default class ChatSendAs {
   private avatar: ReturnType<typeof avatarNew>;
-  private container: HTMLElement;
+  public readonly container = document.createElement('div');
   private closeBtn: HTMLElement;
   private btnMenu: HTMLElement | undefined;
   private sendAsPeers: {peerId: PeerId, needPremium?: boolean}[];
@@ -63,7 +63,6 @@ export default class ChatSendAs {
   }
 
   private construct() {
-    this.container = document.createElement('div');
     this.container.classList.add('new-message-send-as-container');
     this.container.setAttribute('role', 'button');
     _i18n(this.menuContainer ?? this.container, this.forPaidReaction ? 'SendReactionAsTitle' : 'SendMessageAsTitle', undefined, 'aria-label');

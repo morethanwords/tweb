@@ -14323,11 +14323,17 @@ export class AppMessagesManager extends AppManager {
       return false;
     }
 
+    if(message.pFlags.media_unread && message._ === 'message' && message.media?._ === 'messageMediaDocument') {
+      const type = (message.media.document as MyDocument | undefined)?.type;
+      if(type === 'voice' || type === 'round') return false;
+    }
+
     const appConfig = await this.apiManager.getAppConfig();
     const diff = tsNow(true) - message.date;
     if(peerId.isUser()) {
-      const userFull = await this.appProfileManager.getProfile(peerId.toUserId());
-      return appConfig.pm_read_date_expire_period !== undefined && diff < appConfig.pm_read_date_expire_period && !userFull.pFlags.read_dates_private;
+      return appConfig.pm_read_date_expire_period !== undefined &&
+        diff < appConfig.pm_read_date_expire_period &&
+        !this.appProfileManager.getCachedFullUser(peerId.toUserId())?.pFlags.read_dates_private;
     }
 
     const chat = this.appChatsManager.getChat(peerId.toChatId()) as Chat.chat | Chat.channel;

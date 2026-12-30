@@ -5,7 +5,7 @@ function getBubbleByClassName(element: HTMLElement, className: string) {
   return bubble?.classList.contains(className) ? bubble : undefined;
 }
 
-const getAlbumBubble = (element: HTMLElement) => getBubbleByClassName(element, 'is-album');
+const getGroupedBubble = (element: HTMLElement) => getBubbleByClassName(element, 'is-grouped');
 
 /**
  * A grouped bubble (album, grouped documents) is a single drag unit: its outer bubble carries the
@@ -14,8 +14,8 @@ const getAlbumBubble = (element: HTMLElement) => getBubbleByClassName(element, '
  * a real range.
  */
 export function isSameGroupedSelectionUnit(anchor: HTMLElement, element: HTMLElement) {
-  const bubble = getBubbleByClassName(anchor, 'is-grouped');
-  if(!bubble || bubble !== getBubbleByClassName(element, 'is-grouped')) {
+  const bubble = getGroupedBubble(anchor);
+  if(!bubble || bubble !== getGroupedBubble(element)) {
     return false;
   }
 
@@ -30,8 +30,8 @@ export function expandAlbumSelectionRange(options: {
 }) {
   const {first, last, elements, getGroupedItems} = options;
   const albums = new Map<HTMLElement, HTMLElement[]>();
-  const firstAlbum = getAlbumBubble(first);
-  const lastAlbum = getAlbumBubble(last);
+  const firstAlbum = getGroupedBubble(first);
+  const lastAlbum = getGroupedBubble(last);
   const sharedEndpointAlbum = firstAlbum &&
     firstAlbum === lastAlbum &&
     first.classList.contains('grouped-item') &&
@@ -39,7 +39,7 @@ export function expandAlbumSelectionRange(options: {
     firstAlbum :
     undefined;
   const addAlbum = (element: HTMLElement) => {
-    const album = getAlbumBubble(element);
+    const album = getGroupedBubble(element);
     if(album && album !== sharedEndpointAlbum && !albums.has(album)) {
       const items = getGroupedItems(album);
       if(items.length) {
@@ -60,12 +60,12 @@ export function expandAlbumSelectionRange(options: {
   }
 
   const expanded = elements.filter((element) => {
-    const album = getAlbumBubble(element);
+    const album = getGroupedBubble(element);
     return !album || !albums.has(album);
   });
   albums.forEach((items) => expanded.push(...items));
 
-  return [...new Set(expanded)];
+  return expanded;
 }
 
 export function setAlbumItemsSelection(options: {

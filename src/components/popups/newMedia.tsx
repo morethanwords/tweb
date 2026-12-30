@@ -2578,6 +2578,7 @@ export default function showNewMediaPopup(
       const size = calcImageInBox(params.width ?? 0, params.height ?? 0, MAX_WIDTH, 320);
       params.itemDiv.style.width = size.width + 'px';
       params.itemDiv.style.height = size.height + 'px';
+      params.itemDiv.style.aspectRatio = `${size.width} / ${size.height}`;
 
       mediaContainer.append(params.itemDiv);
       return;
@@ -2881,7 +2882,7 @@ export default function showNewMediaPopup(
       // * gives no valid width (the browser drops a negative one) is not left at the width of its old place
       itemDiv.classList.remove('album-item', 'grouped-item', 'popup-item-stacked', 'is-dragging');
       itemDiv.style.top = itemDiv.style.insetInlineStart = itemDiv.style.transform = '';
-      itemDiv.style.width = itemDiv.style.height = '';
+      itemDiv.style.width = itemDiv.style.height = itemDiv.style.aspectRatio = '';
       resetAlbumItemCorners(itemDiv);
 
       if(shouldCompress(file)) {
@@ -2926,7 +2927,7 @@ export default function showNewMediaPopup(
         albumContainer.append(...sendFileDetails.map((s) => s.itemDiv));
 
         albumContainer.style.setProperty('--album-spacing', ALBUM_SPACING + 'px');
-        prepareAlbum({
+        const {width, height} = prepareAlbum({
           container: albumContainer,
           items: sendFileDetails.map((o) => ({w: o.width ?? 0, h: o.height ?? 0})),
           maxWidth: MAX_WIDTH,
@@ -2934,6 +2935,7 @@ export default function showNewMediaPopup(
           spacing: ALBUM_SPACING
         });
 
+        albumContainer.style.aspectRatio = `${width} / ${height}`;
         mediaContainer.append(albumContainer);
       } else {
         sendFileDetails.forEach((params) => {

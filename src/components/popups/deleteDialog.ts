@@ -1,4 +1,5 @@
 import type {PeerType} from '@appManagers/appPeersManager';
+import isNonSupportBot from '@appManagers/utils/bots/isNonSupportBot';
 import {FormatterArguments, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
@@ -138,7 +139,7 @@ export default async function showDeleteDialogPopup(
     }
     case 'chat': {
       title = 'DeleteChatUser';
-      description = 'AreYouSureDeleteThisChatWithUser';
+      description = 'DeleteChat.HistoryWithUser';
       descriptionArgs = [peerTitleElement];
 
       buttons = [{
@@ -146,6 +147,9 @@ export default async function showDeleteDialogPopup(
         isDanger: true,
         callback: callbackDelete
       }];
+
+      const user = await managers.appUsersManager.getUser(peerId.toUserId());
+      if(isNonSupportBot(user) || user.pFlags.deleted) break;
 
       checkboxes = [{
         text: 'DeleteMessagesOptionAlso',
@@ -159,7 +163,7 @@ export default async function showDeleteDialogPopup(
 
     case 'saved': {
       title = 'DeleteChatUser';
-      description = 'AreYouSureDeleteThisChatSavedMessages';
+      description = 'DeleteChat.AllSavedMessages';
       buttons = [{
         langKey: 'DeleteChatUser',
         isDanger: true,

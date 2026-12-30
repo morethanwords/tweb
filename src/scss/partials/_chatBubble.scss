@@ -430,6 +430,11 @@
       display: none;
     }
 
+    // The last document's selection strip runs under the group check. Keep taps off the native input.
+    > .bubble-select-checkbox .checkbox-box {
+      pointer-events: auto;
+    }
+
     .user-avatar {
       z-index: 2;
     }
@@ -1028,6 +1033,11 @@
   }
 
   .media-container {
+    &-responsive {
+      // The spoiler needs the inline pixel height before the bubble is mounted.
+      height: auto !important;
+    }
+
     &-aspecter {
       position: relative;
       margin: 0 auto;

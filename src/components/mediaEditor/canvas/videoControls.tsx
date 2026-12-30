@@ -134,9 +134,9 @@ const VideoControls: Component<{}> = () => {
   });
 
   createEffect(() => {
-    if(!isVideoAvatarMode) return;
     const lo = mediaState.videoCropStart;
-    const hi = mediaState.videoCropStart + mediaState.videoCropLength;
+    const hi = cropEnd();
+    // Keep the frame reached by trimming even if the clip is widened again.
     if(mediaState.videoThumbnailPosition < lo || mediaState.videoThumbnailPosition > hi) {
       mediaState.videoThumbnailPosition = clamp(mediaState.videoThumbnailPosition, lo, hi);
     }
@@ -454,10 +454,10 @@ const ThumbnailTrack: Component<{
   isDraggingSomething: boolean;
   hidden: boolean;
 }> = (props) => {
-  const {actions, editorState, mediaState, isVideoAvatarMode} = useMediaEditorContext()!;
+  const {actions, editorState, mediaState} = useMediaEditorContext()!;
   const videoDuration = () => editorState.renderingPayload?.media?.video?.duration || 0;
-  const coverMin = () => isVideoAvatarMode ? mediaState.videoCropStart : 0;
-  const coverMax = () => isVideoAvatarMode ? mediaState.videoCropStart + mediaState.videoCropLength : 1;
+  const coverMin = () => mediaState.videoCropStart;
+  const coverMax = () => mediaState.videoCropStart + mediaState.videoCropLength;
 
   const [ghostThumbnailPosition, setGhostThumbnailPosition] = createSignal<number>();
 
@@ -468,13 +468,8 @@ const ThumbnailTrack: Component<{
     return !props.isDraggingSomething && !isDragging() && pos !== undefined && !isNaN(pos);
   });
 
-  // The avatar cover becomes `video_start_ts` and must point inside the trimmed clip.
-  const coverPosition = (e: PointerEvent | MouseEvent | TouchEvent, cropper: HTMLDivElement) => {
-    const pos = getPositionInCropper(e, cropper);
-    return isVideoAvatarMode ?
-      clamp(pos, mediaState.videoCropStart, mediaState.videoCropStart + mediaState.videoCropLength) :
-      pos;
-  };
+  const coverPosition = (e: PointerEvent | MouseEvent | TouchEvent, cropper: HTMLDivElement) =>
+    clamp(getPositionInCropper(e, cropper), coverMin(), coverMax());
 
   const onClick = (e: MouseEvent) => {
     if(!props.cropper) return;
@@ -492,7 +487,7 @@ const ThumbnailTrack: Component<{
       canPreviewFrame = true;
     }, 200);
 
-    const position = getPositionInCropper(e, cropper);
+    const position = coverPosition(e, cropper);
 
     setGhostThumbnailPosition(position);
 

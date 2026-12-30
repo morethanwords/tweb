@@ -9,11 +9,6 @@ import {ChatType} from '@components/chat/chatType';
 import contextMenuController from '@helpers/contextMenuController';
 import {getMiddleware} from '@helpers/middleware';
 
-vi.mock('@helpers/positionMenu', async(importOriginal) => ({
-  ...await importOriginal<typeof import('@helpers/positionMenu')>(),
-  default: () => {}
-}));
-
 const CHAT_PEER_ID = (1).toPeerId(false);
 const FIRST_PEER_ID = (2).toPeerId(false);
 const SECOND_PEER_ID = (3).toPeerId(false);

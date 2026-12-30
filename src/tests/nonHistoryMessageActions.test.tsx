@@ -3,16 +3,19 @@ import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import {makeMessageContextMenuButtons} from '@/tests/helpers/messageContextMenu';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {installLocalStrings} from '@/tests/helpers/localLangPack';
+import mediaSizes from '@helpers/mediaSizes';
 import {ChatType, translatesMessage} from '@components/chat/chatType';
 import ChatInput from '@components/chat/input';
 import PaidMessagesInterceptor, {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import ChatContextMenu from '@components/chat/contextMenu';
 import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-import type {Message, MessageMedia} from '@layer';
+import type {Document, Message, MessageMedia} from '@layer';
 
-const openTranslatePopup = vi.hoisted(() => vi.fn());
+const {openTranslatePopup, confirm} = vi.hoisted(() => ({openTranslatePopup: vi.fn(), confirm: vi.fn()}));
 vi.mock('@components/popups/translate', () => ({openTranslatePopup}));
+vi.mock('@components/confirmationPopup', () => ({default: confirm}));
 
 const CHANNEL_ID = (5 as ChatId).toPeerId(true);
 
@@ -98,6 +101,64 @@ describe('the menu of a scheduled message: its id is its queue\'s own, under it 
     expect(await offered(ChatType.Chat)).toBe(true);
     expect(await offered(ChatType.Scheduled)).toBe(false);
   });
+});
+
+function pollMenu(managers: object) {
+  const menu = new ChatContextMenu({type: ChatType.Chat, input: {messageInput: document.createElement('div')}, selection: {isSelecting: false}} as any, managers as any) as any;
+  menu.setButtons();
+  return {menu, stop: menu.buttons.find((button: {icon: string}) => button.icon === 'stop')};
+}
+
+test('stopping a poll can be cancelled and keeps the selected message until confirmed', async() => {
+  const stopPoll = vi.fn();
+  const {menu, stop} = pollMenu({appPollsManager: {stopPoll}});
+  const selected = menu.message = makeMessage(ChatType.Chat, {_: 'messageMediaPoll', poll: {_: 'poll', pFlags: {}}} as any);
+  confirm.mockRejectedValueOnce(undefined);
+  await stop.onClick();
+  expect(stopPoll).not.toHaveBeenCalled();
+  confirm.mockResolvedValueOnce(undefined);
+  const stopping = stop.onClick();
+  menu.message = undefined;
+  await stopping;
+  expect(stopPoll).toHaveBeenCalledExactlyOnceWith(selected);
+});
+
+test('the reused stop action follows the poll kind at every width', async() => {
+  installLocalStrings();
+  const managers = {appMessagesManager: {canEditMessage: async() => true}};
+  const {menu, stop} = pollMenu(managers);
+  const wasMobile = mediaSizes.isMobile;
+  try {
+    for(const [mobile, quiz, label, title] of [
+      [true, true, 'Stop Quiz', 'Chat.Quiz.Stop.Confirm.Header'],
+      [true, false, 'Stop Poll', 'Chat.Poll.Stop.Confirm.Header'],
+      [false, true, 'Stop Quiz', 'Chat.Quiz.Stop.Confirm.Header'],
+      [false, false, 'Stop Poll', 'Chat.Poll.Stop.Confirm.Header']
+    ] as const) {
+      mediaSizes.isMobile = mobile;
+      menu.message = makeMessage(ChatType.Chat, {_: 'messageMediaPoll', poll: {_: 'poll', pFlags: {quiz}}} as any);
+      expect(await stop.verify()).toBe(true);
+      expect(stop.textElement?.textContent).toBe(label);
+      confirm.mockRejectedValueOnce(undefined);
+      await stop.onClick!(new MouseEvent('click'));
+      expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({titleLangKey: title}));
+      expect(confirm.mock.lastCall![0].noHeader).toBeFalsy();
+    }
+  } finally {
+    mediaSizes.isMobile = wasMobile;
+  }
+});
+
+test('content protection prevents adding a GIF but still lets me remove one I already saved', async() => {
+  const gif = {_: 'document', type: 'gif', id: '123'} as Document.document;
+  const message = makeMessage(ChatType.Chat, {_: 'messageMediaDocument', document: gif});
+  const buttons = (noForwards: boolean, saved: boolean) => makeMessageContextMenuButtons(message, {
+    noForwards,
+    managers: {acknowledged: {appGifsManager: {getGifs: async() => ({cached: true, result: saved ? [gif] : []})}}}
+  });
+  expect(await buttons(false, false).get('SaveToGIFs')!.verify()).toBe(true);
+  expect(await buttons(true, false).get('SaveToGIFs')!.verify()).toBe(false);
+  expect(await buttons(true, true).get('Message.Context.RemoveGif')!.verify()).toBe(true);
 });
 
 const OTHER_ID = (8 as ChatId).toPeerId(true);

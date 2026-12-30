@@ -54,6 +54,7 @@ describe('what is copied', () => {
   async function copy(messages: Message.message[], isSelecting: boolean) {
     const menu = makeMenu(false);
     menu.chat.selection = {isSelecting, getSelectedMessages: async() => messages};
+    menu.chat.bubbles = {getMountedBubble: async(): Promise<undefined> => undefined};
     Object.assign(menu, {message: messages[0], groupedMessages: messages[0].grouped_id ? messages : undefined, isSelected: true, noForwards: false});
     menu.selectedMessagesText = await menu.getSelectedMessagesText();
     menu.setButtons();

@@ -224,18 +224,18 @@ describe('chat album drag selection', () => {
     })).toEqual([firstItem, secondItem, thirdItem]);
   });
 
-  it('does not expand grouped bubbles that are not albums', () => {
+  it('expands grouped files as an album', () => {
     const text = document.createElement('div');
     text.classList.add('bubble');
-    const {album, firstItem, secondItem, thirdItem} = createAlbum();
-    album.classList.remove('is-album');
+    const {album: files, firstItem, secondItem, thirdItem} = createAlbum();
+    files.classList.replace('is-album', 'is-multiple-documents');
 
     expect(expandAlbumSelectionRange({
       first: text,
-      last: firstItem,
-      elements: [album],
+      last: secondItem,
+      elements: [text, firstItem, secondItem],
       getGroupedItems: () => [firstItem, secondItem, thirdItem]
-    })).toEqual([album]);
+    })).toEqual([text, firstItem, secondItem, thirdItem]);
   });
 
   it('treats an album and its items as one drag unit', () => {
@@ -285,6 +285,61 @@ describe('chat album drag selection', () => {
 });
 
 describe('chat album pointer drag selection', () => {
+  /** The same message with files in place of photos; returns what a pointer hits over `items` */
+  const makeFiles = (album: HTMLElement, ...items: HTMLElement[]) => {
+    album.classList.replace('is-album', 'is-multiple-documents');
+    return items.map((item) => {
+      const field = item.appendChild(document.createElement('div'));
+      field.className = 'document-selection';
+      return field;
+    });
+  };
+
+  it.each([
+    [false, false, [104, 105]],
+    [true, false, [102, 104, 105]],
+    [true, true, [102]]
+  ] as const)('shortens a range over files (prior selection: %s, deselecting: %s)', async(preselected, deselecting, expected) => {
+    const {album, secondItem, thirdItem, text, documentBubble, selection, drag} = createInteractionHarness();
+    album.classList.replace('is-album', 'is-multiple-documents');
+    if(preselected) selection.toggleByElement(secondItem);
+    if(deselecting) {
+      selection.toggleByElement(documentBubble);
+      selection.toggleByElement(text);
+    }
+
+    await drag(documentBubble, text, thirdItem, secondItem, text);
+    expect(selection.getSelectedMids()).toEqual(expected);
+  });
+
+  it('takes all the files of a message the drag started in or came to, as on Desktop and iOS', async() => {
+    for(const [from, to] of [[1, 0], [0, 1]]) {
+      const {album, secondItem, text, selection, drag} = createInteractionHarness();
+      const [field] = makeFiles(album, secondItem);
+      const ends = [secondItem, text];
+      await drag(...[ends[from], ends[to]].map((element) => element === secondItem ? field : element));
+      expect(selection.getSelectedMids()).toEqual([101, 102, 103, 104]);
+      document.body.replaceChildren();
+    }
+  });
+
+  it('retracts a whole photo album without losing an earlier selection inside it', async() => {
+    const {secondItem, thirdItem, text, documentBubble, selection, drag} = createInteractionHarness();
+    selection.toggleByElement(secondItem);
+    await drag(documentBubble, text, thirdItem, text);
+    expect(selection.getSelectedMids()).toEqual([102, 104, 105]);
+  });
+
+  it.each([0, 1])('starts a new range on the pressed file only after moving %i rows', (offset) => {
+    const {album, secondItem, thirdItem, selection} = createInteractionHarness();
+    const fields = makeFiles(album, secondItem, thirdItem);
+
+    fields[0].dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+    fields[offset].dispatchEvent(new MouseEvent('mousemove', {bubbles: true}));
+    document.dispatchEvent(new MouseEvent('mouseup'));
+    expect(selection.getSelectedMids()).toEqual(offset ? [102, 103] : []);
+  });
+
   it('selects album to text and deselects text to album', async() => {
     const {album, text, selection, drag} = createInteractionHarness();
 

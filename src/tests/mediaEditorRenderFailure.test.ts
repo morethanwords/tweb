@@ -1,5 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {afterEach, expect, test, vi} from 'vitest';
+import {afterEach, expect, onTestFinished, test, vi} from 'vitest';
+import {createRoot} from 'solid-js';
+import * as editorContext from '@components/mediaEditor/context';
 import pause from '@helpers/schedulers/pause';
 
 const mocks = vi.hoisted(() => ({
@@ -162,6 +164,44 @@ test('a photo\'s render that is done lets go of them too', async() => {
 
   await expect(result.getResult()).resolves.toMatchObject({hasSound: false});
   expectAllLetGo();
+});
+
+test.each([
+  {choice: 'default', position: undefined, expected: 0.25},
+  {choice: 'excluded zero', position: 0, expected: 0.25},
+  {choice: 'chosen', position: 0.5, expected: 0.5},
+  {choice: 'excluded end', position: 1, expected: 0.75 - 1 / 30}
+])('a trimmed video uses the $choice cover frame', async({position, expected}) => {
+  const {createContextValue} = await vi.importActual<typeof editorContext>('@components/mediaEditor/context');
+  const context = createRoot((dispose) => {
+    onTestFinished(dispose);
+    return createContextValue({mediaType: 'video', getMediaBlob: async() => new Blob(['video']), dontCreatePreview: true} as any);
+  });
+  context.mediaState.videoMuted = true;
+  context.mediaState.videoCropStart = 0.25;
+  context.mediaState.videoCropLength = 0.5;
+  if(position !== undefined) context.mediaState.videoThumbnailPosition = position;
+  vi.spyOn(editorContext, 'useMediaEditorContext').mockReturnValue(context);
+
+  const video = makeVideo();
+  video.play.mockImplementation(async() => {
+    video.currentTime = video.duration;
+  });
+  const covers: number[] = [];
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({drawImage: () => covers.push(video.currentTime)} as any);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(callback => callback(new Blob()));
+
+  const result = await renderToActualVideo({
+    ...frameInputs(),
+    scaledLayers: [],
+    renderingPayload: {media: {video, width: 100, height: 100}} as any,
+    hasAnimatedStickers: false,
+    imageCanvasGL: {bindTexture: vi.fn(), texSubImage2D: vi.fn()} as any,
+    drawToImageCanvas: vi.fn()
+  });
+
+  await result.getResult();
+  expect(covers).toEqual([expected]);
 });
 
 test('a video\'s sticker that cannot be played lets go of the encoder, the players, the window and the video', async() => {

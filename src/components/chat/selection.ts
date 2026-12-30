@@ -234,9 +234,8 @@ export class AppSelection extends EventListenerBase<{
     const {clientX: startX, clientY: startY} = e;
     const seen = new Map<string, HTMLElement>();
     let selecting: boolean;
-    let dragAnchor: HTMLElement;
-
-    let firstTarget = element;
+    let firstTarget = this.selectDragRange ? this.getElementFromTarget(e.target as HTMLElement) : element;
+    let lastTarget: HTMLElement;
 
     const processElement = (element: HTMLElement, checkBetween = true) => {
       const key = this.getKeyFromElement(element);
@@ -250,17 +249,12 @@ export class AppSelection extends EventListenerBase<{
         return;
       }
 
-      if(dragAnchor && this.isSameSelectionUnit(dragAnchor, element)) {
-        return;
-      }
-
       const isSelected = this.isElementShouldBeSelected(element);
       if(selecting === undefined) {
         selecting = !isSelected;
       }
 
       seen.set(key, element);
-      dragAnchor ??= element;
 
       if((selecting && !isSelected) || (!selecting && isSelected)) {
         const seenLength = seen.size;
@@ -318,13 +312,30 @@ export class AppSelection extends EventListenerBase<{
         release = this.holdTextSelection(activeDocument);
       }
 
-      processElement(element);
+      if(!this.selectDragRange) {
+        processElement(element);
+        return;
+      }
+
+      if(element === lastTarget || this.getKeyFromElement(element) === undefined) return;
+      if(!isInDOM(firstTarget) || this.getKeyFromElement(firstTarget) === undefined) {
+        firstTarget = element;
+        seen.clear();
+      }
+
+      const end = isSameGroupedSelectionUnit(firstTarget, element) ? firstTarget : element;
+      if(end === lastTarget) return;
+      lastTarget = end;
+      selecting ??= !this.isElementShouldBeSelected(firstTarget);
+      if(firstTarget !== end || this.length() || seen.size) {
+        this.selectDragRange(firstTarget, end, selecting, seen);
+      }
     };
 
     const onMouseUp = (e: MouseEvent) => {
       release?.();
 
-      if(seen.size) {
+      if(lastTarget || seen.size) {
         // * the click that ends a drag has to be swallowed, or whoever listens for it acts on the
         // * element the press started on - and toggles back what the drag has just done
         swallowNextClick(activeWindow);
@@ -340,9 +351,7 @@ export class AppSelection extends EventListenerBase<{
     this.listenerSetter.add(activeDocument)('mouseup', onMouseUp, documentListenerOptions);
   };
 
-  protected isSameSelectionUnit(anchor: HTMLElement, element: HTMLElement) {
-    return false;
-  }
+  protected selectDragRange?(first: HTMLElement, last: HTMLElement, selecting: boolean, changed: Map<string, HTMLElement>): void;
 
   protected getKeyFromElement(element: HTMLElement): string | undefined {
     const mid = element.dataset.mid ? +element.dataset.mid : 0;
@@ -361,15 +370,17 @@ export class AppSelection extends EventListenerBase<{
     this.selectedMids.clear();
   }
 
-  protected getElementsBetween(first: HTMLElement, last: HTMLElement) {
+  protected getElementsBetween(first: HTMLElement, last: HTMLElement, isHigher?: boolean) {
     if(first === last) {
       return [];
     }
 
-    const firstRect = first.getBoundingClientRect();
-    const lastRect = last.getBoundingClientRect();
-    const difference = (firstRect.top - lastRect.top) || (firstRect.left - lastRect.left) * (I18n.getIsRTL() ? -1 : 1);
-    const isHigher = difference < 0;
+    if(isHigher === undefined) {
+      const firstRect = first.getBoundingClientRect();
+      const lastRect = last.getBoundingClientRect();
+      const difference = (firstRect.top - lastRect.top) || (firstRect.left - lastRect.left) * (I18n.getIsRTL() ? -1 : 1);
+      isHigher = difference < 0;
+    }
 
     const parent = findUpClassName(first, this.lookupBetweenParentClassName);
     if(!parent) {
@@ -921,23 +932,31 @@ export default class ChatSelection extends AppSelection {
     });
   }
 
-  protected isSameSelectionUnit(anchor: HTMLElement, element: HTMLElement) {
-    return isSameGroupedSelectionUnit(anchor, element);
-  }
-
-  protected getElementsBetween(first: HTMLElement, last: HTMLElement) {
-    const elements = super.getElementsBetween(first, last);
-    if(first === last) {
-      // * there is no range yet — expanding the endpoints here would pull in the whole album
-      return elements;
-    }
-
-    return expandAlbumSelectionRange({
+  protected selectDragRange(first: HTMLElement, last: HTMLElement, selecting: boolean, changed: Map<string, HTMLElement>) {
+    // Chat rows and the files inside them follow DOM order even in RTL. Reading their bounds here
+    // would force layout after the previous move changed the checkboxes.
+    const firstIsHigher = !!(first.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const range = new Set(expandAlbumSelectionRange({
       first,
       last,
-      elements,
+      elements: [first, ...this.getElementsBetween(first, last, firstIsHigher), last],
       getGroupedItems: (bubble) => this.bubbles.getBubbleGroupedItems(bubble)
-    });
+    }));
+
+    // Only undo changes made by this drag. A message in the range may already have been selected.
+    for(const [key, element] of changed) {
+      if(!range.has(element)) {
+        changed.delete(key);
+        if(isInDOM(element)) this.toggleByElement(element, !selecting);
+      }
+    }
+
+    for(const element of range) {
+      const key = this.getKeyFromElement(element);
+      if(key === undefined || changed.has(key) || this.isElementShouldBeSelected(element) === selecting) continue;
+      this.toggleByElement(element, selecting);
+      changed.set(key, element);
+    }
   }
 
   public appendCheckbox(bubble: HTMLElement, checkboxField: CheckboxField) {

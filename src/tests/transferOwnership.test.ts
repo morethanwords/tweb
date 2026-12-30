@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
+import lang from '@/lang';
 import deferred from '@/tests/helpers/deferred';
 import type {PopupPeerButton, PopupPeerOptions} from '@components/popups/peer';
 
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   toastNew: vi.fn(),
   openSettingsDeepLink: vi.fn(async() => true),
   managers: {
+    appUsersManager: {getUser: async() => ({_: 'user', pFlags: {}})},
     appChatsManager: {
       editCreator: vi.fn(),
       getFutureCreatorAfterLeave: vi.fn(),
@@ -240,6 +242,25 @@ describe('closing the password field', () => {
     await expect(promise).resolves.toBe(false);
     expect(appChatsManager.editCreator).toHaveBeenCalledTimes(1);
   });
+});
+
+test.each([
+  ['chat', true],
+  ['saved', undefined],
+  ['chat', false]
+] as const)('deleting the whole history (%s, revoke %s)', async(type, revoke) => {
+  const peerId = USER_ID.toPeerId(false);
+  const {flushHistory} = mocks.managers.appMessagesManager;
+  await showDeleteDialogPopup(peerId, type);
+  const popup = mocks.popups[0];
+  const description = (options: PopupPeerOptions) => lang[options.descriptionLangKey as keyof typeof lang];
+  if(type === 'chat') expect(popup.options.checkboxes[0].text).toBe('DeleteMessagesOptionAlso');
+  expect(description(popup.options)).toContain(type === 'chat' ? 'all message history with %1$s' : 'all your saved messages');
+  expect(description(popup.options)).toContain('This action cannot be undone.');
+  expect(flushHistory).not.toHaveBeenCalled();
+  await click(popup, 'DeleteChatUser', revoke ? new Set(['DeleteMessagesOptionAlso']) : undefined);
+  expect(mocks.popups).toHaveLength(1);
+  expect(flushHistory).toHaveBeenCalledExactlyOnceWith({peerId, justClear: false, revoke});
 });
 
 describe('the owner leaving', () => {

@@ -37,7 +37,7 @@ export type RichMediaUploadSession = {
   cancel: (fileName: string) => void
 };
 
-const isRowItem = (item: RichMediaUploadTaskItem) => item.type === 'audio' || item.type === 'document';
+const isRowItem = (item: Pick<RichMediaUploadTaskItem, 'type'>) => item.type === 'audio' || item.type === 'document';
 
 export type RichMediaUploadServices = {
   capture: () => RichMediaUploadSession,
@@ -327,7 +327,7 @@ export default class RichMediaUploads {
     }
     // the item is what gets replaced, so typing elsewhere meanwhile does not make its place stale
     const findItem = itemAction && editor.trackRichMediaItem(itemAction.from, itemAction.activeIndex);
-    const entries = await Promise.all(files.map(async(inputFile) => {
+    const selected = await Promise.all(files.map(async(inputFile) => {
       const file = normalizeRichMessageMediaFile(inputFile);
       const mimeType = getFileMimeType(file);
       let type = getRichMessageMediaFileType(mimeType, file.name, asFile);
@@ -338,9 +338,10 @@ export default class RichMediaUploads {
       return {file, mimeType, type};
     }));
     if(!isCurrent()) return false;
-    if(itemAction && entries.some(({type}) => type !== 'photo' && type !== 'video')) {
-      toastNew({langPackKey: 'RichMessage.Error.UnsupportedContent'});
-      return false;
+    const entries = itemAction ? selected.filter((item) => !isRowItem(item)) : selected;
+    if(entries.length !== selected.length) {
+      toastNew({langPackKey: 'RichMessage.Error.MediaInvalidFile'});
+      if(!entries.length) return false;
     }
 
     const allowed = await session.authorize(entries.map(({file, type}) => ({file, asFile: type === 'document'})));

@@ -97,7 +97,7 @@ export default async function showPinMessagePopup(
         checkboxes.push({
           text: 'PinAlsoFor',
           textArgs: [await wrapPeerTitle({peerId})],
-          checked: true
+          checked: false
         });
       }
     }
