@@ -1,6 +1,8 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import deferred from '@/tests/helpers/deferred';
+import settled from '@/tests/helpers/settled';
+import idle from '@helpers/idleController';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import makeSilentLogger from '@/tests/helpers/silentLogger';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
@@ -76,6 +78,41 @@ describe('a notification being built', () => {
     accountNumber: 1,
     showPreview: false,
     isOtherTabActive: false
+  });
+
+  test('focus from a message notification waits for its chat to open before allowing reads', async() => {
+    const {manager, notify} = setup();
+    notify.mockRestore();
+    manager.stopped = false;
+    manager.notificationsUiSupport = true;
+    manager.appSettings = {notifications: {desktop: true}};
+    vi.spyOn(manager, 'clear').mockImplementation(() => {});
+    vi.spyOn(manager, 'addPendingNotification').mockImplementation(() => {});
+    vi.stubGlobal('Notification', class {
+      static permission = 'granted';
+      close() {}
+    });
+    const opened = deferred();
+    const setInnerPeer = vi.fn(() => opened.promise);
+    const {appImManager} = hotReloadGuard;
+    const wasIdle = idle.isIdle;
+    try {
+      hotReloadGuard.appImManager = {setInnerPeer, leaveRecording: (open: () => unknown) => open()} as any;
+      mocks.imageDeferred!.resolve('image');
+      await build(manager);
+      idle.isIdle = true;
+      const read = idle.getFocusPromise();
+      vi.spyOn(window, 'focus').mockImplementation(() => idle.isIdle = false);
+      manager.notificationsShown.msg_1_5_7.onclick();
+      expect(setInnerPeer).toHaveBeenCalledOnce();
+      expect(await settled(read)).toBe(false);
+      opened.resolve();
+      expect(await settled(read)).toBe(true);
+    } finally {
+      opened.resolve();
+      idle.isIdle = wasIdle;
+      hotReloadGuard.appImManager = appImManager;
+    }
   });
 
   test('is not shown when its message is read meanwhile', async() => {

@@ -12,6 +12,7 @@ import IS_VIBRATE_SUPPORTED from '@environment/vibrateSupport';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
 import noop from '@helpers/noop';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import tsNow from '@helpers/tsNow';
 import {User} from '@layer';
 import I18n, {FormatterArguments, LangPackKey} from '@lib/langPack';
@@ -62,7 +63,7 @@ export type NotifyOptions = Partial<{
   title: string;
   message: string;
   silent: boolean;
-  onclick: () => void;
+  onclick: () => unknown;
   noIncrement: boolean;
   noSound: boolean;
   /** the message was read while the notification was built: nothing is shown, or what is shown is closed */
@@ -122,6 +123,8 @@ function getKeyAccountNumber(key: string) {
 }
 
 const NOTIFICATION_HIDE_DELAY = 8000;
+// As on iOS, a notification that never opens (e.g. waiting for dialogs) must not hold reads indefinitely.
+const NOTIFICATION_OPEN_TIMEOUT = 15_000;
 // * not 0: Firefox lets a sound of no volume play where it refuses one that can be heard
 const PROBE_VOLUME = 0.001;
 
@@ -329,9 +332,18 @@ export class UiNotificationsManager {
       this.topMessagesDeferred.resolve();
     });
 
-    webPushApiManager.addEventListener('push_notification_click', (data) => {
-      this.onPushClick(data).catch((err) => this.log.error('Could not open notification', err));
-    });
+    webPushApiManager.addEventListener('push_notification_click', (data) => this.openNotification(() => this.onPushClick(data)));
+  }
+
+  private async openNotification(open: () => unknown) {
+    const release = idleController.holdFocus();
+    try {
+      await withTimeout(Promise.resolve(open()), NOTIFICATION_OPEN_TIMEOUT);
+    } catch(err) {
+      this.log.error('Could not open notification', err);
+    } finally {
+      release();
+    }
   }
 
   private async onPushClick(data: PushNotificationObject) {
@@ -543,11 +555,11 @@ export class UiNotificationsManager {
     const monoforumThreadId = await getDirectMessagesThreadId(account.managers, peerId, message);
 
     const opensMessage = opensAtMessage(message, isBroadcast, isScheduled);
-    notification.onclick = () => {
-      this.openForAccount(accountNumber, () => {
-        this.openChat({peerId, threadId, monoforumThreadId}, () => hotReloadGuard.appImManager.setInnerPeer({peerId, lastMsgId: opensMessage ? mid : undefined, threadId, monoforumThreadId}));
-      });
-    };
+    notification.onclick = () => this.openForAccount(accountNumber, () =>
+      this.openChat({peerId, threadId, monoforumThreadId}, () => hotReloadGuard.appImManager.setInnerPeer({
+        peerId, lastMsgId: opensMessage ? mid : undefined, threadId, monoforumThreadId
+      }))
+    );
 
     notification.message = notificationMessage;
     notification.key = `msg_${accountNumber}_${peerId}_${mid}`;
@@ -1003,12 +1015,6 @@ export class UiNotificationsManager {
     }
 
     const tag = data.tag ? getNotificationTag(pushData.accountNumber, data.tag) : '';
-    const onClick = () => {
-      appNavigationController.focus();
-      this.clear(pushData.accountNumber);
-      data.onclick?.();
-    };
-
     let notification: MyNotification | undefined;
     // * closed while the service worker is waited for too (`closeShown`): by a lock, a switch
     const isCancelled = () => !this.notificationsShown[key] || !!data.isCancelled?.();
@@ -1081,7 +1087,11 @@ export class UiNotificationsManager {
 
     shownNotification.onclick = () => {
       shownNotification.close();
-      onClick();
+      this.openNotification(() => {
+        appNavigationController.focus();
+        this.clear(pushData.accountNumber);
+        return data.onclick?.();
+      });
     };
     shownNotification.onclose = () => {
       this.log('notification onclose');

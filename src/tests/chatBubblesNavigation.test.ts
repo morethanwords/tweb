@@ -1249,6 +1249,28 @@ describe('chat unread read guards', () => {
   });
 
   describe('a message seen reads the chat', () => {
+    test('returning through another chat’s notification leaves the previous chat unread until it is shown again', async() => {
+      const {harness, readHistory, see, focus} = makeHarness();
+      const {chat} = harness;
+      chat.isMainChat = true;
+      chat.appImManager = {chat};
+      see(5);
+      const [bubble] = harness.observer.observe.mock.calls[0];
+      chat.appImManager.chat = {peerId: 20};
+      focus();
+      await pause(0);
+
+      expect(readHistory).not.toHaveBeenCalled();
+      expect(harness.observer.observe).toHaveBeenCalledTimes(2);
+      expect(harness.unreaded.get(bubble)).toBe(5);
+
+      chat.appImManager.chat = chat;
+      harness.onUnreadedInViewport('history', bubble, 5);
+      focus();
+      await pause(0);
+      expect(readHistory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({peerId: PEER_ID, maxId: 5}));
+    });
+
     test('a mention seen in a message of the group the supergroup came from is read in that group', async() => {
       const {harness, messages, readMessages, focus} = makeHarness();
       const groupPeerId = (77 as ChatId).toPeerId(true);

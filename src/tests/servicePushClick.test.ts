@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test, vi} from 'vitest';
+import deferred from '@/tests/helpers/deferred';
 import pause from '@helpers/schedulers/pause';
 import {APP_URL, deliverPush} from '@/tests/helpers/servicePush';
 
@@ -76,6 +77,21 @@ const ping = (source?: any) => onPing({
 } as any, source);
 
 describe('a notification click', () => {
+  test('the tab takes the click before focus can mark its previous chat read', async() => {
+    const client = await onlyTab();
+    const delivered = deferred();
+    mocks.invokeVoid.mockReturnValueOnce(delivered.promise);
+    const handled = click({accountNumber: 2, custom: {peerId: '5', msg_id: '9'}});
+    try {
+      await vi.waitFor(() => expect(mocks.invokeVoid).toHaveBeenCalledOnce());
+      expect(client.focus).not.toHaveBeenCalled();
+    } finally {
+      delivered.resolve();
+      await handled;
+    }
+    expect(client.focus).toHaveBeenCalledOnce();
+  });
+
   test('a locked tab gets focus but only takes the click once it has unlocked', async() => {
     const client = tab();
     (window as any).clients = {matchAll: async() => [client]};

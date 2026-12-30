@@ -341,18 +341,18 @@ function onNotificationClick(event: NotificationEvent) {
         continue;
       }
 
-      const focused = Promise.resolve(client.focus()).catch((err) => log.error('Could not focus notification window', err));
       if(isLocked) {
         pendingNotification = data;
-        return focused;
+      } else {
+        // The tab holds reads as soon as it receives the click, before focus wakes its previous chat.
+        // A loading tab tells its account before it listens for clicks: its first ping takes the click then.
+        await serviceMessagePort.invoke('pushClick', data, undefined, client, undefined, 1000).catch((err: ApiError) => {
+          if(err?.type !== 'TIMEOUT' && clickId === lastClickId) pendingNotification = data;
+        });
+        if(clickId !== lastClickId) return;
       }
 
-      // A loading tab tells its account before it listens for clicks: its first ping takes the click then.
-      // * the timeout: a window that never answers must not hold the event, and the worker with it, to the browser's limit
-      const delivered = serviceMessagePort.invoke('pushClick', data, undefined, client, undefined, 1000).catch((err: ApiError) => {
-        if(err?.type !== 'TIMEOUT' && clickId === lastClickId) pendingNotification = data;
-      });
-      return Promise.all([focused, delivered]);
+      return Promise.resolve(client.focus()).catch((err) => log.error('Could not focus notification window', err));
     }
 
     pendingNotification = data;

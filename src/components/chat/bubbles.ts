@@ -3913,16 +3913,9 @@ export default class ChatBubbles {
 
   private onUnreadedInViewport(type: 'history' | 'content', target: HTMLElement, mid: number) {
     if(this.chat.isCovered) return;
-    let {unreadedSeen, unreadedObserverCallback, unreaded} = this;
-    if(type === 'content') {
-      unreadedSeen = this.unreadedContentSeen;
-      unreadedObserverCallback = this.unreadedContentObserverCallback;
-      unreaded = this.unreadedContent;
-    }
-
-    unreadedSeen.add(mid);
-    this.observer.unobserve(target, unreadedObserverCallback);
-    unreaded.delete(target);
+    const history = type === 'history';
+    (history ? this.unreadedSeen : this.unreadedContentSeen).add(mid);
+    this.observer.unobserve(target, history ? this.unreadedObserverCallback : this.unreadedContentObserverCallback);
     this.readUnreaded(type);
   }
 
@@ -3941,6 +3934,17 @@ export default class ChatBubbles {
     const middleware = this.getMiddleware();
     const readPromise: Promise<void> = idleController.getFocusPromise().then(async() => {
       if(!middleware() || this.isUnreadedChatChanged()) return;
+      if(this.chat.isMainChat && this.chat.appImManager.chat !== this.chat) {
+        // A notification can put another chat on top while we wait. Check the original targets again on Back.
+        const unreaded = type === 'history' ? this.unreaded : this.unreadedContent;
+        for(const [target, mid] of unreaded) {
+          if(this[unreadedSeenKey].has(mid)) this.setUnreadObserver(type, target, mid);
+        }
+        this[unreadedSeenKey].clear();
+        this[readPromiseKey] = undefined;
+        return;
+      }
+
       const {peerId, threadId, monoforumThreadId} = this.chat;
 
       let callback: () => Promise<any>;
@@ -3961,7 +3965,8 @@ export default class ChatBubbles {
 
         this.unreaded.forEach((mid, target) => {
           if(mid <= maxId) {
-            this.onUnreadedInViewport('history', target, mid);
+            this.observer.unobserve(target, this.unreadedObserverCallback);
+            this.unreaded.delete(target);
           }
         });
 
@@ -3971,6 +3976,9 @@ export default class ChatBubbles {
 
         callback = () => this.managers.appMessagesManager.readHistory({peerId, maxId, threadId, monoforumThreadId});
       } else {
+        for(const [target, mid] of this.unreadedContent) {
+          if(this.unreadedContentSeen.has(mid)) this.unreadedContent.delete(target);
+        }
         // * by the message's own chat: a supergroup shows those of the group it came from, which has ids of its own
         const readContents = new Map<PeerId, number[]>();
         for(const mid of this.unreadedContentSeen) {
