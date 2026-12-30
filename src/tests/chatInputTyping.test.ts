@@ -3,7 +3,9 @@ import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
 import {ChatType} from '@components/chat/chatType';
+import EventListenerBase from '@helpers/eventListenerBase';
 import noop from '@helpers/noop';
+import {installLocalStrings} from '@/tests/helpers/localLangPack';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
@@ -12,7 +14,7 @@ const NOON = new Date(2026, 5, 15, 12).getTime();
 beforeEach(() => {vi.useFakeTimers({now: NOON});});
 afterEach(() => {vi.useRealTimers();});
 
-describe('the typing status sent while a message is written', () => {
+describe('typing in the message field', () => {
   function setup(fields: object = {}, type = ChatType.Chat) {
     const setTyping = vi.fn();
     const field = document.createElement('div');
@@ -34,8 +36,60 @@ describe('the typing status sent while a message is written', () => {
       input.onMessageInput({chatInputEditorUserInput: true} as any);
     };
     const sent = () => setTyping.mock.calls.map(([, action]) => action._);
-    return {write, sent, setTyping};
+    return {input, write, sent, setTyping};
   }
+
+  async function openBotKeyboard(persistent = false) {
+    installLocalStrings();
+    const {input, write} = setup({chatInput: document.createElement('div'), emoticonsDropdown: undefined});
+    Object.assign(input.chat, {
+      appImManager: Object.assign(new EventListenerBase(), {chat: input.chat}),
+      isBot: true,
+      appState: {},
+      setAppState: vi.fn(),
+      historyStorage: {
+        key: 'history_42',
+        replyMarkup: {
+          _: 'replyKeyboardMarkup', mid: 77, pFlags: {persistent},
+          rows: [{_: 'keyboardButtonRow', buttons: [{_: 'keyboardButton', text: 'Menu', type: {_: 'buttonTypeDefault'}}]}]
+        }
+      }
+    });
+    input['constructReplyMarkup']();
+    onTestFinished(() => {
+      input.listenerSetter.removeAll();
+      input['middlewareHelper'].destroy();
+    });
+    const keyboard = input['replyKeyboard'];
+    keyboard.setPeer(input.chat.peerId);
+    await keyboard.autoShow(false);
+    expect(keyboard.isActive()).toBe(true);
+    expect(keyboard.isPermanent()).toBe(persistent);
+    return {input, keyboard, write};
+  }
+
+  test.each([false, true])('the first typed text closes the visible bot keyboard (persistent: %s)', async(persistent) => {
+    const {input, keyboard, write} = await openBotKeyboard(persistent);
+    write('A');
+    expect(keyboard.isActive()).toBe(false);
+    expect(input.chat.setAppState).toHaveBeenCalledWith('closedReplyKeyboards', 'history_42', 77);
+  });
+
+  test.each([false, true])('the keyboard can be brought back while typing (persistent: %s)', async(persistent) => {
+    const {input, keyboard, write} = await openBotKeyboard(persistent);
+    write('A');
+    const button = input['btnToggleReplyMarkup'];
+    expect(button.classList.contains('hide')).toBe(false);
+    expect(button.classList.contains('show')).toBe(true);
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(keyboard.isActive()).toBe(true);
+    write('AB');
+    expect(keyboard.isActive()).toBe(true);
+    write('');
+    write('C');
+    expect(keyboard.isActive()).toBe(false);
+  });
 
   test('never goes out for the other side, who shows each for 6 seconds', () => {
     const {write, setTyping} = setup();

@@ -523,6 +523,7 @@ export default class ChatInput {
   private slowModeTime = '';
 
   private replyKeyboard: ReplyKeyboard;
+  private keepReplyMarkupToggle = false;
 
   public attachMenu: InstanceType<typeof AttachMenuButton>;
   private isAgentComposer: boolean;
@@ -1311,12 +1312,10 @@ export default class ChatInput {
     });
   }
 
-  // * the keyboard's button goes with an empty field, like the other side buttons - but not while the
-  // * keyboard is open, or nothing would close it; and a keyboard that is not to be closed has none
   public updateReplyMarkupToggle(isInputEmpty = this.isInputEmpty()) {
     this.btnToggleReplyMarkup?.classList.toggle(
       'show',
-      (isInputEmpty || this.replyKeyboard.isActive()) &&
+      (isInputEmpty || this.keepReplyMarkupToggle || this.replyKeyboard.isActive()) &&
         !this.replyKeyboard.isPermanent() &&
         this.chat.type !== ChatType.Scheduled &&
         !this.isWelcomeComposer
@@ -4938,6 +4937,7 @@ export default class ChatInput {
     const isEmpty = !richValue.trim();
     if(isEmpty || isUserInput) this.announceTyping(isEmpty);
     if(isEmpty) {
+      this.keepReplyMarkupToggle = false;
       MarkupTooltip.getInstance().hide();
 
       // * Chrome has a bug - it will preserve the formatting if the input with monospace text is cleared
@@ -4956,6 +4956,11 @@ export default class ChatInput {
       }
     } else {
       this.botCommands?.toggle(true);
+      // Desktop leaves a way back after the first letter. Further typing keeps the reopened keyboard up.
+      if(isUserInput && !this.keepReplyMarkupToggle && this.replyKeyboard?.isActive()) {
+        this.keepReplyMarkupToggle = true;
+        this.replyKeyboard.toggleByUser(false, false, true);
+      }
     }
 
     if(this.botCommands) {
@@ -5830,6 +5835,7 @@ export default class ChatInput {
     fireEvent = true,
     clearValue: Parameters<InputFieldAnimated['setValueSilently']>[0] = ''
   ) {
+    this.keepReplyMarkupToggle = false;
     this.appliedInputDraft = undefined;
     ++this.inputValueGeneration;
     if(document.activeElement === this.messageInput && IS_MOBILE_SAFARI) { // fix first char uppercase
