@@ -578,7 +578,9 @@ export default function TopbarSearch(props: {
     return (
       <ButtonIconTsx
         icon={direction}
-        disabled={direction === 'up' && !loadMore() && target()?.nextElementSibling === null}
+        disabled={direction === 'up' ?
+          !loadMore() && target()?.nextElementSibling === null :
+          whichMessage(target()) === 0}
         aria-label={I18n.format(direction === 'up' ? 'Chat.Search.PreviousResult' : 'Chat.Search.NextResult', true)}
         class={classNames(
           'input-search-part',

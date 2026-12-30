@@ -136,19 +136,27 @@ test('an empty search by author and word on desktop names the word', async() => 
   expect(get(empty).textContent).toBe('Search.Empty absent');
 });
 
-test('the desktop up arrow is disabled only at the oldest match', async() => {
+test('desktop search disables up at the oldest match and down at the newest', async() => {
   const {chat} = await openSearch({query: word}, false);
   const up = get('[aria-label="Chat.Search.PreviousResult"]') as HTMLButtonElement;
+  const down = get('[aria-label="Chat.Search.NextResult"]') as HTMLButtonElement;
   const hits = document.querySelectorAll<HTMLElement>('.topbar-search-left-results-list .chatlist-chat');
   expect(up.disabled).toBe(false);
+  expect(down.disabled).toBe(false);
   simulateClickEvent(hits[2]);
   await pause(0);
   expect(chat.setMessageId).toHaveBeenLastCalledWith(expect.objectContaining({lastMsgId: Number(hits[2].textContent)}));
   expect(up.disabled).toBe(true);
-  get('[aria-label="Chat.Search.NextResult"]').click();
+  down.click();
   await pause(0);
   expect(chat.setMessageId).toHaveBeenLastCalledWith(expect.objectContaining({lastMsgId: Number(hits[1].textContent)}));
   expect(up.disabled).toBe(false);
+  down.click();
+  await pause(0);
+  expect(chat.setMessageId).toHaveBeenLastCalledWith(expect.objectContaining({lastMsgId: Number(hits[0].textContent)}));
+  expect(down.disabled).toBe(true);
+  up.click();
+  expect(down.disabled).toBe(false);
 });
 
 test('removing the author on desktop goes on looking for the word among everybody', async() => {
