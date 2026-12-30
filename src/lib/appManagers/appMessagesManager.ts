@@ -12397,6 +12397,8 @@ export class AppMessagesManager extends AppManager {
     const isTopMessage = dialog?.top_message === mid;
     if((message as Message.messageService).clear_history) {
       if(isTopMessage) {
+        this.resetUnreadCounts(peerId, dialog);
+        this.dialogsStorage.setDialogToState(dialog);
         this.clearSearchCountersCache(peerId);
         this.rootScope.dispatchEvent('dialog_flush', {peerId, dialog});
       }

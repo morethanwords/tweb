@@ -278,8 +278,9 @@ export class AppChatsManager extends AppManager {
 
     (chat as Chat.chat).pFlags ??= {};
 
-    if((chat as Chat.channel).pFlags.min && oldChat !== undefined) {
-      if(chat._ !== 'channel' || oldChat._ !== 'channel') return;
+    // * a closed channel stays `min` when a forward is all that named it (`forbidChannel`): not saved, it would be asked for without end
+    if(chat._ === 'channel' && chat.pFlags.min && oldChat !== undefined) {
+      if(oldChat._ !== 'channel') return;
       chat = mergeMinPeer(oldChat, chat);
       if(deepEqual(oldChat, chat)) return;
     }

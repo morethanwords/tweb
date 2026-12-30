@@ -138,7 +138,12 @@ export default function hasRights(
     }
 
     case 'pin_messages': {
-      return isAdmin ? !!(myFlags[action] || (!(chat as Chat.channel).pFlags.megagroup && myFlags.post_messages)) : !myFlags[action];
+      // * a channel has no right of its own for it: who may edit its posts pins them (tdlib's can_pin_messages, desktop, Android)
+      if((chat as Chat.channel).pFlags.broadcast) {
+        return isAdmin && !!myFlags.edit_messages;
+      }
+
+      return isAdmin ? !!myFlags[action] : !myFlags[action];
     }
 
     case 'invite_links': {

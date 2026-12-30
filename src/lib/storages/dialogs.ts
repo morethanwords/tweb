@@ -337,6 +337,11 @@ export default class DialogsStorage extends AppManager {
         this.appMessagesManager.saveMessages(topAlbumCaptions ? [...topAlbumCaptions, topMessage] : [topMessage]);
       }
 
+      // * the last message was deleted just before the page closed: kept as the newest of the history, it would win over the older one the reload below brings
+      if(dialog.topMessage?.id !== dialog.top_message) {
+        dialog.top_message = 0;
+      }
+
       for(let i = 0; i <= 21; ++i) {
         const indexKey: ReturnType<typeof getDialogIndexKey> = `index_${i}` as any;
         delete dialog[indexKey];

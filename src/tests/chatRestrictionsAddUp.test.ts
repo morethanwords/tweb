@@ -72,3 +72,16 @@ describe('pinning and changing the info of a public group that forbids neither',
     expect(hasRights({...makeSupergroup(), ...username}, 'invite_users')).toBe(true);
   });
 });
+
+describe('pinning in a channel', () => {
+  it.each([
+    ['an admin who may edit the posts of others', {edit_messages: true}, true],
+    ['an admin who may only post', {post_messages: true}, false]
+  ] as const)('%s', (_name, admin, can) => {
+    expect(hasRights({...makeSupergroup({admin}), pFlags: {broadcast: true}}, 'pin_messages')).toBe(can);
+  });
+
+  it('a subscriber', () => {
+    expect(hasRights({...makeSupergroup(), pFlags: {broadcast: true}}, 'pin_messages')).toBe(false);
+  });
+});

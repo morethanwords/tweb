@@ -74,17 +74,12 @@ describe('a short (min) user of a history over the one known', () => {
 });
 
 describe('a short (min) channel over the one known', () => {
-  test('changes the title, the address, the photo and the badges, and leaves rights and membership', () => {
+  const id = 9 as ChatId;
+
+  function setup(known: Chat.channel) {
     vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: vi.fn()} as any);
-    const id = 9 as ChatId;
     const manager = new AppChatsManager();
-    const dispatchEvent = vi.fn();
-    const known = {
-      _: 'channel', id, title: 'Old', access_hash: 'full', username: 'chan', participants_count: 5,
-      admin_rights: {_: 'chatAdminRights', pFlags: {post_messages: true}},
-      photo: {_: 'chatPhoto', pFlags: {}, photo_id: '1', dc_id: 2},
-      pFlags: {broadcast: true, creator: true}
-    } as any as Chat.channel;
+    const dispatchEvent = vi.fn(), processLocalUpdate = vi.fn();
     Object.assign(manager as any, {
       chats: {[id]: {...known}},
       storage: {set: vi.fn()},
@@ -92,8 +87,20 @@ describe('a short (min) channel over the one known', () => {
       appUsersManager: {setUsernameToCache: () => false},
       appStoriesManager: {saveApiPeerStories: noop},
       timeManager: {getServerTimeOffset: () => 0},
+      apiUpdatesManager: {processLocalUpdate},
       rootScope: {dispatchEvent}
     });
+    return {manager, dispatchEvent, processLocalUpdate};
+  }
+
+  test('changes the title, the address, the photo and the badges, and leaves rights and membership', () => {
+    const known = {
+      _: 'channel', id, title: 'Old', access_hash: 'full', username: 'chan', participants_count: 5,
+      admin_rights: {_: 'chatAdminRights', pFlags: {post_messages: true}},
+      photo: {_: 'chatPhoto', pFlags: {}, photo_id: '1', dc_id: 2},
+      pFlags: {broadcast: true, creator: true}
+    } as any as Chat.channel;
+    const {manager, dispatchEvent} = setup(known);
 
     manager.saveApiChats([{
       _: 'channel', id, title: 'New', username: 'newchan', access_hash: 'cut', photo: {_: 'chatPhotoEmpty'}, date: 0,
@@ -107,5 +114,17 @@ describe('a short (min) channel over the one known', () => {
     const events = dispatchEvent.mock.calls.map(([name]) => name);
     expect(events).toEqual(expect.arrayContaining(['chat_update', 'avatar_update', 'peer_title_edit']));
     expect(events).not.toContain('chat_participation');
+  });
+
+  test('one known by a forward alone is closed once the server refuses it, and is not asked for again', () => {
+    const {manager, processLocalUpdate} = setup({
+      _: 'channel', id, title: 'Closed', access_hash: 'cut', photo: {_: 'chatPhotoEmpty'}, date: 0, pFlags: {min: true, broadcast: true}
+    });
+
+    manager.forbidChannel(id);
+
+    expect(manager.getChat(id)).toMatchObject({_: 'channelForbidden', title: 'Closed'});
+    expect(manager.isInChat(id)).toBe(false);
+    expect(processLocalUpdate).toHaveBeenCalledWith({_: 'updateChannel', channel_id: id});
   });
 });
