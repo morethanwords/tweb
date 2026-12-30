@@ -2768,6 +2768,17 @@ export default class ChatBubbles {
 
     this.observer = new SuperIntersectionObserver({root: this.scrollable.container});
 
+    let wasCovered = overlayCounter.isDarkOverlayActive;
+    this.listenerSetter.add(overlayCounter)('change', () => {
+      if(wasCovered && !overlayCounter.isDarkOverlayActive) {
+        // Closing the viewer need not change the intersection, and the list may have moved underneath it.
+        for(const unread of [this.unreaded, this.unreadedContent]) {
+          for(const target of unread.keys()) this.observer.reobserve(target);
+        }
+      }
+      wasCovered = overlayCounter.isDarkOverlayActive;
+    });
+
     this.scheduleViewCounters = throttleWith((send: VoidFunction) => setTimeout(send, 1000), () => {
       const fullMids = [...this.viewsMids];
       this.viewsMids.clear();
@@ -3912,7 +3923,7 @@ export default class ChatBubbles {
   }
 
   private onUnreadedInViewport(type: 'history' | 'content', target: HTMLElement, mid: number) {
-    if(this.chat.isCovered) return;
+    if(this.chat.isCovered || overlayCounter.isDarkOverlayActive) return;
     const history = type === 'history';
     (history ? this.unreadedSeen : this.unreadedContentSeen).add(mid);
     this.observer.unobserve(target, history ? this.unreadedObserverCallback : this.unreadedContentObserverCallback);

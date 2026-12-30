@@ -4499,8 +4499,11 @@ export default class ChatInput {
     });
 
     this.listenerSetter.add(this.messageInput)('focusin', () => {
-      if((this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion) &&
-        this.chat.bubbles.scrollable.loadedAll.bottom) {
+      if(
+        (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion) &&
+        !overlayCounter.isDarkOverlayActive &&
+        this.chat.bubbles.scrollable.loadedAll.bottom
+      ) {
         this.managers.appMessagesManager.readAllHistory(getChatTarget(this.chat));
       }
 

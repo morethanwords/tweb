@@ -3,6 +3,8 @@ import {constructListeningChatBubbles, loadChatBubbles, makeChatLogMock} from '@
 import {createSignal} from 'solid-js';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getMiddleware} from '@helpers/middleware';
+import idleController from '@helpers/idleController';
+import overlayCounter from '@helpers/overlayCounter';
 import deferred from '@/tests/helpers/deferred';
 import flushTimers from '@/tests/helpers/flushTimers';
 import deferredPromise from '@helpers/cancellablePromise';
@@ -131,6 +133,42 @@ test('a Mini App opened from the chat stops dictation before opening', async() =
 });
 
 describe('read observers in history vs non-history views', () => {
+  test('a message behind the media viewer is read only if visible when the viewer closes', async() => {
+    const {bubbles} = constructListeningChatBubbles(ChatBubbles, {
+      type: ChatType.Chat, peerId: 7, isPreview: false, isCovered: false, isMainChat: false,
+      threadId: undefined, monoforumThreadId: undefined,
+      container: document.createElement('div'), log: makeChatLogMock()
+    });
+    const readHistory = vi.fn(async() => {});
+    bubbles.managers = {appMessagesManager: {readHistory}};
+    const target = document.createElement('div');
+    const reobserve = vi.spyOn(bubbles.observer, 'reobserve');
+    const wasIdle = idleController.isIdle;
+    idleController.isIdle = false;
+    onTestFinished(() => {
+      idleController.isIdle = wasIdle;
+      bubbles.destroy();
+    });
+
+    overlayCounter.isDarkOverlayActive = true;
+    try {
+      bubbles.setUnreadObserver('history', target, 10);
+      bubbles.unreadedObserverCallback({target, isIntersecting: true});
+      await pause(0);
+      expect(readHistory).not.toHaveBeenCalled();
+    } finally {
+      overlayCounter.isDarkOverlayActive = false;
+    }
+
+    expect(reobserve).toHaveBeenCalledWith(target);
+    bubbles.unreadedObserverCallback({target, isIntersecting: false});
+    await pause(0);
+    expect(readHistory).not.toHaveBeenCalled();
+    bubbles.unreadedObserverCallback({target, isIntersecting: true});
+    await pause(0);
+    expect(readHistory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({peerId: 7, maxId: 10}));
+  });
+
   function renderUnread(type: ChatType) {
     const observe = vi.fn();
     const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {

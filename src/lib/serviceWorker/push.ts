@@ -346,7 +346,8 @@ function onNotificationClick(event: NotificationEvent) {
       } else {
         // The tab holds reads as soon as it receives the click, before focus wakes its previous chat.
         // A loading tab tells its account before it listens for clicks: its first ping takes the click then.
-        await serviceMessagePort.invoke('pushClick', data, undefined, client, undefined, 1000).catch((err: ApiError) => {
+        // * the timeout: Firefox lets a click focus a window for a second, and a tab that is asleep would take all of it
+        await serviceMessagePort.invoke('pushClick', data, undefined, client, undefined, 500).catch((err: ApiError) => {
           if(err?.type !== 'TIMEOUT' && clickId === lastClickId) pendingNotification = data;
         });
         if(clickId !== lastClickId) return;

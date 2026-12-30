@@ -6,6 +6,7 @@ import type {MessageSendingParams} from '@appManagers/appMessagesManager';
 import ChatInput from '@components/chat/input';
 import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import mediaSizes from '@helpers/mediaSizes';
+import overlayCounter from '@helpers/overlayCounter';
 import deferredPromise from '@helpers/cancellablePromise';
 import {ChatType} from '@components/chat/chatType';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
@@ -1222,6 +1223,28 @@ test('Suggest a Post covers the draft: a running dictation stops before its popu
   await host.openSuggestPostPopup();
   expect(dictation.stopForHandOff).toHaveBeenCalledOnce();
   expect(dictation.stopForHandOff.mock.invocationCallOrder[0]).toBeLessThan(suggestPostPopup.mock.invocationCallOrder[0]);
+});
+
+test('focusing the field under the media viewer reads nothing', () => {
+  const {host} = setup();
+  const {readAllHistory} = host.managers.appMessagesManager;
+  host.chat.bubbles = {scrollable: {loadedAll: {bottom: true}}};
+  host.listenerSetter = new ListenerSetter();
+  onTestFinished(() => host.listenerSetter.removeAll());
+  host.attachMessageInputListeners();
+
+  overlayCounter.isDarkOverlayActive = true;
+  try {
+    host.messageInput.focus();
+    expect(document.activeElement).toBe(host.messageInput);
+    expect(readAllHistory).not.toHaveBeenCalled();
+  } finally {
+    overlayCounter.isDarkOverlayActive = false;
+  }
+
+  host.messageInput.blur();
+  host.messageInput.focus();
+  expect(readAllHistory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({peerId: 42}));
 });
 
 test('a send in one thread of a channel\'s direct messages reads that thread, not all of them', async() => {
