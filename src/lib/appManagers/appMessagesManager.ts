@@ -609,6 +609,7 @@ type GetPendingOrCreateBotforumTopicArgs = {
 };
 
 type SendFileArgs = MessageSendingParams & SendFileDetails & Partial<{
+  sendOrder: {sent?: Promise<unknown>},
   isRoundMessage: boolean,
   isVoiceMessage: boolean,
   isGroupedItem: boolean,
@@ -4162,7 +4163,16 @@ export class AppMessagesManager extends AppManager {
       };
 
       const send = () => {
-        sentDeferred.then((inputMedia) => {
+        const {sendOrder} = options;
+        const previous = sendOrder?.sent;
+        const sent = sentDeferred.then(async(inputMedia) => {
+          if(previous) {
+            await previous;
+            if(!this.pendingByRandomId[message.random_id!]) {
+              this.releaseUnsentStars(options.confirmedPaymentResult, 1);
+              return;
+            }
+          }
           if(!activeEphemeralContext) {
             this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId);
           }
@@ -4213,7 +4223,9 @@ export class AppMessagesManager extends AppManager {
           });
         }, () => { // * an upload that failed or was canceled has called the send off itself
           this.releaseUnsentStars(options.confirmedPaymentResult, 1);
+          return previous;
         });
+        if(sendOrder) sendOrder.sent = sent.catch(noop);
 
         const messagePromise = message.promise as CancellablePromise<void>;
         sentDeferred.then(
@@ -4516,13 +4528,31 @@ export class AppMessagesManager extends AppManager {
   }
 
   public async sendGrouped(options: MessageSendingParams & {
+    groupSizes?: number[],
     isMedia?: boolean,
     entities?: MessageEntity[],
     caption?: string,
     sendFileDetails: SendFileDetails[],
     clearDraft?: boolean,
     stars?: number
-  }) {
+  }, sendOrder?: SendFileArgs['sendOrder']) {
+    const {groupSizes} = options;
+    if(groupSizes && groupSizes.length > 1) {
+      // Only wait for each part to start its uploads. The sends share the order of this one selection.
+      const order = {};
+      let offset = 0;
+      for(const size of groupSizes) {
+        await this.sendGrouped({
+          ...options,
+          groupSizes: undefined,
+          sendFileDetails: options.sendFileDetails.slice(offset, offset + size),
+          effect: offset ? undefined : options.effect
+        }, order);
+        offset += size;
+      }
+      return;
+    }
+
     let peerId = options.peerId!;
     peerId = this.appPeersManager.getPeerMigratedTo(peerId) || peerId;
     options.peerId = peerId;
@@ -4566,7 +4596,7 @@ export class AppMessagesManager extends AppManager {
     }
 
     if(options.sendFileDetails.length === 1) {
-      return this.sendFile({...options, ...options.sendFileDetails[0]});
+      return this.sendFile({...options, ...options.sendFileDetails[0], sendOrder});
     }
 
     let caption = options.caption || '';
@@ -4849,21 +4879,38 @@ export class AppMessagesManager extends AppManager {
       () => this.releaseUnsentStars(options.confirmedPaymentResult, paidMessages)
     );
 
-    const sendInputs = (inputs: InputSingleMedia[] | undefined) => inputs && invoke(inputs);
+    const send = () => {
+      const previous = sendOrder?.sent;
+      const sent = inputsPromise.then(async(inputs) => {
+        if(previous) {
+          await previous;
+          if(inputs) {
+            const remaining = inputs.filter(({random_id}) => this.pendingByRandomId[random_id]);
+            this.releaseUnsentStars(options.confirmedPaymentResult, inputs.length - remaining.length);
+            if(!remaining.length) return;
+            inputs = remaining;
+          }
+        }
+        return inputs && invoke(inputs);
+      });
+      if(!sendOrder) return sent;
+      // A failed upload can finish before the preceding part has even reached the server.
+      sendOrder.sent = sent.catch(() => previous);
+    };
     if(options.confirmedPaymentResult?.canUndo) {
       // * queued at once, as a single file is: the time to undo runs from the confirmation
       this.paidMessagesQueue.add(peerId, {
-        send: () => void inputsPromise.then(sendInputs, noop),
+        send: () => void send()?.catch(noop),
         // * the files' uploads stop with it, as a single file's does
         cancel: () => results.forEach(({message, uploadingFileName}) => {
           this.cancelPendingMessage(message.random_id);
           uploadingFileName && this.apiFileManager.cancelDownload(uploadingFileName);
         })
       });
-      return inputsPromise.then(noop);
+      return sendOrder ? undefined : inputsPromise.then(noop);
     }
 
-    return inputsPromise.then(sendInputs);
+    return send();
   }
 
   private releaseUnsentStars(payment: MessageSendingParams['confirmedPaymentResult'], messageCount: number) {

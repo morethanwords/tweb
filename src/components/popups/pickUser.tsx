@@ -62,7 +62,7 @@ export type PopupPickUserOptions = Modify<ConstructorParameters<typeof AppSelect
   prependPeerIds?: PeerId[],
   useTopics?: boolean,
   footerButtonProps?: Parameters<typeof PopupElement['FooterButton']>[0],
-  footer?: (ctx: {multiSelect: Accessor<AppSelectPeers['multiSelect']>}) => JSX.Element,
+  footer?: (ctx: {multiSelect: Accessor<AppSelectPeers['multiSelect']>, enableMultiSelect: () => void}) => JSX.Element,
   autoHeight?: boolean,
   showTopPeers?: boolean,
   btnConfirmOnEnter?: Parameters<typeof PopupElement>[0]['btnConfirmOnEnter'],
@@ -600,7 +600,7 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
 
   function FooterInner(): JSX.Element {
     if(options.footer) {
-      return options.footer({multiSelect: multiSelectMode});
+      return options.footer({multiSelect: multiSelectMode, enableMultiSelect});
     }
 
     return (

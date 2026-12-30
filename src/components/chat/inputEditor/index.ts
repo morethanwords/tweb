@@ -35,6 +35,7 @@ import {
 } from '@components/chat/inputEditor/extensions';
 import {holdsPlainMessageBlocks, PLAIN_MESSAGE_MARK_NAMES, PLAIN_MESSAGE_NODE_NAMES} from '@components/chat/inputEditor/plainSchema';
 import {ChatTrailingPlaceholder, hasTrailingPlaceholder} from '@components/chat/inputEditor/extensions/trailingPlaceholder';
+import {chatEmojiImagesKey} from '@components/chat/inputEditor/extensions/emojiImages';
 import {moveSelectionToDetailsSummaryOnClose} from '@components/chat/inputEditor/extensions/details';
 import {moveSelectedTopLevelBlock, selectedStructuralTopLevelRange} from '@components/chat/inputEditor/extensions/blockStructure';
 import {wrapBareChatInputTables} from '@components/chat/inputEditor/extensions/tableNodes';
@@ -136,6 +137,7 @@ import {
   createChatInputEditorTestData
 } from '@components/chat/inputEditor/testData';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
+import {IS_FIREFOX} from '@environment/userAgent';
 import {
   CODE_LANGUAGE_DETECTION_META,
   getDetectedCodeBlockLanguage,
@@ -1705,11 +1707,16 @@ class TiptapChatInputEditor implements ChatInputEditor {
               event.inputType === 'deleteContentForward' ? 'Delete' : undefined;
             if(
               deletionKey && event.cancelable && view.editable &&
-              !event.isComposing && !this.isComposing &&
-              this.runKeyboardShortcut(deletionKey)
+              !event.isComposing && !this.isComposing
             ) {
-              event.preventDefault();
-              return true;
+              // Firefox can extend Backspace from inside an inline-block emoji to the start of the field.
+              const {empty, from} = view.state.selection;
+              const afterEmoji = IS_FIREFOX && deletionKey === 'Backspace' && empty &&
+                chatEmojiImagesKey.getState(view.state)?.find(from, from).some((part) => part.to === from);
+              if(afterEmoji ? this.deleteBackward() : this.runKeyboardShortcut(deletionKey)) {
+                event.preventDefault();
+                return true;
+              }
             }
             if(
               ![
@@ -1907,9 +1914,14 @@ class TiptapChatInputEditor implements ChatInputEditor {
             view.dispatch(view.state.tr.replaceSelection(flattenSliceToInline(slice)).scrollIntoView());
             return true;
           }
-          const {onTextPaste, takesTextPaste, richMessageLimits} = this.options;
-          const paste = onTextPaste && takesTextPaste?.() !== false && takeTextPaste(view, event, slice, richMessageLimits?.());
-          if(paste) {
+          const {onTextPaste} = this.options;
+          const paste = takeTextPaste(view, event, slice, this.options);
+          if(paste === 'message') {
+            // Tiptap checks the original HTML for data-pm-slice, before we restore a copied message.
+            view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true));
+            return true;
+          }
+          if(paste && onTextPaste) {
             // a step of Undo of its own, which is what the toast's actions take back (`replaceLastPaste`)
             this.separateHistory();
             const marks = view.state.storedMarks ?? view.state.selection.$from.marks();

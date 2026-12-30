@@ -1,5 +1,5 @@
 import noop from '@helpers/noop';
-import createUpdatesManager, {newMessageUpdate, push} from '@/tests/helpers/updatesManager';
+import createUpdatesManager, {newChannelMessageUpdate, newMessageUpdate, push} from '@/tests/helpers/updatesManager';
 import outputPeer from '@/tests/helpers/outputPeer';
 import {Message, Update, Updates} from '@layer';
 
@@ -63,6 +63,22 @@ describe('the pending list, as before', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  test.each([true, false])('applies a channel read after the post included in its unread count (read arrived first: %s)', (readFirst) => {
+    const {manager, saved} = setup();
+    const channelId = 50 as ChatId;
+    const state = manager.addChannelState(channelId, 10);
+    const first = newChannelMessageUpdate(channelId, 11, 11);
+    const second = newChannelMessageUpdate(channelId, 12, 12);
+    const read: Update.updateReadChannelInbox = {_: 'updateReadChannelInbox', channel_id: channelId, max_id: 11, still_unread_count: 1, pts: 12};
+
+    const updates = readFirst ? [read, second, first] : [second, read, first];
+    updates.forEach((update) => push(manager, update));
+
+    expect(saved).toEqual([first, second, read]);
+    expect(state.pts).toBe(12);
+    expect(state.syncPending).toBeNull();
   });
 
   test('applies an update of no count once the state reaches its pts', () => {

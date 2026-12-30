@@ -68,24 +68,20 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
       listenerSetter.removeAll();
     });
 
-    const withPayment = wrapAsyncClickHandler(async(send: (sendingParams: ReturnType<Chat['getMessageSendingParams']>) => void) => {
+    // Both sources send a document. Sending an inline result would add a "via @bot" line.
+    const sendDocument = wrapAsyncClickHandler(async(doc: MyDocument) => {
       const sendingParams = await sending.prepareParams(() => context.destroyed);
       if(!sendingParams) return;
 
       context.hide();
-      send(sendingParams);
-      sending.getInput()?.onMessageSent(false, true);
-    });
-
-    // Every track — playlist or search hit — goes out as the plain document it is, the same way
-    // forwarding one out of the saved-music tab does. A search hit is deliberately NOT sent as an
-    // inline result: that would stamp the message with a "via @bot" line, which the music picker
-    // must never do (tdesktop's music attach box sends the same inputMediaDocument for both).
-    const sendDocument = (doc: MyDocument) => withPayment((sendingParams) => {
-      managers.appMessagesManager.sendOther({
+      const sent = managers.appMessagesManager.sendOther({
         ...sendingParams,
         inputMedia: {_: 'inputMediaDocument', id: getDocumentInput(doc), pFlags: {}}
       });
+      const input = sending.getInput();
+      if(input?.replyToMsgId && input.replyToMsgId === sendingParams.replyToMsgId) input.dropReply();
+      if(input?.forwarding) void input.finishForwarding(sendingParams, sent);
+      input?.onMessageSent(false, !!input.suggestedPost);
     });
 
     const userId = rootScope.myId.toUserId();

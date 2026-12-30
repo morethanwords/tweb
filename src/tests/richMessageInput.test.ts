@@ -5,7 +5,11 @@ import {createComponent, createRoot} from 'solid-js';
 import {render} from 'solid-js/web';
 import RichMessageInput, {type RichMessageInputController, type RichMessageInputOptions} from '@components/richMessageInput';
 import createEditor from '@components/chat/inputEditor';
+import * as mediaSources from '@components/chat/editMessageMedia';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
+import * as poster from '@helpers/createPoster';
+import * as blur from '@helpers/blur';
+import {makeMediaSize} from '@helpers/mediaSize';
 import deferredPromise from '@helpers/cancellablePromise';
 import type {ChatInputRichMedia} from '@components/chat/inputEditor/types';
 import {setAppSettingsSilent} from '@stores/appSettings';
@@ -158,6 +162,31 @@ test.each(['context', 'destroy'] as const)('pending media authorization cannot e
   expect(await operation).toBe(false);
   expect(upload).not.toHaveBeenCalled();
   expect(field.media.pendingTasks).toBe(0);
+});
+
+function mockPhotoPreview() {
+  vi.spyOn(mediaSources, 'createImageSource').mockImplementation(async() => (
+    Object.defineProperties(new Image(), {naturalWidth: {value: 160}, naturalHeight: {value: 120}})
+  ));
+  vi.spyOn(poster, 'createPosterFromMedia').mockResolvedValue({blob: new Blob(), size: makeMediaSize(160, 120)});
+  const canvas = document.createElement('canvas');
+  canvas.toDataURL = () => 'data:image/jpeg;base64,';
+  vi.spyOn(blur, 'default').mockReturnValue({canvas, promise: Promise.resolve()});
+}
+
+test('a GIF previews as an image and joins a photo as a video block', async() => {
+  vi.spyOn(mediaSources, 'createVideoSource').mockRejectedValue(new Error('Unsupported video'));
+  mockPhotoPreview();
+  const upload = () => deferredPromise<ChatInputRichMedia>();
+  const {field} = mount({media: {capture: () => ({isCurrent: () => true, authorize: async() => true, prepare: prepareRow, upload, cancel: vi.fn()})}});
+  field.setExpanded(true);
+  expect(await field.insertMedia([
+    new File(['photo'], 'photo.jpg', {type: 'image/jpeg'}),
+    new File(['gif'], 'loop.gif', {type: 'image/gif'})
+  ], field.editor.captureSelection())).toBe(true);
+  const items = field.input.querySelectorAll('.chat-input-rich-media-item');
+  expect([...items].map(item => item.getAttribute('data-media-type'))).toEqual(['pageBlockPhoto', 'pageBlockVideo']);
+  expect(items[1].querySelector('img.media-photo')).toBeTruthy();
 });
 
 test('an insertion given up for a broken preview cancels a row prepared after it', async() => {

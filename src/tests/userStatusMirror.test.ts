@@ -7,7 +7,13 @@ import tsNow from '@helpers/tsNow';
 const USER_ID = 10 as UserId;
 
 function setup(status: UserStatus, serverTimeOffset = 0) {
-  const mirror = vi.fn();
+  const dispatchEvent = vi.fn();
+  let mirroredStatus: UserStatus['_'] | undefined;
+  const mirror = (method: string, payload: {key: string, value: User.user}) => {
+    if(method === 'mirror' && payload.key === '' + USER_ID) {
+      mirroredStatus = payload.value.status?._;
+    }
+  };
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: mirror} as any);
 
   const user = {_: 'user', id: USER_ID, pFlags: {contact: true}, status} as User.user;
@@ -16,17 +22,13 @@ function setup(status: UserStatus, serverTimeOffset = 0) {
     users: {[USER_ID]: user},
     storage: {set: vi.fn()},
     peersStorage: {isPeerNeeded: () => true},
-    rootScope: {dispatchEvent: vi.fn()},
+    appStoriesManager: {saveApiPeerStories: vi.fn()},
+    rootScope: {dispatchEvent},
     apiUpdatesManager: {updatesState: {syncLoading: false}},
     timeManager: {getServerTimeOffset: () => serverTimeOffset}
   });
 
-  const mirrored = () => mirror.mock.calls
-  .filter(([method, payload]) => method === 'mirror' && payload.key === '' + USER_ID)
-  .map(([, payload]) => (payload.value as User.user).status?._)
-  .slice(-1)[0];
-
-  return {manager, user, mirrored};
+  return {manager, user, mirrored: () => mirroredStatus, dispatchEvent};
 }
 
 const offline = (): UserStatus => ({_: 'userStatusOffline', was_online: tsNow(true) - 3600});
@@ -93,8 +95,7 @@ describe('a user seen active is online for 30 seconds from then', () => {
   const OFFSET = 100;
   const seen = (secondsAgo: number, status = offline()) => {
     const {manager, user} = setup(status, OFFSET);
-    // * the message's time is the server's, the status is kept in the device's
-    manager.forceUserOnline(USER_ID, tsNow(true) + OFFSET - secondsAgo);
+    manager.forceUserOnline(USER_ID, tsNow(true) - secondsAgo);
     return user.status!;
   };
 
@@ -108,6 +109,31 @@ describe('a user seen active is online for 30 seconds from then', () => {
 
   test('by a message that came late, for what is left', () => {
     expect(seen(20)).toMatchObject({_: 'userStatusOnline', expires: tsNow(true) + 10});
+  });
+
+  test('the tabs see the sender return to recently when the remaining time runs out', () => {
+    const {manager, dispatchEvent, mirrored} = setup({_: 'userStatusRecently', pFlags: {}});
+    manager.forceUserOnline(USER_ID, tsNow(true) - 20);
+    dispatchEvent.mockClear();
+
+    vi.advanceTimersByTime(9000);
+    expect(manager.getUserStatus(USER_ID)).toMatchObject({_: 'userStatusOnline'});
+    vi.advanceTimersByTime(1000);
+    expect(manager.getUserStatus(USER_ID)).toMatchObject({_: 'userStatusRecently'});
+    expect(mirrored()).toBe('userStatusRecently');
+    expect(dispatchEvent).toHaveBeenCalledExactlyOnceWith('user_update', USER_ID);
+  });
+
+  test('a newer status from the server survives the local deadline', () => {
+    const {manager, user, dispatchEvent} = setup(offline());
+    manager.forceUserOnline(USER_ID);
+    const status = online();
+    (manager as any).onUpdateUserStatus({_: 'updateUserStatus', user_id: USER_ID, status});
+    dispatchEvent.mockClear();
+
+    vi.advanceTimersByTime(30000);
+    expect(user.status).toBe(status);
+    expect(dispatchEvent).not.toHaveBeenCalled();
   });
 
   test('by a message older than that, not at all', () => {
@@ -173,6 +199,43 @@ describe('a status made here keeps its time when the user is saved again', () =>
 describe('a hidden last seen stays hidden after the user is seen active', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  test('loading the profile keeps the original online deadline and updates the privacy flag', () => {
+    vi.useFakeTimers();
+    const {manager, user, mirrored} = setup({_: 'userStatusRecently', pFlags: {}}, 100);
+    const now = tsNow(true);
+    manager.forceUserOnline(USER_ID, now);
+    vi.advanceTimersByTime(10_000);
+    manager.saveApiUsers([{...user, status: {_: 'userStatusRecently', pFlags: {by_me: true}}}]);
+
+    expect(mirrored()).toBe('userStatusOnline');
+    expect(user.status).toMatchObject({expires: now + 30});
+    vi.advanceTimersByTime(20_000);
+    expect(user.status).toMatchObject({_: 'userStatusRecently', pFlags: {by_me: true}});
+    expect(mirrored()).toBe('userStatusRecently');
+  });
+
+  test('a profile loaded after the deadline shows recently', () => {
+    vi.useFakeTimers();
+    const {manager, user, mirrored} = setup({_: 'userStatusRecently', pFlags: {}});
+    manager.forceUserOnline(USER_ID);
+    vi.advanceTimersByTime(31_000);
+    manager.saveApiUser({...user, status: {_: 'userStatusRecently', pFlags: {}}});
+    expect(mirrored()).toBe('userStatusRecently');
+  });
+
+  test('an exact last seen in the profile takes precedence over local activity', () => {
+    const {manager, user, mirrored} = setup({_: 'userStatusRecently', pFlags: {}});
+    manager.forceUserOnline(USER_ID);
+    manager.saveApiUser({...user, status: {_: 'userStatusOffline', was_online: tsNow(true)}});
+    expect(mirrored()).toBe('userStatusOffline');
+  });
+
+  test('a privacy change still hides an online reported by the server', () => {
+    const {manager, user, mirrored} = setup(online());
+    manager.saveApiUser({...user, status: {_: 'userStatusRecently', pFlags: {}}});
+    expect(mirrored()).toBe('userStatusRecently');
   });
 
   test.each([

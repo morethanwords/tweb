@@ -1570,7 +1570,6 @@ export default function showNewMediaPopup(
       return;
     }
 
-    const {length} = sendFileDetails;
     const sendingParams = chat.getMessageSendingParams();
     if(isEphemeral) {
       Object.assign(sendingParams, pinnedEphemeralSendingParams);
@@ -1582,13 +1581,15 @@ export default function showNewMediaPopup(
     }
 
     const groupsCount = messagesCount(batch);
-    const messageCount = length + +(!!caption.trim() && groupsCount > 1);
+    const messageCount = sendFileDetails.length + +(!!caption.trim() && groupsCount > 1);
     const preparedPaymentResult = !isEphemeral && !input.editMsgId ?
       await input.paidMessageInterceptor.prepareStarsForPayment(messageCount) :
       undefined;
     if(preparedPaymentResult === PAYMENT_REJECTED) return;
+    const groupSizes: number[] = [];
+    iterate((group) => groupSizes.push(group.length), batch);
     // * a video that turned out to be a file meanwhile leaves the album: its caption would go as one message more than paid for
-    if(context.destroyed || messagesCount(batch) !== groupsCount) {
+    if(context.destroyed || groupSizes.length !== groupsCount) {
       input.paidMessageInterceptor.takeBackPayment(preparedPaymentResult, messageCount);
       return;
     }
@@ -1597,67 +1598,54 @@ export default function showNewMediaPopup(
     let pendingCaption: string | undefined = caption;
     let pendingEntities: MessageEntity[] | undefined = entities;
     let effect: DocId | undefined = effectAccessor?.();
-    iterate((sendFileParams) => {
-      if(pendingCaption && sendFileParams.length !== length) {
-        context.managers.appMessagesManager.sendText({
-          ...sendingParams,
-          text: pendingCaption,
-          entities: pendingEntities,
-          effect
-        });
-
-        pendingCaption = pendingEntities = effect = undefined;
-      }
-
-      const isPaidMedia = willSendPaidMedia(batch);
-
-      const d: SendFileDetails[] = sendFileParams.map((params) => {
-        return {
-          ...prepareFileForSending(params, batch.type, chosen.get(params)),
-          ...(isPaidMedia ? {spoiler: undefined} : {}),
-          ...(notPhotoFiles.has(params.file) ? {isMedia: false} : {})
-        };
+    if(pendingCaption && groupsCount > 1) {
+      context.managers.appMessagesManager.sendText({
+        ...sendingParams,
+        text: pendingCaption,
+        entities: pendingEntities,
+        effect
       });
 
-      const w = {
-        ...batch,
-        sendFileDetails: d
-      };
-
-      if(!isPaidMedia) {
-        delete w.stars;
-      }
-
-      if(!chat.input.editMessage) {
-        context.managers.appMessagesManager.sendGrouped({
-          ...sendingParams,
-          caption: pendingCaption,
-          entities: pendingEntities,
-          effect,
-          isMedia,
-          ...w
-        });
-      } else {
-        context.managers.appMessagesManager.editMessageMedia({
-          message: chat.input.editMessage,
-          text: pendingCaption ?? '',
-          options: {
-            entities: pendingEntities,
-            invertMedia: batch.invertMedia,
-            scheduleDate: sendingParams.scheduleDate,
-            scheduleRepeatPeriod: sendingParams.scheduleRepeatPeriod,
-            isMedia: notPhotoFiles.has(sendFileParams[0].file) ? undefined : isMedia
-          },
-          sendFileDetails: d[0]
-        }).catch((err: ApiError) => {
-          if(err?.type !== 'UPLOAD_CANCELED') toastError(err, 'edit message media error', context.managers);
-        });
-
-        chat.input.onMessageSent();
-      }
-
       pendingCaption = pendingEntities = effect = undefined;
-    }, batch);
+    }
+
+    const isPaidMedia = willSendPaidMedia(batch);
+    const details: SendFileDetails[] = sendFileDetails.map((params) => ({
+      ...prepareFileForSending(params, batch.type, chosen.get(params)),
+      ...(isPaidMedia ? {spoiler: undefined} : {}),
+      ...(notPhotoFiles.has(params.file) ? {isMedia: false} : {})
+    }));
+
+    if(!chat.input.editMessage) {
+      context.managers.appMessagesManager.sendGrouped({
+        ...sendingParams,
+        caption: pendingCaption,
+        entities: pendingEntities,
+        effect,
+        isMedia,
+        invertMedia: batch.invertMedia,
+        stars: isPaidMedia ? batch.stars : undefined,
+        sendFileDetails: details,
+        groupSizes
+      });
+    } else {
+      context.managers.appMessagesManager.editMessageMedia({
+        message: chat.input.editMessage,
+        text: pendingCaption ?? '',
+        options: {
+          entities: pendingEntities,
+          invertMedia: batch.invertMedia,
+          scheduleDate: sendingParams.scheduleDate,
+          scheduleRepeatPeriod: sendingParams.scheduleRepeatPeriod,
+          isMedia: notPhotoFiles.has(sendFileDetails[0].file) ? undefined : isMedia
+        },
+        sendFileDetails: details[0]
+      }).catch((err: ApiError) => {
+        if(err?.type !== 'UPLOAD_CANCELED') toastError(err, 'edit message media error', context.managers);
+      });
+
+      chat.input.onMessageSent();
+    }
 
     if(isEphemeral && !isEditing()) {
       input.onMessageSent(true, true, true);

@@ -2,6 +2,7 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
+import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import showNewMediaPopup, {getCurrentNewMediaPopup} from '@components/popups/newMedia';
 import PopupElement, {destroyPopups} from '@components/popups/indexTsx';
 import {ChatType} from '@components/chat/chatType';
@@ -93,6 +94,26 @@ test('a slow media popup is not closed, and holds dictation off with its draft t
   await vi.advanceTimersByTimeAsync(1e3);
   await vi.waitFor(() => expect(host.canStartDictation()).toBe(true));
   expect(host.setDraft).toHaveBeenCalledWith(draft, false, true);
+});
+
+test('payment confirmation counts every attachment in the selection', async() => {
+  const {host, chat} = openOverDraft('', {starsAmount: 5, destroyMiddlewareHelper: getMiddleware()});
+  const prepareStarsForPayment = vi.fn(async() => PAYMENT_REJECTED);
+  Object.assign(host, {
+    verifyEphemeralCommand: () => true,
+    isSendingConfirmed: async() => true,
+    showSlowModeTooltipIfNeeded: async() => false,
+    paidMessageInterceptor: {prepareStarsForPayment}
+  });
+  const files = ['a.txt', 'b.txt'].map((name) => new File(['x'], name, {type: 'text/plain'}));
+  const {field, close} = await openWithField(() => showNewMediaPopup(chat, files, 'document'));
+  const send = field.closest('.popup-new-media')!.querySelector<HTMLButtonElement>('.btn-primary')!;
+  await vi.waitFor(() => expect(send.disabled).toBe(false));
+  send.click();
+  await vi.advanceTimersByTimeAsync(100);
+  chat.destroyMiddlewareHelper.destroy();
+  await close();
+  expect(prepareStarsForPayment).toHaveBeenCalledExactlyOnceWith(2);
 });
 
 const leaves: [string, (chat: any) => void][] = [

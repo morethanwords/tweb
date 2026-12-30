@@ -4,6 +4,7 @@ import '@helpers/peerIdPolyfill';
 import pause from '@helpers/schedulers/pause';
 import positionElementByIndex from '@helpers/dom/positionElementByIndex';
 import whichChild from '@helpers/dom/whichChild';
+import liteMode from '@helpers/liteMode';
 import SuperIntersectionObserver from '@helpers/dom/superIntersectionObserver';
 import {getMiddleware} from '@helpers/middleware';
 import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
@@ -18,6 +19,10 @@ import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {logger, LogTypes} from '@lib/logger';
 import lang from '@/lang';
+import {formatTime} from '@helpers/date';
+import {getFullDate} from '@helpers/date/getFullDate';
+import {getSendingStatusIconState} from '@components/sendingStatusIcon';
+import wrapDocument from '@components/wrappers/document';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {Message, MessageFwdHeader} from '@layer';
 
@@ -1920,6 +1925,78 @@ describe('an edit that changes the bot\'s buttons', () => {
     expect(edit(bubble, 'After')).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({bubble}));
     expect(edit(bubble)).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({bubble}));
   });
+});
+
+test.each([
+  {before: 2800, during: 2800, expected: 2800},
+  {before: 3400, during: 3300, expected: 3300},
+  {before: 3400, during: 3400, expected: 3600},
+  {before: 3400, during: 3700, newer: true, expected: 3700},
+  {before: 3400, during: 3400, partial: true, expected: 3400}
+])('a link preview on confirmation follows the end only if still reading there (%o)', async({before, during, newer, partial, expected}) => {
+  const peerId = 42, tempId = 50.01, mid = 51;
+  const chat = {
+    type: ChatType.Chat, peerId, messagesStorageKey: 'storage', isMonoforum: false,
+    container: document.createElement('div'), log: logger('test', LogTypes.None),
+    bubblesViewport: document.createElement('div'), input: {}, getBottomRoomSlide: () => ({shift: 0})
+  };
+  const add = vi.mocked(rootScope.addEventListener);
+  add.mockClear();
+  const bubbles: any = constructChatBubbles(ChatBubbles, chat);
+  const onSent = add.mock.calls.find(([name]) => name === 'message_sent')![1] as any;
+  const original = makeMessageBubble(peerId, tempId);
+  const list = bubbles.scrollable.container;
+  let height = 4000;
+  Object.defineProperties(list, {scrollHeight: {get: () => height}, clientHeight: {value: 600}, offsetHeight: {value: 600}});
+  list.scrollTop = before;
+  list.getBoundingClientRect = chat.bubblesViewport.getBoundingClientRect = () => new DOMRect(0, 0, 400, 600);
+  list.append(original);
+  document.body.append(list);
+  const motion = vi.spyOn(liteMode, 'isAvailable').mockReturnValue(false);
+  const url = 'https://telegram.org/';
+  const tempMessage = {_: 'message', peerId, id: tempId, mid: tempId, message: url, pFlags: {out: true}};
+  const message = {
+    ...tempMessage, id: mid, mid,
+    media: {_: 'messageMediaWebPage', pFlags: {}, webpage: {_: 'webPage', pFlags: {}, id: '100', url}}
+  };
+  bubbles.bubbles[makeFullMid(peerId, tempId)] = original;
+  const lastItem: {bubble: HTMLElement} = {bubble: original};
+  bubbles.bubbleGroups = {
+    lastGroup: {lastItem},
+    changeBubbleByBubble: (_: HTMLElement, bubble: HTMLElement) => {
+      lastItem.bubble = bubble;
+    }
+  };
+  bubbles.scrollable.loadedAll.bottom = !partial;
+  bubbles.chatInnerMiddlewareHelper = getMiddleware();
+  bubbles.scrolledDown = before === 3400;
+  bubbles.renderMessage = async({bubble}: {bubble: HTMLElement}) => {
+    bubble.getBoundingClientRect = () => new DOMRect(0, 3900 - list.scrollTop, 320, 296);
+    return {bubble, message, promises: []};
+  };
+  bubbles.renderMessagesQueue = (render: Promise<{bubble: HTMLElement}>) => {
+    bubbles.batchProcessor = {queuePromise: render.then(({bubble}) => {
+      height += 200;
+      original.replaceWith(bubble);
+      if(newer) {
+        height += 100;
+        lastItem.bubble = makeMessageBubble(peerId, mid + 1);
+        list.append(lastItem.bubble);
+      }
+      list.scrollTop = during;
+    })};
+  };
+  try {
+    onSent({storageKey: chat.messagesStorageKey, tempId, tempMessage, mid, message});
+    await pause(0);
+    expect(bubbles.getBubble(peerId, mid).isConnected).toBe(true);
+    expect(original.isConnected).toBe(false);
+    expect(list.scrollTop).toBe(expected);
+  } finally {
+    motion.mockRestore();
+    list.remove();
+    bubbles.destroy();
+  }
 });
 
 describe('chat grouped edit store', () => {

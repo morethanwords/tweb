@@ -2,6 +2,7 @@ import type {ChatInputReplyTo} from '@components/chat/input';
 import cancelSelection from '@helpers/dom/cancelSelection';
 import {QUOTE_ENTITY_TYPES} from '@lib/richQuote';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import getElementOfNode from '@helpers/dom/getElementOfNode';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 
 export default function getRichSelection(target: HTMLElement, range = target.ownerDocument.defaultView!.getSelection()!.getRangeAt(0)) {
@@ -27,7 +28,9 @@ export default function getRichSelection(target: HTMLElement, range = target.own
   const endValue = endContainer.nodeValue;
 
   const needle = '\x02';
-  const container = findUpClassName(target, 'spoilers-container');
+  // A file's caption has its own offsets, even when several files share the same bubble.
+  const caption = getElementOfNode(range.startContainer)?.closest<HTMLElement>('.document-wrapper > .document-message');
+  const container = caption?.contains(range.endContainer) ? caption : findUpClassName(target, 'spoilers-container');
   const skipSelectors: string[] = ['.reply'];
   const s: [Text, Element][] = [];
   for(const selector of skipSelectors) {
@@ -79,7 +82,7 @@ export default function getRichSelection(target: HTMLElement, range = target.own
     const startOffset = entity.offset ?? 0;
     const length = entity.length ?? 0;
     const endOffset = startOffset + length;
-    if(endOffset < startIndex || startOffset >= endIndex || !QUOTE_ENTITY_TYPES.has(entity._)) {
+    if(endOffset <= startIndex || startOffset >= endIndex || !QUOTE_ENTITY_TYPES.has(entity._)) {
       entities.splice(i--, 1);
       continue;
     }

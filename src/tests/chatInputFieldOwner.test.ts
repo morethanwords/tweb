@@ -2,6 +2,7 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
+import cancelSelection from '@helpers/dom/cancelSelection';
 import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import debounce from '@helpers/schedulers/debounce';
@@ -13,6 +14,7 @@ import createChatInputEditor from '@components/chat/inputEditor';
 import reloadChatInputEditor from '@components/chat/inputEditor/reload';
 import InputField from '@components/inputField';
 import type {DraftMessage} from '@layer';
+import getEmojiEntityFromEmoji from '@lib/richTextProcessor/getEmojiEntityFromEmoji';
 import {drawnByHand} from '@/tests/helpers/animationFrames';
 import {draftMessage} from '@/tests/helpers/drafts';
 import {makeDraftSyncManager} from '@/tests/helpers/draftSync';
@@ -53,7 +55,9 @@ function useComposersOverDrafts() {
     const field = new InputField({withLinebreaks: true});
     document.body.append(field.container);
     const editor = createChatInputEditor(field.input);
+    const destroyMiddlewareHelper = getMiddleware();
     unmount.push(() => {
+      destroyMiddlewareHelper.destroy();
       host.richMessageInput.editor.destroy();
       field.container.remove();
     });
@@ -77,6 +81,7 @@ function useComposersOverDrafts() {
     const host = Object.assign(Object.create(ChatInput.prototype), {
       chat: {
         type: ChatType.Chat,
+        destroyMiddlewareHelper,
         isMonoforum,
         canManageDirectMessages,
         peerId: NULL_PEER_ID,
@@ -308,6 +313,26 @@ test.each([
   type('B, written in');
   go(C);
   expect(saves()).toEqual(['1:B, written in']);
+});
+
+test.each(['Спасибо', 'شكرا'])('a panel emoji goes after the restored draft "%s" without focusing the field on return', async(text) => {
+  const target = {peerId: A};
+  const {host, editor, open} = mount({drafts: {[draftKey(target)]: draftMessage({message: text})}});
+  await open(target);
+  Object.defineProperty(host.messageInput, 'isContentEditable', {value: true});
+  editor.focusAtEnd();
+  document.dispatchEvent(new Event('selectionchange'));
+  host.messageInput.blur();
+  cancelSelection();
+  await open({peerId: B});
+  await open(target);
+  expect(editor.getRichValue().value).toBe(text);
+  expect(document.activeElement).not.toBe(host.messageInput);
+
+  const emoji = '🙂';
+  host.insertAtCaret(emoji, getEmojiEntityFromEmoji(emoji), false);
+  const value = text + emoji;
+  expect(editor.getRichValue()).toMatchObject({value, caretPos: value.length});
 });
 
 test('a draft from elsewhere for the chat open takes its field', async() => {

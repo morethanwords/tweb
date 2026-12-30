@@ -2262,7 +2262,6 @@ export default class AppSearchSuper {
       return Promise.all([
         createTopPeersList({
           middleware,
-          onFound: close,
           group: searchGroups.people,
           modifyPeers: (peers) => {
             peers = peers.slice(0, 15);

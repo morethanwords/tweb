@@ -572,6 +572,8 @@ export const ChatRichMedia = Node.create({
           '.media-photo:not(.chat-input-rich-media-side-fill)'
         ].join(','));
         const block = node.attrs.block as PageBlock;
+        // A local GIF is still an image. The video editor needs the converted document.
+        const isGifPreview = item._ === 'pageBlockVideo' && getRichMediaPreviewSource(record.entry.previewUrl)?.tagName === 'IMG';
         dom.dispatchEvent(new CustomEvent('chat-input-rich-media-action', {
           bubbles: true,
           detail: {
@@ -580,7 +582,7 @@ export const ChatRichMedia = Node.create({
             from: position,
             grouped: block?._ === 'pageBlockCollage' || block?._ === 'pageBlockSlideshow',
             media,
-            previewUrl: record.entry.previewUrl,
+            previewUrl: isGifPreview ? undefined : record.entry.previewUrl,
             sourceElement,
             to: position + node.nodeSize
           }
@@ -1163,13 +1165,15 @@ export const ChatRichMedia = Node.create({
         const uploadingFileName = rowBlock && uploadItem?.document ? uploadItem.uploadingFileName : undefined;
         const rowDocument = rowBlock && (uploadingFileName ? uploadItem?.document : getRowDocument(rowBlock));
 
-        if(previewUrl && previewBlock?._ === 'pageBlockPhoto') {
-          const preparedSource = getRichMediaPreviewSource(previewUrl);
+        const preparedSource = previewUrl ? getRichMediaPreviewSource(previewUrl) : undefined;
+        const preparedImage = preparedSource?.tagName === 'IMG' ? preparedSource as HTMLImageElement : undefined;
+        if(previewUrl && (
+          previewBlock?._ === 'pageBlockPhoto' ||
+          (previewBlock?._ === 'pageBlockVideo' && preparedImage)
+        )) {
           const preparedPoster = getRichMediaPreviewPoster(previewUrl);
           const preparedSideFill = getRichMediaPreviewSideFill(previewUrl);
-          const image = preparedPoster || (preparedSource?.tagName === 'IMG' ?
-            preparedSource as HTMLImageElement :
-            new Image());
+          const image = preparedPoster || preparedImage || new Image();
           const middleware = middlewareHelper.get();
           listenerSetter.add(image)('load', () => {
             if(!middleware()) return;
@@ -1186,7 +1190,6 @@ export const ChatRichMedia = Node.create({
           if(fitted) appendLocalMedia(container, image, preparedSideFill);
           else container.append(image);
         } else if(previewUrl && previewBlock?._ === 'pageBlockVideo') {
-          const preparedSource = getRichMediaPreviewSource(previewUrl);
           const preparedPoster = getRichMediaPreviewPoster(previewUrl);
           const preparedSideFill = getRichMediaPreviewSideFill(previewUrl);
           const video = preparedSource?.tagName === 'VIDEO' ?

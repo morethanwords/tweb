@@ -79,7 +79,7 @@ export const markdownTags: {[type in MarkdownType]: MarkdownTag} = {
     entityName: 'messageEntityMentionName'
   },
   spoiler: {
-    match: '[style*="spoiler"]',
+    match: join('[style*="spoiler"]', '.spoiler-text'),
     entityName: 'messageEntitySpoiler'
   },
   quote: {

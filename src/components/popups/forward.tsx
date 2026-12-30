@@ -10,7 +10,7 @@ import {copyTextToClipboard} from '@helpers/clipboard';
 import {FormatterArguments, i18n, join, LangPackKey} from '@lib/langPack';
 import {useAppConfig, useIsFrozen} from '@stores/appState';
 import {Chat, InputMedia, Message, User} from '@layer';
-import {createMemo, createRoot, Show} from 'solid-js';
+import {createEffect, createMemo, createRoot, Show} from 'solid-js';
 import {createStore} from 'solid-js/store';
 import Animated from '@helpers/solid/animations';
 import classNames from '@helpers/string/classNames';
@@ -368,8 +368,12 @@ export default async function showForwardPopup(
       noSearch: true,
       headerLangPackKey: 'Forward'
     }),
-    footer: ({multiSelect}) => {
+    footer: ({multiSelect, enableMultiSelect}) => {
       const hasMessage = () => !!starsState.store.messageLength;
+      // Unchecking the last recipient otherwise makes the next row open a chat and discard the comment, or share a story at once.
+      createEffect(() => {
+        if((peerIdMids || story) && multiSelect() === 'hidden' && hasMessage()) enableMultiSelect();
+      });
       const showCopyLink = () => canCopyLink && multiSelect() === 'hidden' && !hasMessage();
       const isFooterHidden = () => !canCopyLink && multiSelect() === 'hidden' && !hasMessage();
       return (

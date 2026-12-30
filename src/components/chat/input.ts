@@ -5975,7 +5975,7 @@ export default class ChatInput {
         this.clearInput(refillDraft);
       }
 
-      if(clearReply || clearInput) {
+      if(clearReply ?? clearInput) {
         this.clearHelper();
       }
 
@@ -6040,7 +6040,7 @@ export default class ChatInput {
     sendingParams: MessageSendingParams | MessageSendingParams[],
     inputField?: InputFieldAnimated,
     collapseInputField?: () => void,
-    onSending?: (textMessages: number) => void,
+    onSending?: (textMessages: number) => void | false,
     chatType?: ChatType,
     forwarding?: ChatInput['forwarding'],
     media?: InputMedia,
@@ -6176,8 +6176,9 @@ export default class ChatInput {
     await Promise.all(lookups);
 
     const sendsText = !!(richMessage || trimmedValue || suggestedPost?.hasMedia);
-    if(sendsText || messageCount) {
-      onSending?.(sendsText ? textMessageCount || 1 : 0);
+    if((sendsText || messageCount) && onSending?.(sendsText ? textMessageCount || 1 : 0) === false) {
+      paidMessageInterceptor?.takeBackPayment(targets[0].confirmedPaymentResult, messageCount);
+      return false;
     }
 
     for(const sendingParams of targets) {
@@ -6518,11 +6519,7 @@ export default class ChatInput {
       sendingParams,
       chatType: chat.type,
       forwarding,
-      forwardParams: forwarding ? {
-        ...this.getForwardDrops(),
-        videoTimestamp: this.forwardingVideoTimestamp,
-        withMyScore: this.forwardingWithMyScore || undefined
-      } : undefined,
+      forwardParams: forwarding && this.getForwardParams(),
       sendTextParams: {
         noWebPage: this.noWebPage,
         webPage: this.getWebPagePromise ? undefined : this.willSendWebPage || undefined,
@@ -6827,16 +6824,23 @@ export default class ChatInput {
     if(clearDraft && (left || this.isDictationNewerThan(dictationTurn))) clearDraft = false;
     const clearsDraft = clearDraft && !isEphemeral;
     if(clearsDraft) this.expectOwnDraftClears(1);
+    sendingParams.silent = silent || sendingParams.silent;
     this.managers.appMessagesManager.sendFile({
       ...sendingParams,
       file: document,
       isMedia: true,
-      clearDraft: clearDraft && !this.keepsChatDraft,
-      silent: silent || sendingParams.silent
+      clearDraft: clearDraft && !this.keepsChatDraft
     });
-    // * the field it empties does not take back the draft this send clears (the worker may not have cleared it yet)
-    // * one picked in the panel goes by itself while a message is edited: the edit and its text stay (as tdesktop)
-    if(!left) this.onMessageSent(clearDraft, !this.editMsgId, isEphemeral, dictationTurn, !clearsDraft);
+    if(!left) {
+      const keepHelper = !!this.forwarding || (!clearDraft && !!this.willSendWebPage && (!this.helperType || this.helperType === 'reply'));
+      if(keepHelper && !this.isDictationNewerThan(dictationTurn)) {
+        if(this.replyToMsgId && this.replyToMsgId === sendingParams.replyToMsgId) this.dropReply();
+        if(this.forwarding) void this.finishForwarding(sendingParams);
+      }
+
+      // The field must not take back a draft the worker has yet to clear.
+      this.onMessageSent(clearDraft, !keepHelper && (clearDraft || !this.editMsgId), isEphemeral, dictationTurn, !clearsDraft);
+    }
 
     if(document.type === 'sticker') {
       this.managers.appStickersManager.saveRecentSticker(document.id);
@@ -6845,6 +6849,39 @@ export default class ChatInput {
     }
 
     return true;
+  }
+
+  public async finishForwarding(sendingParams: MessageSendingParams, after?: Promise<unknown>) {
+    const {forwarding} = this;
+    if(!forwarding || sendingParams.ephemeral || sendingParams.replyToStoryId) return;
+
+    const middleware = this.getMiddleware();
+    const isSameTarget = this.captureSendTarget();
+    const current = () => middleware() && isSameTarget() && this.forwarding === forwarding && this.helperType === 'forward' && !this.sendingMessage;
+    if(after) await after.catch(noop);
+    if(!current()) return;
+
+    await ChatInput.sendMessageWithForward({
+      sendingParams: {...sendingParams},
+      chatType: this.chat.type,
+      forwarding,
+      forwardParams: this.getForwardParams(),
+      slowModeParams: this.getDefaultParamsForSlowModeTooltip(),
+      paidMessageInterceptor: this.paidMessageInterceptor,
+      onSending: () => {
+        if(!current()) return false;
+        this.clearHelper(undefined, !!this.willSendWebPage);
+        this.updateSendBtn();
+      }
+    });
+  }
+
+  private getForwardParams() {
+    return {
+      ...this.getForwardDrops(),
+      videoTimestamp: this.forwardingVideoTimestamp,
+      withMyScore: this.forwardingWithMyScore || undefined
+    } as const;
   }
 
   private canToggleHideAuthor() {
@@ -7440,7 +7477,8 @@ export default class ChatInput {
     this.helperType = this.helperFunc = undefined;
     this.updateKeyboardPlaceholder();
     if(wasEditing) void this.center(true);
-    this.setCurrentHover();
+    // A link preview still shown over the completed forward keeps its own menu.
+    if(!willHaveHelper || !this.willSendWebPage) this.setCurrentHover();
     this.saveDraftDebounced();
 
     if(this.restoreInputLock) {
@@ -7539,6 +7577,10 @@ export default class ChatInput {
       if(draftMessage) this.setEffect(draftMessage.effect);
       this.onMessageInput();
       this.processingDraftMessage = undefined;
+      // Place the caret for the emoji panel after autocomplete runs, or opening a draft can start an inline bot query.
+      if(!clear && draftMessage?.message && !richMessageSet && generation !== this.givenBackGeneration) {
+        this.messageInputEditor?.focusAtEnd(false);
+      }
       if(draftMessage) this.appliedInputDraft = {value: this.getCurrentInputAsDraft()};
       this.messageInput.scrollTop = this.messageInput.scrollHeight;
     });

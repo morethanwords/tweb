@@ -262,6 +262,18 @@ export default class SwipeHandler {
   public reset = (e?: Event) => {
     this.log('reset');
 
+    // A pinch ends before the drag does. Keep tracking the finger still on the photo.
+    const touches = this.onZoom && this.initialDistance && e?.type === 'touchend' ? (e as TouchEvent).touches : undefined;
+    if(touches?.length === 1) {
+      if(this.hadMove) this.onReset?.(e);
+      this.initialDistance = 0;
+      this.hadMove = false;
+      this.eventUp = touches[0];
+      this.xDown = this.eventUp.clientX;
+      this.yDown = this.eventUp.clientY;
+      return;
+    }
+
     if(this.byMouse) {
       this.listenerSetter.removeManual(this.element.ownerDocument, 'mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);
       this.getCursorTarget().style.cursor = '';
@@ -306,6 +318,8 @@ export default class SwipeHandler {
       if(touches?.length === 2) {
         this.initialDistance = getDistance(touches[0], touches[1]);
         this.initialTouchCenter = getTouchCenter(touches[0], touches[1]);
+        // The next pinch starts at the position reached by the one-finger drag.
+        if(this.onZoom && this.hadMove) this.onFirstSwipe?.(_e);
       }
 
       return;
@@ -425,17 +439,18 @@ export default class SwipeHandler {
 
     const xDiff = xUp - this.xDown + this.xAdded;
     const yDiff = yUp - this.yDown + this.yAdded;
+    const touches = (_e as any as TouchEvent).touches;
+    const isPinch = this.onZoom && this.initialDistance > 0 && touches?.length === 2;
 
     if(!this.hadMove) {
-      if(!xDiff && !yDiff) {
+      if(!xDiff && !yDiff && !isPinch) {
         return;
       }
 
       this.setHadMove(_e);
     }
 
-    const touches = (_e as any as TouchEvent).touches;
-    if(this.onZoom && this.initialDistance > 0 && touches.length === 2) {
+    if(isPinch) {
       const endDistance = getDistance(touches[0], touches[1]);
       const touchCenter = getTouchCenter(touches[0], touches[1]);
       const dragOffsetX = touchCenter.x - this.initialTouchCenter.x;
@@ -451,7 +466,7 @@ export default class SwipeHandler {
         currentCenterY: touchCenter.y
       };
 
-      this.onZoom(details);
+      this.onZoom?.(details);
     }
 
     this.dispatchOnSwipe(xDiff, yDiff, _e);

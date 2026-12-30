@@ -47,7 +47,7 @@ export default class AudioAssetPlayer<AssetMap extends Record<string, string>> {
       AudioAssetPlayer.container.append(audio);
       safePlay(audio, onFail);
     } catch(e) {
-      console.error('playSound', name, e);
+      console.error('playSound', options.name, e);
     }
   }
 

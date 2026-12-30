@@ -43,6 +43,17 @@ describe('trimRichText', () => {
     expect(entities[0]).toMatchObject({offset: 0, length: 2});
   });
 
+  test('trims up to a code block but leaves indentation inside it', () => {
+    const pre: MessageEntity = {_: 'messageEntityPre', offset: 2, length: 6, language: 'python'};
+    expect(trimRichText(' \n    go  ', [pre])).toEqual({text: '    go', entities: [{...pre, offset: 0}]});
+  });
+
+  test('keeps spaces from the start of inline code and trims the right edge', () => {
+    const code: MessageEntity = {_: 'messageEntityCode', offset: 1, length: 5};
+    expect(trimRichText('   go  ', [code])).toEqual({text: '  go', entities: [{...code, offset: 0, length: 4}]});
+    expect(trimRichText('      ', [code])).toEqual({text: '', entities: []});
+  });
+
   test('entity fully inside leading whitespace stays in bounds', () => {
     const {text, entities} = trimRichText('   hi', [{_: 'messageEntityBold', offset: 0, length: 2}]);
     expect(text).toEqual('hi');

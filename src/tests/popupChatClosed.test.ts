@@ -1,4 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/workersAndSidebars';
 import '@helpers/peerIdPolyfill';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 import pause from '@helpers/schedulers/pause';
@@ -44,6 +45,7 @@ const PEER_ID = 5, REPLY_TO = 7;
 
 let PopupElement: typeof import('@components/popups/indexTsx')['default'];
 let destroyPopups: typeof import('@components/popups/indexTsx')['destroyPopups'];
+let ChatInput: typeof import('@components/chat/input')['default'];
 let sendOther: ReturnType<typeof vi.fn>;
 
 beforeAll(async() => {
@@ -54,6 +56,7 @@ beforeAll(async() => {
   // * loaded here, not by the first test to open one: a test that timed out on it goes on under the next ones
   await import('@components/popups/musicSearch');
   await import('@components/popups/checklist');
+  ({default: ChatInput} = await import('@components/chat/input'));
 }, 240_000);
 
 beforeEach(async() => {
@@ -98,6 +101,78 @@ const popups: [string, string, (chat: any) => Promise<void>][] = [
 
 // jsdom counts as a touch screen, where a press is both
 const tap = (element: HTMLElement) => ['mousedown', 'click'].forEach((name) => simulateEvent(element, name));
+
+async function sendTrack(helperType?: string, replyToMsgId?: number) {
+  const {default: showMusicSearchPopup} = await import('@components/popups/musicSearch');
+  const {chat, input} = makeChat();
+  const container = document.createElement('div');
+  container.classList.add('is-helper-active');
+  Object.assign(chat, {container, type: ChatType.Chat});
+  const forward = helperType === 'forward';
+  const messageInput = document.createElement('div');
+  messageInput.textContent = forward ? 'Listen to this too' : 'https://telegram.org/';
+  const forwardMessages = vi.fn(async() => {});
+  const composer = chat.input = Object.assign(Object.create(ChatInput.prototype), {
+    chat, messageInput, replyToMsgId, helperType,
+    managers: {
+      appMessagesManager: {readAllHistory: vi.fn(), forwardMessages},
+      apiManager: {getConfig: async() => ({message_length_max: 4096})}
+    },
+    getMiddleware: () => () => true,
+    isDroppingCaptions: () => false,
+    paidMessageInterceptor: input.paidMessageInterceptor,
+    forwarding: forward ? {42: [17, 18]} : undefined,
+    willSendWebPage: forward ? undefined : {_: 'webPage', url: messageInput.textContent},
+    inputState: {set: vi.fn()}, btnSuggestPost: document.createElement('button'),
+    updateEphemeralComposer: vi.fn(), updateKeyboardPlaceholder: vi.fn(), center: vi.fn(),
+    setCurrentHover: vi.fn(), saveDraftDebounced: vi.fn(), notifyChatInputHeight: vi.fn(),
+    setMessageInputExpanded: vi.fn(), updateSendBtn: vi.fn()
+  });
+  showMusicSearchPopup({chat: composer.chat});
+  const audio = await vi.waitUntil(() => document.querySelector<HTMLElement>('.audio'));
+  tap(audio);
+  await vi.waitFor(() => expect(sendOther).toHaveBeenCalledOnce());
+  return {chat, composer, container, forwardMessages, messageInput};
+}
+
+test.each([
+  ['link', undefined, undefined],
+  ['reply then link', 'reply', REPLY_TO],
+  ['link then reply', undefined, REPLY_TO]
+] as const)('sending a track keeps the draft controls for %s', async(_, helperType, replyToMsgId) => {
+  const {composer, container, messageInput, forwardMessages} = await sendTrack(helperType, replyToMsgId);
+  expect(sendOther.mock.calls[0][0]).toMatchObject({replyToMsgId, inputMedia: {_: 'inputMediaDocument'}});
+  expect(composer.getReplyTo()).toBeUndefined();
+  expect(forwardMessages).not.toHaveBeenCalled();
+  expect(composer.willSendWebPage.url).toBe(messageInput.textContent);
+  expect(container.classList.contains('is-helper-active')).toBe(true);
+});
+
+test.each(['sent', 'refused'])('forwarding is finished once the track request is %s', async(result) => {
+  const track = deferred();
+  sendOther.mockReturnValue(track.promise);
+  const {composer, forwardMessages, messageInput} = await sendTrack('forward');
+  expect(forwardMessages).not.toHaveBeenCalled();
+  expect(composer.forwarding).toEqual({42: [17, 18]});
+  if(result === 'sent') track.resolve();
+  else track.reject(new Error('AUDIO_SEND_FORBIDDEN'));
+  await vi.waitFor(() => expect(forwardMessages).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    fromPeerId: 42, mids: [17, 18], peerId: PEER_ID
+  })));
+  expect(composer.forwarding).toBeUndefined();
+  expect(messageInput.textContent).toBe('Listen to this too');
+});
+
+test.each(['cancel', 'change chat'])('a late music response skips the forward after %s', async(action) => {
+  const track = deferred();
+  sendOther.mockReturnValue(track.promise);
+  const {chat, composer, forwardMessages} = await sendTrack('forward');
+  if(action === 'cancel') composer.clearHelper();
+  else chat.peerId++;
+  track.resolve();
+  await pause(0);
+  expect(forwardMessages).not.toHaveBeenCalled();
+});
 
 describe.each(popups)('%s sent from its window', (_name, selector, open) => {
   const pressOnly = async(chat: any, before: () => void) => {

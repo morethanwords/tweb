@@ -248,10 +248,7 @@ export function addPicture(page: Page, width: number, height: number, name: stri
   }, [width, height, name] as const);
 }
 
-/**
- * Sends what the attach popup holds - by Enter, or as `press` does - and tells of the `sendGrouped` calls it made, `count`
- * of them, what each sends
- */
+/** Sends what the attach popup holds and waits for `count` groups. */
 export async function sendGrouped(page: Page, count: number, press: () => Promise<unknown> = () => page.keyboard.press('Enter')): Promise<SentGroup[]> {
   await page.evaluate(() => window.popupSandbox.calls().splice(0));
   await press();
@@ -298,16 +295,12 @@ export type SentGroup = {
   files: {name: string, size: number, type: string, isMedia: boolean, spoiler: boolean, width: number, height: number}[]
 };
 
-/**
- * The `appMessagesManager.sendGrouped` calls made since the sandbox's calls were last cleared, once there are `count`
- * of them (without it, those made so far): what each sends, read in the page, since a File comes out of it as `{}`
- */
+/** Read the groups in the page, since a File comes out of it as `{}`. */
 export async function getSentGroups(page: Page, count?: number): Promise<SentGroup[]> {
   const getCalls = () => page.evaluate(() => window.popupSandbox.calls()
   .filter(({manager, method}) => manager === 'appMessagesManager' && method === 'sendGrouped')
-  .map(({args: [options]}: {args: any[]}): SentGroup => ({
-    stars: options.stars,
-    files: options.sendFileDetails.map((details: any) => ({
+  .flatMap(({args: [options]}: {args: any[]}): SentGroup[] => {
+    const files: SentGroup['files'] = options.sendFileDetails.map((details: any) => ({
       name: details.file?.name,
       size: details.file?.size,
       type: details.file?.type,
@@ -315,8 +308,10 @@ export async function getSentGroups(page: Page, count?: number): Promise<SentGro
       spoiler: !!details.spoiler,
       width: details.width,
       height: details.height
-    }))
-  })));
+    }));
+    const stars = options.stars;
+    return options.groupSizes.map((size: number) => ({stars, files: files.splice(0, size)}));
+  }));
   if(count !== undefined) {
     await expect.poll(async() => (await getCalls()).length).toBe(count);
   }

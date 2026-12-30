@@ -817,6 +817,14 @@ export class AppUsersManager extends AppManager {
       user.sortName = oldUser.sortName;
     }
 
+    // A profile can repeat "recently" while the sender is still online from a message (tdesktop LastseenFromMTP).
+    if(user.status?._ === 'userStatusRecently' && oldUser?.status?._ === 'userStatusOnline') {
+      const online: ForcedOnlineStatus = {...oldUser.status};
+      if(online.hiddenStatus && online.expires > tsNow(true)) {
+        online.hiddenStatus = user.status;
+        user.status = online;
+      }
+    }
     this.saveUserStatus(user.status);
 
     if((user as User).photo?._ === 'userProfilePhotoEmpty') {
@@ -1213,7 +1221,7 @@ export class AppUsersManager extends AppManager {
   private updateUserStatus(user: MTUser.user, timestampNow = tsNow(true)) {
     if(user.status &&
       user.status._ === 'userStatusOnline' &&
-      user.status.expires < timestampNow) {
+      user.status.expires <= timestampNow) {
       user.status = (user.status as ForcedOnlineStatus).hiddenStatus ||
         this.makeLocalStatus({_: 'userStatusOffline', was_online: user.status.expires});
       this.onUserChanged(user);
@@ -1226,8 +1234,8 @@ export class AppUsersManager extends AppManager {
     }
 
     const timestamp = tsNow(true);
-    // * 30 seconds from what the user did, whenever it is heard of (tdesktop's kSetOnlineAfterActivity, TDLib)
-    const expires = (eventTimestamp ? eventTimestamp - this.timeManager.getServerTimeOffset() : timestamp) + 30;
+    // * Like tdesktop's kSetOnlineAfterActivity, count from the message date. saveMessage already moved it to local time.
+    const expires = (eventTimestamp || timestamp) + 30;
     if(eventTimestamp) {
       if(expires <= timestamp) {
         return;
@@ -1255,6 +1263,10 @@ export class AppUsersManager extends AppManager {
 
       user.status = status;
       this.onUserChanged(user);
+      setTimeout(() => {
+        const current = this.users[id];
+        if(current) this.updateUserStatus(current);
+      }, (expires - timestamp) * 1000);
     }
   }
 

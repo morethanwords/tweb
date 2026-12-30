@@ -1,15 +1,28 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import {closePopups, countPopupsAsDrawn, settlePopups} from '@/tests/mocks/popupTimers';
+import {getChatInputEditor} from '@components/chat/inputEditor/registry';
+import {setAppStateSilent} from '@stores/appState';
+import rootScope from '@lib/rootScope';
+import showForwardPopup from '@components/popups/forward';
 import type {ForumTopic} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   selectors: [] as any[],
+  send: vi.fn(),
   firstRender: undefined as Promise<void> | undefined,
   topics: [] as any[]
 }));
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
+vi.mock('@components/chat/input', () => ({default: {sendMessageWithForward: mocks.send}}));
+vi.mock('@components/emojiDropdownButton', () => ({default: () => ({button: document.createElement('button'), dispose: vi.fn()})}));
+vi.mock('@helpers/solid/animations', () => ({default: (props: {children: any}) => props.children}));
+vi.mock('@components/topPeersList', () => ({default: () => ({
+  group: {container: document.createElement('div'), list: document.createElement('div')}, promise: Promise.resolve()
+})}));
+vi.mock('@components/foldersTabs', () => ({default: () => null}));
 vi.mock('@components/appSelectPeers', async(importOriginal) => {
   const {default: AppSelectPeers} = await importOriginal<typeof import('@components/appSelectPeers')>();
   // * the choice is kept by the real one, only the rows and the loading are left out
@@ -17,9 +30,13 @@ vi.mock('@components/appSelectPeers', async(importOriginal) => {
     const container = document.createElement('div'), heightContainer = document.createElement('div');
     container.append(heightContainer);
     options.appendTo.append(container);
+    const input = document.createElement('input');
+    if(options.showTopPeers) container.prepend(input);
     const selector = Object.assign(Object.create(AppSelectPeers.prototype), {
       container,
       heightContainer,
+      inputSearch: options.showTopPeers ? {input} : undefined,
+      selectorSearch: options.showTopPeers ? {section: {container: heightContainer}, removeChip: vi.fn()} : undefined,
       list: document.createElement('div'),
       selected: new Set(),
       changes: [],
@@ -204,4 +221,47 @@ test('sharing into a forum asks for its topic', async() => {
   (await openList(last(), FORUM)).addBatch([`${FORUM}_5`]);
   await vi.waitFor(() => expect(onSelect).toHaveBeenCalled());
   expect(onSelect.mock.calls[0][0]).toMatchObject([{peerId: FORUM, threadId: 5}]);
+});
+
+describe('forward comment', () => {
+  countPopupsAsDrawn();
+  afterEach(closePopups);
+
+  async function openForward(onSelect?: () => void, story?: Parameters<typeof showForwardPopup>[4]) {
+    vi.useFakeTimers();
+    rootScope.managers = {
+      apiManager: {getConfig: async() => ({message_length_max: 4096})},
+      appPeersManager: {getInputPeerById: async() => ({_: 'inputPeerSelf'})},
+      appMessagesManager: {getMessageByPeer: async() => ({_: 'message', pFlags: {}})}
+    } as any;
+    setAppStateSilent('appConfig', {} as any);
+    mocks.send.mockClear().mockResolvedValue(false);
+    await showForwardPopup(story ? undefined : {[PERSON]: [1]}, onSelect, undefined, undefined, story);
+    await settlePopups();
+    last().setMultiSelectMode('enabled');
+    last().addBatch([FRIEND]);
+    await settlePopups();
+
+    const input = document.querySelector<HTMLElement>('.simple-message-input-input')!;
+    const editor = getChatInputEditor(input)!;
+    return {input, editor};
+  }
+
+  test.each([
+    ['a forward', undefined],
+    ['a shared story', {peerId: PERSON, id: 3}]
+  ])('changing the recipient of %s with a comment waits for Send', async(_, story) => {
+    const onSelect = vi.fn();
+    const {input, editor} = await openForward(onSelect, story);
+    editor.setTextWithEntities('Look');
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    await settlePopups();
+    last().removeBatch([FRIEND]);
+    last().addBatch([PERSON]);
+
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(last().getSelected()).toEqual([PERSON]);
+    expect(editor.getRichValue(false).value).toBe('Look');
+  });
 });

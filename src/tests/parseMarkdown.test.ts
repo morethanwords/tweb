@@ -24,6 +24,13 @@ const parsed = (text: string) => {
 };
 
 describe('parseMarkdown ``` code block language detection', () => {
+  test.each(['', '  ', '\n', '\t\n'])('keeps the only word before an empty code body %j', (body) => {
+    expect(parseMarkdown('Item: ```A17-9\n' + body + '```')).toEqual([
+      'Item: A17-9',
+      [{_: 'messageEntityPre', offset: 6, length: 5, language: ''}]
+    ]);
+  });
+
   test('keeps a leading { when the fence sits on the same line (pretty JSON)', () => {
     const json = '{\n  "hand": "AhKd",\n  "open": 0.99\n}';
     const [text, entities] = parseMarkdown('```' + json + '\n```', [], true);
@@ -416,8 +423,8 @@ describe('markdown code and inline entities', () => {
       parts: [['messageEntityTextUrl', 'x', 1], ['messageEntityPre', 'X', 1], ['messageEntityCode', 'abc', 3], ['messageEntityTextUrl', 'd', 1]]
     });
     expect(formatted('```js\n```\ntest:ok!', [code(15, 2)])).toEqual({
-      text: 'test:ok!',
-      parts: expect.arrayContaining([['messageEntityCode', 'ok', 2]])
+      text: 'js\ntest:ok!',
+      parts: [['messageEntityPre', 'js', 2], ['messageEntityCode', 'ok', 2]]
     });
     expect(parsed('(```X```)')).toEqual({text: '(```X```)', parts: []});
   });

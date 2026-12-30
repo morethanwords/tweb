@@ -13,6 +13,7 @@ import windowSize from '@helpers/windowSize';
 import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
 import {EPHEMERAL_MESSAGE_ID_OFFSET, NULL_PEER_ID} from '@appManagers/constants';
 import {ChatType} from '@components/chat/chatType';
+import type {TextHighlightMatch} from '@helpers/dom/textHighlight';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import type {Message, MessageMedia, MessagesSponsoredMessages, PeerSettings, Photo} from '@layer';
@@ -1339,6 +1340,49 @@ describe('chat unread read guards', () => {
       expect(harness.unreadedContent.size).toBe(0);
       expect(harness.observer.observe).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('scrolling to a quoted fragment', () => {
+  function measuredRange(bubble: HTMLElement, textHighlight: TextHighlightMatch) {
+    Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+    const measure = vi.spyOn(Range.prototype, 'getBoundingClientRect');
+    try {
+      ChatBubbles.prototype['measureFocus'](bubble, {textHighlight}, 0, {startElement: bubble, margin: 0});
+      return measure.mock.contexts[0] as Range | undefined;
+    } finally {
+      measure.mockRestore();
+    }
+  }
+
+  test.each(['document', 'audio'])('counts the quote offset from the %s caption, while search still finds the file name', async(kind) => {
+    const {default: getRichSelection} = await import('@helpers/dom/getRichSelection');
+    const {getSingleTextSelection} = await import('@components/chat/messageTextCopy');
+    const bubble = makeMessageBubble(10, 1);
+    bubble.innerHTML = '<div class="message spoilers-container"><div class="document-container"><div class="document-wrapper">' +
+      `<div class="${kind}">Plan.pdf 100 KB</div><div class="document-message">Plan A. Plan B.</div></div></div></div>`;
+    expect(measuredRange(bubble, {type: 'search', query: 'Plan.pdf'})?.toString()).toBe('Plan.pdf');
+    const caption = bubble.querySelector('.document-message')!.firstChild!;
+    const selection = document.createRange();
+    selection.setStart(caption, 8);
+    selection.setEnd(caption, 12);
+    const selected = getSingleTextSelection(selection, '.spoilers-container')!;
+    const quote = getRichSelection(selected.element, selected.range);
+    expect.soft(quote).toMatchObject({text: 'Plan', offset: 8});
+    const range = measuredRange(bubble, {type: 'quote', text: quote.text, offset: quote.offset});
+    expect(range?.startContainer).toBe(caption);
+    expect(range?.startOffset).toBe(8);
+  });
+
+  test('the sender above the first file of a group is outside its caption', () => {
+    const item = document.createElement('div');
+    item.className = 'document-container grouped-item is-first';
+    item.innerHTML = '<div class="document-wrapper"><div class="name">Alice</div>' +
+      '<div class="document">Plan.pdf</div><div class="document-message">Plan A. Plan B.</div></div>';
+
+    const range = measuredRange(item, {type: 'quote', text: 'Plan', offset: 8});
+    expect(range?.startContainer).toBe(item.querySelector('.document-message')!.firstChild);
+    expect(range?.startOffset).toBe(8);
   });
 });
 

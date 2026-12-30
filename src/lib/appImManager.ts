@@ -474,6 +474,8 @@ export class AppImManager extends EventListenerBase<{
         this.scheduleStatusUpdates();
       }
     });
+    // Typing the passcode can wake the tab before the chat list starts listening.
+    if(!idleController.isIdle) this.scheduleStatusUpdates();
 
     this.appChatBackground = appChatBackground;
     this.appChatBackground.attach(document.body);

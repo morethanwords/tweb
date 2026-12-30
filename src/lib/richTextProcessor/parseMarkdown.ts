@@ -66,13 +66,8 @@ export default function parseMarkdown(
     ) {
       // an address and operators are no formatting, nor what is round the text already, and content of only backticks is not inline code
     } else if(match[3]) {
-      const languageMatch = match[3].match(/(.*?)\n/);
-      // the first line is a language tag only when it is a single identifier token (```json); otherwise it is code and must not be swallowed
-      let language = languageMatch?.[1] || '';
-      if(language && !/^[\w+#.-]{1,32}$/.test(language)) {
-        language = '';
-      }
-
+      // As in Telegram for macOS, a blank body leaves the first line as code.
+      const language = match[3].match(/^([\w+#.-]{1,32})\n(?=\s*\S)/)?.[1] || '';
       let code = language ? match[3].slice(language.length) : match[3];
       const startIndex = code[0] === '\n' ? 1 : 0;
       const endIndex = code[code.length - 1] === '\n' ? -1 : undefined;

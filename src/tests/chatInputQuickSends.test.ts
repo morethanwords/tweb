@@ -4,6 +4,8 @@ import '@helpers/peerIdPolyfill';
 import I18n from '@lib/langPack';
 import type {MessageSendingParams} from '@appManagers/appMessagesManager';
 import ChatInput from '@components/chat/input';
+import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
+import mediaSizes from '@helpers/mediaSizes';
 import deferredPromise from '@helpers/cancellablePromise';
 import {ChatType} from '@components/chat/chatType';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
@@ -711,6 +713,120 @@ test('a sticker scheduled from the chat is not held back by slow mode, one sent 
   host.scheduleDate = 1e10;
   expect(await host.sendMessageWithDocument({document: 7})).toBe(true);
   expect(sendFile).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({scheduleDate: 1e10}));
+});
+
+describe('a sticker sent from the panel with text still in the field', () => {
+  function panel(text: string) {
+    const {host, type, field} = setup();
+    type(text);
+    stickerSendHost(host);
+    const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+    host.chat.container = document.createElement('div');
+    host.chat.container.classList.add('is-helper-active');
+    host.richMessageInput.requireRich = vi.fn();
+    Object.assign(host, {
+      clearHelper: ChatInput.prototype.clearHelper,
+      btnSuggestPost: document.createElement('button'),
+      inputState: {set: vi.fn()},
+      updateEphemeralComposer: vi.fn(), center: vi.fn(), updateKeyboardPlaceholder: vi.fn(),
+      setCurrentHover: vi.fn(), saveDraftDebounced: vi.fn(), notifyChatInputHeight: vi.fn(), t: vi.fn()
+    });
+    return {host, field, sendFile};
+  }
+
+  function withForwards(text = 'Look') {
+    const panelState = panel(text);
+    const {host} = panelState;
+    vi.mocked(ChatInput.sendMessageWithForward).mockRestore();
+    const forwardMessages = host.managers.appMessagesManager.forwardMessages = vi.fn(async() => {});
+    Object.assign(host, {
+      getDefaultParamsForSlowModeTooltip: ChatInput.prototype.getDefaultParamsForSlowModeTooltip,
+      forwarding: {15: [20, 21]},
+      helperType: 'forward',
+      forwardElements: {hideSender: {checkboxField: {checked: true}}}
+    });
+    return {...panelState, forwardMessages};
+  }
+
+  test.each(['sticker', 'gif'])('sends only the selected forwards after the %s', async(type) => {
+    const {host, field, sendFile, forwardMessages} = withForwards();
+    host.managers.appDocsManager.getDoc.mockResolvedValue({_: 'document', id: 7, type});
+    host.managers.appGifsManager = {addRecentGif: vi.fn()};
+    host.managers.appMessagesManager.sendText = vi.fn();
+    await host.sendMessageWithDocument({document: 7, silent: true});
+    await vi.waitFor(() => expect(forwardMessages).toHaveBeenCalledOnce());
+    expect(sendFile).toHaveBeenCalledBefore(forwardMessages);
+    expect(forwardMessages).toHaveBeenCalledWith(expect.objectContaining({
+      peerId: 42, fromPeerId: 15, mids: [20, 21], silent: true, dropAuthor: true
+    }));
+    expect(host.managers.appMessagesManager.sendText).not.toHaveBeenCalled();
+    expect(field()).toBe('Look');
+    expect(host.forwarding).toBeUndefined();
+    expect(host.chat.container.classList.contains('is-helper-active')).toBe(false);
+  });
+
+  test('a suggested sticker empties the field and is followed by the forwards', async() => {
+    const {host, field, sendFile, forwardMessages} = withForwards('👍');
+    expect(await host.sendMessageWithDocument({document: 7, clearDraft: true})).toBe(true);
+    expect(field()).toBe('');
+    await vi.waitFor(() => expect(forwardMessages).toHaveBeenCalledOnce());
+    expect(sendFile).toHaveBeenCalledBefore(forwardMessages);
+    expect(forwardMessages).toHaveBeenCalledWith(expect.objectContaining({peerId: 42, fromPeerId: 15, mids: [20, 21]}));
+    expect(host.forwarding).toBeUndefined();
+  });
+
+  test('leaves the preview over a completed forward', async() => {
+    const url = 'https://telegram.org/';
+    const {host, field, forwardMessages} = withForwards(url);
+    const page = host.willSendWebPage = {_: 'webPage', pFlags: {}, id: '100', url};
+    await host.sendMessageWithDocument({document: 7});
+    await vi.waitFor(() => expect(forwardMessages).toHaveBeenCalledOnce());
+    expect(host.forwarding).toBeUndefined();
+    expect(host.helperType).toBeUndefined();
+    expect(host.willSendWebPage).toBe(page);
+    expect(host.setCurrentHover).not.toHaveBeenCalled();
+    expect(host.chat.container.classList.contains('is-helper-active')).toBe(true);
+    expect(field()).toBe(url);
+  });
+
+  test('does not spend a sticker payment on two more messages', async() => {
+    const {host, forwardMessages} = withForwards();
+    const pay = host.paidMessageInterceptor.prepareStarsForPayment;
+    pay.mockResolvedValueOnce({starsAmount: 5}).mockResolvedValueOnce(PAYMENT_REJECTED);
+    await host.sendMessageWithDocument({document: 7});
+    await vi.waitFor(() => expect(pay.mock.calls).toEqual([[1], [2]]));
+    expect(forwardMessages).not.toHaveBeenCalled();
+    expect(host.forwarding).toEqual({15: [20, 21]});
+  });
+
+  test('cancelling the forward while its payment is checked releases only its own reservation', async() => {
+    const {host, forwardMessages} = withForwards();
+    const payment = deferredPromise<object>();
+    const reserved = {starsAmount: 5, canUndo: true, reservationId: 'forwards'};
+    const pay = host.paidMessageInterceptor.prepareStarsForPayment;
+    const takeBack = host.paidMessageInterceptor.takeBackPayment = vi.fn();
+    pay.mockResolvedValueOnce({starsAmount: 5}).mockReturnValueOnce(payment);
+    await host.sendMessageWithDocument({document: 7});
+    await vi.waitFor(() => expect(pay).toHaveBeenCalledWith(2));
+    host.clearHelper();
+    payment.resolve(reserved);
+    await vi.waitFor(() => expect(takeBack).toHaveBeenCalledExactlyOnceWith(reserved, 2));
+    expect(forwardMessages).not.toHaveBeenCalled();
+  });
+
+  test.each([undefined, 12])('keeps the preview visible and consumes only the sent reply (%s)', async(replyToMsgId) => {
+    const url = 'https://telegram.org/';
+    const {host, field, sendFile} = panel(url);
+    const page = {_: 'webPage', pFlags: {}, id: '100', url};
+    Object.assign(host, {lastUrl: url, willSendWebPage: page, replyToMsgId, helperType: replyToMsgId && 'reply'});
+    await host.sendMessageWithDocument({document: 7});
+    expect(sendFile.mock.calls[0][0].replyToMsgId).toBe(replyToMsgId);
+    expect(host.getReplyTo()).toBeUndefined();
+    expect(host.helperType).toBeUndefined();
+    expect(field()).toBe(url);
+    expect(host.willSendWebPage).toBe(page);
+    expect(host.chat.container.classList.contains('is-helper-active')).toBe(true);
+  });
 });
 
 test('a sticker sent while the dictation listens ends the dictation before it goes, keeping its words', async() => {

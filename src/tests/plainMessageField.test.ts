@@ -257,6 +257,42 @@ describe('plain message field', () => {
     expect(editor.getMode()).toBe('plain');
   });
 
+  test('keeps the rows and columns of a table copied from a web page', () => {
+    const {editor, input} = mountEditor(undefined, {plainOnly: true});
+    const text = 'Item\tPrice\nTea\t350\nCoffee\t450';
+    const html = '<table><thead><tr><th>Item</th><th>Price</th></tr></thead>' +
+      '<tbody><tr><td>Tea</td><td>350</td></tr><tr><td>Coffee</td><td>450</td></tr></tbody></table>';
+    input.dispatchEvent(createPasteEvent(text, html));
+
+    expect(editor.getLegacyValueIfLossless()?.value).toBe(text);
+  });
+
+  test('separates pasted cells without losing links and formatting in a caption', () => {
+    const {inputField} = mountCaption();
+    const text = 'Results\n12\t34\nFinal';
+    const html = '<p><a href="https://example.com/">Results</a></p>' +
+      '<table><tr><td>12</td><td><strong>34</strong></td></tr></table><p>Final</p>';
+    inputField.input.dispatchEvent(createPasteEvent(text, html));
+
+    expect(getRichValueWithCaret(inputField.input, true, false)).toMatchObject({
+      value: text,
+      entities: [
+        {_: 'messageEntityTextUrl', url: 'https://example.com/', offset: 0, length: 7},
+        {_: 'messageEntityBold', offset: 11, length: 2}
+      ]
+    });
+  });
+
+  test('keeps one line break between rows even at a paragraph or table footer', () => {
+    const {inputField} = mountCaption();
+    const text = '10\n20\n30\n60';
+    const html = '<table><tr><td><p>10</p></td></tr><tr><td>20</td></tr><tr><td>30</td></tr>' +
+      '<tfoot><tr><td>60</td></tr></tfoot></table>';
+    inputField.input.dispatchEvent(createPasteEvent(text, html));
+
+    expect(getRichValueWithCaret(inputField.input, true, false).value).toBe(text);
+  });
+
   // The browser can include an empty copy of a block when the selection ends at its start.
   test.each([
     '<ol></ol>',

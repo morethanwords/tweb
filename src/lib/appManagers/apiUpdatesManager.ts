@@ -29,7 +29,7 @@ import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId'
 import type {FulfilledReservedStars} from '@lib/rootScope';
 
 type UpdatesState = {
-  pendingPtsUpdates: (Update & {pts: number, pts_count: number})[],
+  pendingPtsUpdates: (Update & {pts: number, pts_count?: number})[],
   pendingSeqUpdates?: {[seq: number]: {seq: number, date?: number, updates: any[]}},
   syncPending: {
     seqAwaiting?: number,
@@ -195,7 +195,8 @@ class ApiUpdatesManager {
     }
 
     curState.pendingPtsUpdates.sort((a, b) => {
-      return a.pts - b.pts;
+      // The read's still_unread_count already includes new posts at the same pts.
+      return a.pts - b.pts || Number(a._ === 'updateReadChannelInbox') - Number(b._ === 'updateReadChannelInbox');
     });
 
     let curPts = curState.pts;
@@ -212,7 +213,7 @@ class ApiUpdatesManager {
 
       // a step already counted (its pts and count) come again (sent twice, or as a short and a full update) is counted
       // once, or it stood in for an update before it, which then never came. Applied all the same
-      if(!countedCounts.has(update.pts_count)) {
+      if(update.pts_count && !countedCounts.has(update.pts_count)) {
         curPts += update.pts_count;
         countedCounts.add(update.pts_count);
       }

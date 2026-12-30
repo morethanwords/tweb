@@ -3,6 +3,7 @@ import {beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {copySelection, selectRange} from '@/tests/helpers/copyEvent';
+import {makeChannelPost} from '@/tests/helpers/newsPost';
 
 vi.mock('@components/dotRenderer', () => ({default: {attachBluffTextSpoilerTarget: () => {}}}));
 vi.mock('@lib/apiManagerProxy', () => ({
@@ -41,6 +42,7 @@ let messageA: HTMLElement, messageB: HTMLElement, messageC: HTMLElement, message
   messageF: HTMLElement, messageG: HTMLElement;
 let getSingleTextSelection: typeof import('@components/chat/messageTextCopy').getSingleTextSelection;
 let getRichSelection: typeof import('@helpers/dom/getRichSelection').default;
+let wrapReplyDivAndCaption: typeof import('@components/chat/replyContainer').wrapReplyDivAndCaption;
 
 const makeRange = (startNode: Node, startOffset: number, endNode: Node, endOffset: number) => {
   const range = document.createRange();
@@ -54,6 +56,7 @@ beforeAll(async() => {
   stubBrowserGlobals();
   ({getSingleTextSelection} = await import('@components/chat/messageTextCopy'));
   getRichSelection = (await import('@helpers/dom/getRichSelection')).default;
+  ({wrapReplyDivAndCaption} = await import('@components/chat/replyContainer'));
 }, 60_000);
 
 beforeEach(() => {
@@ -66,6 +69,34 @@ const quoteOf = (range: Range) => {
   expect(selected).toBeDefined();
   return getRichSelection(selected!.element, selected!.range);
 };
+
+describe('formatted text quoted from a message', () => {
+  it('keeps the score under a spoiler in the preview and the outgoing quote', async() => {
+    const text = 'Score: 4:2! Great game.';
+    const spoiler = {_: 'messageEntitySpoiler', offset: 7, length: 3} as const;
+    const {default: wrapRichText} = await import('@lib/richTextProcessor/wrapRichText');
+    const {getInputReplyQuote} = await import('@lib/richMessage');
+    const message = makeChannelPost(1, 1, text);
+    message.entities = [spoiler];
+    messageB.replaceChildren(wrapRichText(text, {entities: message.entities}));
+    const quote = quoteOf(makeRange(messageB.firstChild!, 0, messageB.lastChild!, 1));
+    const subtitleEl = document.createElement('div');
+    await wrapReplyDivAndCaption({message, quote, subtitleEl, mediaEl: document.createElement('div')});
+    const input = getInputReplyQuote(quote);
+    expect(input.quote_text).toBe('Score: 4:2!');
+    expect.soft(input.quote_entities).toEqual([spoiler]);
+    expect(subtitleEl.querySelector('.spoiler-text')?.textContent).toBe('4:2');
+  });
+
+  it.each([
+    ['spoiler', '<span class="spoiler"><span class="spoiler-text">4:2</span></span>'],
+    ['bold text', '<b>4:2</b>']
+  ])('leaves out %s ending exactly where the quotation starts', (_, prefix) => {
+    messageB.innerHTML = prefix + '! Great game.';
+    const after = messageB.lastChild!;
+    expect(quoteOf(makeRange(after, 0, after, 7))).toMatchObject({text: '! Great', entities: undefined});
+  });
+});
 
 describe('the one message a selection is taken from', () => {
   it('a part of a line, inside the text', () => {

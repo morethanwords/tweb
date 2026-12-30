@@ -14,7 +14,7 @@ import {getCopiedTextWithEntities} from '@helpers/prepareTextWithEntitiesForCopy
 import {getCopiedRichBlocks} from '@lib/richQuote';
 import {richMessageOfBlocks} from '@lib/richMessage';
 import type {PageBlock, PageListItem, PageListOrderedItem, RichMessage} from '@layer';
-import type {RichMessageLimits} from '@appManagers/utils/richMessage/richMessageLimits';
+import type {ChatInputEditorOptions} from '@components/chat/inputEditor/types';
 import instantViewStyles from '@components/instantViewStyles';
 
 function directListItems(list: HTMLOListElement | HTMLUListElement) {
@@ -116,6 +116,14 @@ export function normalizeChatInputRichClipboardHTML(
 
 const LIST_NODE_NAMES = new Set(['bulletList', 'orderedList', 'taskList']);
 
+// ProseMirror collapses tabs and leading spaces outside preformatted text.
+function preformattedText(ownerDocument: Document, text: string) {
+  const span = ownerDocument.createElement('span');
+  span.style.whiteSpace = 'pre';
+  span.textContent = text;
+  return span;
+}
+
 function listAsLines(list: ProseMirrorNode, depth: number, serializer: DOMSerializer, ownerDocument: Document) {
   const lines: HTMLParagraphElement[] = [];
   const markers = listItemMarkers(list);
@@ -127,11 +135,7 @@ function listAsLines(list: ProseMirrorNode, depth: number, serializer: DOMSerial
       } else if(node.isTextblock) {
         const line = ownerDocument.createElement('p');
         if(prefix) {
-          // the parser collapses leading spaces anywhere but in preformatted text
-          const marker = ownerDocument.createElement('span');
-          marker.style.whiteSpace = 'pre';
-          marker.textContent = prefix;
-          line.append(marker);
+          line.append(preformattedText(ownerDocument, prefix));
           prefix = '';
         }
         line.append(serializer.serializeFragment(node.content, {document: ownerDocument}));
@@ -459,6 +463,27 @@ function wrapTableParts(root: DocumentFragment) {
   return container;
 }
 
+// Without table nodes ProseMirror flattens rows and cells, but still breaks at a footer or a block inside a cell.
+function separateTableCells(root: DocumentFragment, text: string | undefined, schema: Schema) {
+  if(schema.nodes.table || !schema.nodes.hardBreak || !text || !/[\t\r\n]/.test(text)) return false;
+
+  wrapTableParts(root);
+  const tables = root.querySelectorAll('table');
+  tables.forEach((table) => {
+    let previous: Element | null = table.caption;
+    for(const row of Array.from(table.rows)) {
+      if(row.parentElement === table.tFoot && !row.sectionRowIndex) previous = null;
+      for(const cell of Array.from(row.cells)) {
+        if(previous && !previous.lastElementChild?.matches(BLOCK_ELEMENTS) && !cell.firstElementChild?.matches(BLOCK_ELEMENTS)) {
+          cell.prepend(preformattedText(root.ownerDocument, previous.parentElement === row ? '\t' : '\n'));
+        }
+        previous = cell;
+      }
+    }
+  });
+  return !!tables.length;
+}
+
 // what the pasted stylesheets may cost: selectors tried on elements, and declarations put on them
 const PASTED_STYLE_MATCHES_LIMIT = 32 * 1024 * 1024;
 const PASTED_STYLE_TEXT_LIMIT = 1024 * 1024;
@@ -697,7 +722,8 @@ export const ChatPastedBlocks = Extension.create({
           const removed = removeTrailingEmptyBlock(root);
           const spaced = keepPastedParagraphsApart(root, text, view);
           const inlined = inlineStylesheets(root);
-          return clipped || unwrapped || removed || spaced || inlined ? template.innerHTML : html;
+          const separated = isPaste && separateTableCells(root, text, view.state.schema);
+          return clipped || unwrapped || removed || spaced || inlined || separated ? template.innerHTML : html;
         }
       }
     })];
@@ -800,6 +826,8 @@ function pastedMessageAsFieldHTML(html: string, view: EditorView) {
     return html;
   }
 
+  textPastes.set(view, 'message');
+  queueMicrotask(() => textPastes.delete(view));
   return template.innerHTML;
 }
 
@@ -905,9 +933,8 @@ export function pastedMarkdownSlice({text, message}: TextPaste, view: EditorView
   return joiningSlice(content, schema, {start: !start.breaks, end: !end.breaks});
 }
 
-// what ProseMirror read the clipboard of the paste or drop under way as, where it read it as text, Shift held (plain)
-// or not; it asks `handlePaste` after, and a drop never
-const textPastes = new WeakMap<EditorView, {text: string, plain: boolean}>();
+// ProseMirror asks `handlePaste` after reading the clipboard, and never for a drop.
+const textPastes = new WeakMap<EditorView, {text: string, plain: boolean} | 'message'>();
 
 /**
  * The Markdown of the paste `handlePaste` is asked about, with its text, unless pasted as plain text or into code:
@@ -919,10 +946,13 @@ export function takeTextPaste(
   view: EditorView,
   event: ClipboardEvent,
   slice: Slice,
-  limits?: RichMessageLimits
-): TextPaste | undefined {
+  options: ChatInputEditorOptions
+): TextPaste | 'message' | undefined {
   const read = textPastes.get(view);
   textPastes.delete(view);
+  if(read === 'message') return isInTable(view.state) ? undefined : read;
+  if(!options.onTextPaste || options.takesTextPaste?.() === false) return;
+  const limits = options.richMessageLimits?.();
   const {storedMarks, selection: {$from}} = view.state;
   if($from.parent.type.spec.code || (storedMarks ?? $from.marks()).some(keepsMarkdownText)) return;
   // source code copied from VS Code goes to the code block's own reading of it, with its language
@@ -931,9 +961,6 @@ export function takeTextPaste(
     const message = !read.plain && parsePastedMarkdown(read.text, limits);
     return message ? {text: read.text, message} : undefined;
   }
-  // a copied message goes in as the message it was, a list whose markers the field cannot hold as its text: never as
-  // the Markdown its text writes out (`data-text-with-entities`, prepareTextWithEntitiesForCopying's)
-  if(event.clipboardData?.getData('text/html').includes('data-text-with-entities')) return;
   const shown = sliceOnlyText(slice);
   const text = shown !== undefined && event.clipboardData?.getData('text/plain');
   const message = text && parsePastedMarkdown(text, limits);

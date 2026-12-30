@@ -6,6 +6,7 @@ import {
   currentTable
 } from '@/tests/helpers/chatInputEditorHarness';
 import {dispatchPaste} from '@/tests/helpers/chatInputEditor';
+import {prepareMessagesForCopying} from '@components/chat/richMessageCopy';
 import type {JSONContent} from '@tiptap/core';
 import {Slice} from '@tiptap/pm/model';
 import {AllSelection, Plugin, TextSelection} from '@tiptap/pm/state';
@@ -156,6 +157,24 @@ describe('Tiptap chat input editor: Clipboard', () => {
     expect(editor.getRichValue()).toMatchObject({
       value,
       entities: [{_: entity, offset: 0, length: value.length}]
+    });
+  });
+
+  test.each([false, true])('pastes literal Markdown from a copied message, plainOnly=%s', (plainOnly) => {
+    const {editor, input} = mountEditor(undefined, {plainOnly, onTextPaste: vi.fn()});
+    const message = 'Method __init__';
+    const {html, text} = prepareMessagesForCopying([{
+      _: 'message', pFlags: {}, peer_id: {_: 'peerUser', user_id: 42}, id: 7, date: 1, message
+    }]);
+    dispatchPaste(input, html, text);
+    expect(editor.getLegacyValueIfLossless()).toEqual({value: message, entities: []});
+  });
+
+  test('an edited copy with stale metadata still uses the HTML paste rules', () => {
+    const {editor, input} = mountEditor();
+    dispatchPaste(input, '<span data-text-with-entities="{}">__italic__</span>', '__italic__');
+    expect(editor.getLegacyValueIfLossless()).toEqual({
+      value: 'italic', entities: [{_: 'messageEntityItalic', offset: 0, length: 6}]
     });
   });
 

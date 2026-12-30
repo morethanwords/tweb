@@ -32,7 +32,7 @@ export async function loadRichMediaPreview(item: RichMediaUploadTaskItem) {
   let height: number;
   let source: HTMLImageElement | HTMLVideoElement;
   let width: number;
-  if(item.type === 'photo') {
+  if(item.type === 'photo' || item.mimeType === 'image/gif') {
     source = await createImageSource(item.previewUrl);
     [width, height] = getSourceSize(source);
   } else {

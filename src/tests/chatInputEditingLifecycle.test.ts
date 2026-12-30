@@ -1,6 +1,8 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import {useMountedChatInputEditors} from '@/tests/helpers/chatInputEditor';
+import {makeMessagesManager, peerId} from '@/tests/helpers/messageSending';
 import ChatInput from '@components/chat/input';
 import {ChatType} from '@components/chat/chatType';
 import {registerChatInputEditor} from '@components/chat/inputEditor/registry';
@@ -133,6 +135,63 @@ test('only opens the newest requested message', async() => {
   expect(host.setTopInfo).toHaveBeenCalledTimes(1);
   expect(host.setTopInfo.mock.calls[0][0].message).toBe(secondMessage);
   expect(host.editMsgId).toBe(2);
+});
+
+describe('editing text loaded from a message', () => {
+  const mount = useMountedChatInputEditors();
+
+  function editing(text: string, entities: MessageEntity[], limit = 4096) {
+    const {editor, input} = mount();
+    const {manager, invokeApi} = makeMessagesManager();
+    const host = new ChatInput({peerId} as never, {} as never, {
+      appMessagesManager: manager,
+      apiManager: {getConfig: async() => ({message_length_max: limit})}
+    } as unknown as AppManagers, 'chat-input-main');
+    Object.assign(host, {
+      helperType: 'edit',
+      editMsgId: 7,
+      editMessage: {
+        _: 'message', pFlags: {out: true}, peerId, peer_id: {_: 'peerUser', user_id: 42},
+        mid: 7, id: 7, date: 1, message: text, entities
+      },
+      richMessageInput: {editor, field: {input}},
+      effect: () => undefined,
+      getMiddleware: () => () => true,
+      checkWelcomeMessagesLimit: async() => true,
+      onMessageSent: vi.fn(),
+      clearHelper: vi.fn(),
+      updateSendBtn: vi.fn()
+    });
+    return {host, editor, invokeApi};
+  }
+
+  test('parses a Markdown link newly typed in an edit and counts its label against the limit', async() => {
+    const {host, editor, invokeApi} = editing('old', [], 4);
+    editor.setTextWithEntities('[link](https://example.org)');
+    await host['saveEditedMessage']();
+    expect(invokeApi).toHaveBeenCalledWith('messages.editMessage', expect.objectContaining({
+      message: 'link',
+      entities: [{_: 'messageEntityTextUrl', offset: 0, length: 4, url: 'https://example.org'}]
+    }));
+  });
+
+  test('the first line of Python stays indented when another line changes', async() => {
+    const text = '    if ready:\n        send()\n    done()';
+    const pre: MessageEntity = {_: 'messageEntityPre', offset: 0, length: text.length, language: 'python'};
+    const {host, editor, invokeApi} = editing(text, [pre]);
+    const message = text.replace('send', 'save');
+    editor.setTextWithEntities(message, [pre]);
+    await host['saveEditedMessage']();
+    expect(invokeApi).toHaveBeenCalledWith('messages.editMessage', expect.objectContaining({message, entities: [pre]}));
+  });
+
+  test('counts indentation inside a code block towards the edit limit', async() => {
+    const {host, editor, invokeApi} = editing('old', [], 5);
+    editor.setTextWithEntities('    go', [{_: 'messageEntityPre', offset: 0, length: 6, language: 'python'}]);
+    await host['saveEditedMessage']();
+    expect(mocks.toast).toHaveBeenCalledWith({langPackKey: 'EditLimitReached', langPackArguments: [1]});
+    expect(invokeApi).not.toHaveBeenCalled();
+  });
 });
 
 test('uses the full rich message for preview and editing after fetch', async() => {
@@ -441,7 +500,7 @@ test('looks the forwarded messages up before the field goes, so that everything 
       ...sending.options,
       text: {text: 'with forwards'},
       forwarding: {[51 as PeerId]: [11], [52 as PeerId]: [12]},
-      onSending: () => order.push('field let go')
+      onSending: () => {order.push('field let go');}
     });
     await vi.waitFor(() => expect(managers.appMessagesManager.getMessageByPeer).toHaveBeenCalledTimes(2));
     expect(order).toEqual([]);

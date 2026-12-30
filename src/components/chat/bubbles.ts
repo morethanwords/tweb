@@ -644,6 +644,8 @@ const BUBBLE_HIGHLIGHT_DURATION = 2000;
 const BUBBLE_TEXT_HIGHLIGHT_DURATION = 4000;
 const BUBBLE_ACTIVE_DURATION = 200;
 const BUBBLE_TEXT_HIGHLIGHT_SKIP = '.time, .reactions, .reply, .code-header, .webpage, .video-time';
+// A file name is searchable, but a quote starts counting at the caption.
+const BUBBLE_QUOTE_SKIP = `${BUBBLE_TEXT_HIGHLIGHT_SKIP}, .document-wrapper > :not(.document-message)`;
 
 type MessageFocus = {
   textHighlight?: TextHighlightMatch,
@@ -1555,11 +1557,16 @@ export default class ChatBubbles {
             }
           }
         } else if(webPage?._ === 'webPage' && !bubble.querySelector('.web')) {
-          const isLast = this.getLastBubble() === bubble;
+          // The preview changes scrollHeight, so checking isScrolledToEnd after it mounts would miss a reader who stayed put.
+          const followFrom = this.scrollable.loadedAll.bottom && this.getLastBubble() === bubble &&
+            (this.scrollingToBubble === this.chatInner || this.scrollable.isScrolledToEnd) ?
+            this.scrollable.scrollPosition : undefined;
           onMessageEdit(message, true).then(async(result) => {
-            if(isLast && result) {
+            if(followFrom !== undefined && result) {
               await this.messagesQueuePromise;
-              this.scrollToBubbleEnd(result.bubble);
+              if(this.scrollable.loadedAll.bottom && this.getLastBubble() === result.bubble && this.scrollable.scrollPosition >= followFrom) {
+                this.scrollToBubbleEnd(result.bubble);
+              }
             }
           });
         }
@@ -6188,13 +6195,9 @@ export default class ChatBubbles {
       return;
     }
 
-    const {container, match: containerMatch} = prepared;
-
     // `.message` is positioned and paints below the `.bubble-content` background: full line boxes, the whole text selected then narrowing onto the match
     const highlight = highlightText({
-      container,
-      match: containerMatch,
-      skip: BUBBLE_TEXT_HIGHLIGHT_SKIP,
+      ...prepared,
       lineBoxes: true,
       animateIn: true
     });
@@ -6215,28 +6218,26 @@ export default class ChatBubbles {
   }
 
   private expandBubbleTextDetails(element: HTMLElement, match: TextHighlightMatch) {
-    const container = this.getBubbleTextContainer(element);
-    if(!container) {
-      return;
+    const prepared = this.getBubbleTextMatch(element, match);
+    if(prepared) {
+      expandTextMatchDetails(prepared.container, prepared.match, prepared.skip);
     }
-
-    const containerMatch = this.getBubbleTextMatch(container, match);
-    expandTextMatchDetails(container, containerMatch, BUBBLE_TEXT_HIGHLIGHT_SKIP);
-    return {container, match: containerMatch};
+    return prepared;
   }
 
-  private getBubbleTextMatch(container: HTMLElement, match: TextHighlightMatch): TextHighlightMatch {
-    return match?.type === 'quote' && match.offset !== undefined ?
-      {...match, offset: getRichQuoteTextOffset(container, match.offset, BUBBLE_TEXT_HIGHLIGHT_SKIP)} :
-      match;
-  }
-
-  private getBubbleTextContainer(element: HTMLElement) {
+  private getBubbleTextMatch(element: HTMLElement, match: TextHighlightMatch) {
     if(element.classList.contains('album-item')) {
       element = findUpClassName(element, 'bubble');
     }
 
-    return element.classList.contains('bubble') ? element.querySelector<HTMLElement>('.message') : element;
+    const container = element.classList.contains('bubble') ? element.querySelector<HTMLElement>('.message') : element;
+    if(!container) return;
+
+    const skip = match.type === 'quote' ? BUBBLE_QUOTE_SKIP : BUBBLE_TEXT_HIGHLIGHT_SKIP;
+    if(match.type === 'quote' && match.offset !== undefined) {
+      match = {...match, offset: getRichQuoteTextOffset(container, match.offset, skip)};
+    }
+    return {container, match, skip};
   }
 
   private measureFocus(
@@ -6254,8 +6255,8 @@ export default class ChatBubbles {
     if(focusOn.element) {
       rect = focusOn.element.getBoundingClientRect();
     } else if(focusOn.textHighlight) {
-      const container = this.getBubbleTextContainer(element);
-      rect = container && findTextRect(container, this.getBubbleTextMatch(container, focusOn.textHighlight), BUBBLE_TEXT_HIGHLIGHT_SKIP);
+      const prepared = this.getBubbleTextMatch(element, focusOn.textHighlight);
+      rect = prepared && findTextRect(prepared.container, prepared.match, prepared.skip);
     }
 
     if(!rect) {

@@ -112,6 +112,8 @@ const ZOOM_STEP = 0.5;
 const ZOOM_INITIAL_VALUE = 1;
 const ZOOM_MIN_VALUE = 0.5;
 const ZOOM_MAX_VALUE = 4;
+// Like the slideshow, ignore motion older than 100 ms. A stationary finger sends no touchmove.
+const PAN_VELOCITY_WINDOW = 100;
 
 const OPEN_TRANSITION_TIME = 200;
 const MOVE_TRANSITION_TIME = 350;
@@ -300,8 +302,8 @@ export default class AppMediaViewerBase<
   protected lastTransform: Transform = this.transform;
   protected lastZoomCenter: {x: number, y: number} = this.transform;
   protected lastDragOffset: {x: number, y: number} = this.transform;
-  protected lastDragDelta: {x: number, y: number} = this.transform;
-  protected lastGestureTime: number;
+  private panVelocity: {x: number, y: number} | undefined;
+  private lastPanTime: number | undefined;
   protected clampZoomDebounced: ReturnType<typeof debounce<() => void>>;
   protected ignoreNextClick: boolean | undefined;
 
@@ -519,10 +521,12 @@ export default class AppMediaViewerBase<
         scale: this.transform.scale
       });
 
-      this.lastDragDelta = {
-        x,
-        y
-      };
+      if(this.draggingType === 'touchmove') {
+        const now = performance.now();
+        const elapsed = now - (this.lastPanTime ?? now);
+        this.panVelocity = elapsed > 0 && elapsed <= PAN_VELOCITY_WINDOW ? {x: x / elapsed, y: y / elapsed} : undefined;
+        this.lastPanTime = now;
+      }
 
       this.lastDragOffset = {
         x: xDiff,
@@ -533,10 +537,6 @@ export default class AppMediaViewerBase<
 
       return {inBoundsX, inBoundsY};
     };
-
-    const setLastGestureTime = debounce(() => {
-      this.lastGestureTime = Date.now();
-    }, 500, false, true);
 
     this.clampZoomDebounced = debounce(() => {
       this.onSwipeReset();
@@ -552,8 +552,6 @@ export default class AppMediaViewerBase<
         }
 
         if(this.isZooming && !this.isZoomingNow) {
-          setLastGestureTime();
-
           this.draggingType = e.type as any;
           const {inBoundsX, inBoundsY} = adjustPosition(xDiff, yDiff);
           cancelDrag?.(!inBoundsX, !inBoundsY);
@@ -611,14 +609,14 @@ export default class AppMediaViewerBase<
   }
 
   protected onSwipeFirst = (e?: MouseEvent | TouchEvent | WheelEvent) => {
-    this.lastDragOffset = this.lastDragDelta = {x: 0, y: 0};
+    this.lastDragOffset = {x: 0, y: 0};
+    this.lastPanTime = this.panVelocity = undefined;
     this.lastTransform = {...this.transform};
     if(e?.type !== 'wheel' || !this.ctrlKeyDown) { // keep transition for real mouse wheel
       this.moversContainer.classList.add('no-transition');
       this.zoomElements.rangeSelector.container.classList.remove('with-transition');
     }
     this.isGesturingNow = true;
-    this.lastGestureTime = Date.now();
     this.clampZoomDebounced.clearTimeout();
 
     if(!this.lastTransform.x && !this.lastTransform.y && !this.isZooming) {
@@ -635,7 +633,6 @@ export default class AppMediaViewerBase<
       this.ignoreNextClick = true;
     }
 
-    const {draggingType} = this;
     this.isZoomingNow = false;
     this.isGesturingNow = false;
     this.draggingType = undefined;
@@ -651,15 +648,11 @@ export default class AppMediaViewerBase<
       let x1 = this.transform.x * scaleFactor + (this.lastZoomCenter.x - scaleFactor * this.lastZoomCenter.x);
       let y1 = this.transform.y * scaleFactor + (this.lastZoomCenter.y - scaleFactor * this.lastZoomCenter.y);
 
-      if(draggingType && draggingType !== 'wheel' && this.lastTransform.scale === this.transform.scale) {
-        const k = 0.1;
-
-        const elapsedTime = Math.max(1, Date.now() - this.lastGestureTime);
-        const Vx = Math.abs(this.lastDragOffset.x) / elapsedTime;
-        const Vy = Math.abs(this.lastDragOffset.y) / elapsedTime;
-
-        x1 -= Math.abs(this.lastDragOffset.x) * Vx * k * -this.lastDragDelta.x;
-        y1 -= Math.abs(this.lastDragOffset.y) * Vy * k * -this.lastDragDelta.y;
+      if(e?.type === 'touchend' && this.panVelocity && this.lastPanTime !== undefined &&
+        performance.now() - this.lastPanTime <= PAN_VELOCITY_WINDOW && liteMode.isAvailable('motion')) {
+        // Decelerate to rest over the mover's transform transition.
+        x1 += this.panVelocity.x * OPEN_TRANSITION_TIME / 2;
+        y1 += this.panVelocity.y * OPEN_TRANSITION_TIME / 2;
       }
 
       const [transform] = this.calculateOffsetBoundaries({x: x1, y: y1, scale: s1});

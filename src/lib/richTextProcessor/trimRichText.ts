@@ -4,7 +4,15 @@ import {MessageEntity} from '@layer';
 export default function trimRichText(text: string, entities: MessageEntity[]) {
   const originalText = text;
   entities = structuredClone(entities);
-  const left = originalText.match(/^\s*/)?.[0].length ?? 0;
+  let left = originalText.match(/^\s*/)?.[0].length ?? 0;
+  if(left) {
+    // Desktop stops at the first monospace entity, including inline code.
+    for(const entity of entities) {
+      if(entity._ === 'messageEntityPre' || entity._ === 'messageEntityCode') {
+        left = Math.min(left, entity.offset);
+      }
+    }
+  }
   text = originalText.slice(left).trimEnd();
   const right = left + text.length;
 

@@ -153,6 +153,7 @@
   "rules": {
     "no-restricted-globals": [
       "error",
+      "length", "name", "status", "event", "parent", "top", "open", "close", "closed", "origin", "find", "stop", "focus", "blur", "print", "external",
       {
         "name": "TouchEvent",
         "message": "Desktop Safari, and Firefox without a touch screen, have no TouchEvent, and the check itself throws there: tell a touch event by `'touches' in e` (it also works for a Document PiP window's events)."

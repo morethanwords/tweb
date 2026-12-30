@@ -37,7 +37,6 @@ const BackgroundColor = () => {
   const colorPicker = new ColorPicker();
 
   let grid!: HTMLDivElement;
-  let applyColor: (hex: string, updateColorPicker?: boolean) => void;
 
   const setActive = () => {
     const active = grid.querySelector('.active');
@@ -56,41 +55,31 @@ const BackgroundColor = () => {
     }
   };
 
-  const _applyColor = (hex: string, updateColorPicker = true) => {
-    if(updateColorPicker) {
-      colorPicker.setColor(hex);
-    } else {
-      const rgba = hexaToRgba(hex);
-      const settings = themeController.getThemeSettings(theme);
-      const hsla = highlightingColor(rgba);
+  const onColorChange = throttle(({hex}: ColorPickerColor) => {
+    const rgba = hexaToRgba(hex);
+    const settings = themeController.getThemeSettings(theme);
+    const hsla = highlightingColor(rgba);
 
-      let wallPaper: WallPaper = makeColorWallPaper(parseInt(hex.slice(1), 16));
+    let wallPaper: WallPaper = makeColorWallPaper(parseInt(hex.slice(1), 16));
 
-      if(theme.name === 'tinted') {
-        wallPaper = blendWallpaperForTinted(wallPaper, settings.accent_color);
-      }
-
-      // `settings` is a readonly Solid store node: assigning to it is silently dropped, so persist through the store setter
-      themeController.setWallpaperForCurrentTheme(wallPaper, hsla);
-
-      appImManager.applyCurrentTheme({
-        broadcastEvent: true
-      });
-      setActive();
+    if(theme.name === 'tinted') {
+      wallPaper = blendWallpaperForTinted(wallPaper, settings.accent_color);
     }
-  };
 
-  const onColorChange = (color: ColorPickerColor) => {
-    applyColor(color.hex, false);
-  };
+    // `settings` is a readonly Solid store node: assigning to it is silently dropped, so persist through the store setter
+    themeController.setWallpaperForCurrentTheme(wallPaper, hsla);
+
+    appImManager.applyCurrentTheme({
+      broadcastEvent: true
+    });
+    setActive();
+  }, 16);
 
   onMount(() => {
     tab.container.classList.add('background-container', 'background-color-container');
 
     const middleware = tab.middlewareHelper.get();
     middleware.onDestroy(colorPicker.attachAutoResize());
-
-    applyColor = throttle(_applyColor, 16, true);
 
     attachClickEvent(grid, (e) => {
       const target = findUpClassName(e.target as HTMLElement, 'grid-item');
@@ -103,7 +92,7 @@ const BackgroundColor = () => {
         return;
       }
 
-      applyColor(color);
+      colorPicker.setColor(color);
     }, {listenerSetter: tab.listenerSetter});
 
     setTimeout(() => {

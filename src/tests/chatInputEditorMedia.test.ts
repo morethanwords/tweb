@@ -7,6 +7,7 @@ import type {JSONContent} from '@tiptap/core';
 import {closeHistory} from '@tiptap/pm/history';
 import {AllSelection, NodeSelection, TextSelection} from '@tiptap/pm/state';
 import {getIconContent} from '@components/icon';
+import {createRichMediaPreviewUrl, setRichMediaPreviewPoster, setRichMediaPreviewSource} from '@components/chat/inputEditor/mediaPreviewUrl';
 import {INSTANT_VIEW_MEDIA_MAX_HEIGHT, instantViewStyles} from '@components/instantViewFormatting';
 import slideshowStyles from '@components/slideshow.module.scss';
 import type {Document, PageBlock, Photo} from '@layer';
@@ -185,6 +186,24 @@ describe('Tiptap chat input editor: Media', () => {
 
     expect(input.querySelector('.chat-input-rich-media-item .video-time')?.textContent)
     .toBe('1:05');
+  });
+
+  test('an uploaded GIF keeps its aspect ratio and opens the video for editing', async() => {
+    const {editor, input} = mountEditor();
+    const preview = createRichMediaPreviewUrl(new Blob(['gif'], {type: 'image/gif'}));
+    const video = makeVideo(153, {type: 'gif', w: 160, h: 120, size: 1024});
+    setRichMediaPreviewSource(preview.url, new Image());
+    setRichMediaPreviewPoster(preview.url, new Image(), 'blob:poster');
+    editor.insertRichMedia([{type: 'video', document: video, previewUrl: preview.url}]);
+    preview.release();
+
+    const item = input.querySelector<HTMLElement>('.chat-input-rich-media-item')!;
+    expect(Number(item.style.getPropertyValue('--aspect-ratio'))).toBeCloseTo(160 / 120);
+    const requested = vi.fn();
+    input.addEventListener('chat-input-rich-media-action', requested);
+    const menu = await openRichMediaMenu(input);
+    richMediaMenuItem(menu, I18n.format('Chat.Input.Editor.Media.Edit', true))!.click();
+    expect(requested.mock.calls[0][0].detail).toMatchObject({action: 'edit', media: video, previewUrl: undefined});
   });
 
   test('keeps audio separate from a grouped visual set and captions the first output block', () => {
