@@ -292,11 +292,12 @@ export class EmoticonsDropdown extends DropdownHover {
     });
 
     this.searchButton = this.element.querySelector('.emoji-tabs-search')!;
-    this.listenerSetter.add(this.searchButton)('click', () => {
+    this.listenerSetter.add(this.searchButton)('click', async() => {
       const {appSidebarRight, tabs: {AppStickersTab, AppGifsTab}} = hotReloadGuard;
       const SearchTab = this.tabId === this.getTab(StickersTab)?.tabId ? AppStickersTab : AppGifsTab;
       if(!(appSidebarRight.getHistory().slice(-1)[0] instanceof SearchTab)) {
-        appSidebarRight.createTab(SearchTab).open();
+        // * shown with no tab in it yet, the column would open the profile first, and Back would lead there
+        await appSidebarRight.createTab(SearchTab).open();
       }
       // * the column is hidden along with the tabs in it
       appSidebarRight.toggleSidebar(true);

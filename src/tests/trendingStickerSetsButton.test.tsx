@@ -15,7 +15,7 @@ vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [mocks.tab]}));
 vi.mock('@lib/solidjs/hotReloadGuard', () => ({
-  useHotReloadGuard: () => ({appImManager: {chat: {peerId: 0}}, appSidebarRight: {}})
+  useHotReloadGuard: () => ({appImManager: {chat: {peerId: 0}}})
 }));
 vi.mock('@components/popups/stickers', () => ({default: vi.fn()}));
 vi.mock('@components/mediaPeek', () => ({default: vi.fn()}));
@@ -63,7 +63,7 @@ describe('the trending sets: Add / Added', () => {
       listenerSetter: new ListenerSetter(),
       container,
       title,
-      slider: {},
+      shown: Promise.resolve(),
       scrollable: {
         container: scrollable,
         append: (element: HTMLElement) => scrollable.append(element),

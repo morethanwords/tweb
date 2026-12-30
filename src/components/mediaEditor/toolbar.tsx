@@ -24,7 +24,7 @@ export default function Toolbar(props: {onFinish: () => void; onClose: () => voi
   const [isCollapsed, setIsCollapsed] = createSignal(false);
   const [container, setContainer] = createSignal<HTMLDivElement>();
   const [containerHeight, setContainerHeight] = createSignal(0);
-  const [extraMove, setExtraMove] = createSignal(0);
+  const [folded, setFolded] = createSignal(0);
 
   const isMobile = useIsMobile();
 
@@ -117,12 +117,12 @@ export default function Toolbar(props: {onFinish: () => void; onClose: () => voi
   createEffect(
     on(isCollapsed, () => {
       const initialMove = move();
-      const initialExtraMove = extraMove();
-      const targetExtraMove = isCollapsed() ? containerHeight() : 0;
+      const initialFolded = folded();
+      const targetFolded = isCollapsed() ? 1 : 0;
       animateValue(0, 1, 200, (progress) => {
         batch(() => {
           setMove(lerp(initialMove, 0, progress));
-          setExtraMove(lerp(initialExtraMove, targetExtraMove, progress));
+          setFolded(lerp(initialFolded, targetFolded, progress));
         });
       });
     })
@@ -144,7 +144,8 @@ export default function Toolbar(props: {onFinish: () => void; onClose: () => voi
     }
   });
 
-  const totalMove = () => extraMove() + move();
+  // * by the height the content has now: turning the phone changes it, and the panel folded by the old one is off the screen
+  const totalMove = () => folded() * containerHeight() + move();
 
   const style = createMemo((): JSX.CSSProperties | undefined => {
     if(isMobile()) return {

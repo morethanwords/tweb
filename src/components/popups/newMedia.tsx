@@ -2193,8 +2193,8 @@ export default function showNewMediaPopup(
       }
 
       let actionsPromise: Promise<void> | undefined;
-      const showActions = (forMenu?: boolean | PointerEvent) => {
-        return actionsPromise ??= createActions(forMenu === true).finally(() => actionsPromise = undefined);
+      const showActions = (forMenu?: boolean) => {
+        return actionsPromise ??= createActions(forMenu).finally(() => actionsPromise = undefined);
       };
 
       if(Modes.a11y) {
@@ -2226,8 +2226,14 @@ export default function showNewMediaPopup(
         itemDiv.append(moreButton);
       }
 
-      itemDiv.addEventListener('pointermove', showActions);
-      itemDiv.addEventListener('pointerup', showActions);
+      // * a finger's tap ends in a click on whatever is under it by then: shown any earlier, the menu itself takes that
+      // * click, and a picture is removed or hidden with a spoiler by a button nobody has seen
+      const onPointer = (e: PointerEvent) => {
+        if(e.pointerType !== 'touch') showActions();
+      };
+      itemDiv.addEventListener('pointermove', onPointer);
+      itemDiv.addEventListener('pointerup', onPointer);
+      itemDiv.addEventListener('click', () => showActions());
     }
 
     return promise;

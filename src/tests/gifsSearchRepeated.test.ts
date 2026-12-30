@@ -56,6 +56,7 @@ test('a new search shows everything it finds, the GIFs of the search before it i
   mocks.tab = {
     container,
     title,
+    shown: Promise.resolve(),
     managers,
     listenerSetter: new ListenerSetter(),
     scrollable: {container, append: (element: HTMLElement) => container.append(element), onScroll: () => {}}

@@ -106,7 +106,7 @@ const Gifs: Component = () => {
 
     masonry = new GifsMasonry(gifsDiv, ANIMATIONGROUP, tab.scrollable);
 
-    appSidebarRight.toggleSidebar(true).then(() => {
+    tab.shown.then(() => {
       search('', true);
 
       tab.scrollable.onScrolledBottom = () => {

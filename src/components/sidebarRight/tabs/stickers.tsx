@@ -24,7 +24,7 @@ const READ_VISIBLE_RATIO = 0.95;
 
 const Stickers: Component = () => {
   const [tab] = useSuperTab();
-  const {appImManager, appSidebarRight} = useHotReloadGuard();
+  const {appImManager} = useHotReloadGuard();
 
   const middleware = tab.middlewareHelper.get();
   let inputSearch: InputSearch;
@@ -283,14 +283,7 @@ const Stickers: Component = () => {
       }
     }, {listenerSetter: tab.listenerSetter});
 
-    // The tab is opened from the emoticons panel into the right sidebar, and from the empty
-    // column's Stickers tip into the left one — where there is no sidebar to reveal, and where
-    // revealing the right one would just show an empty column.
-    const revealed = tab.slider === appSidebarRight ?
-      appSidebarRight.toggleSidebar(true) :
-      Promise.resolve();
-
-    revealed.then(() => {
+    tab.shown.then(() => {
       renderFeatured();
     });
   });

@@ -119,7 +119,8 @@ export default function ResizableLayers() {
       <div
         ref={container}
         class="media-editor__resizable-layers-inner"
-        onClick={Modes.a11y ? undefined : ownedActivateLayerSurface}
+        // * a listener of its own and not a delegated one: Safari on a phone sends no click to a tapped div without it
+        on:click={Modes.a11y ? undefined : ownedActivateLayerSurface}
         style={{
           'opacity': editorState.isAdjusting ? 0 : 1
         }}
