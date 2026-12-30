@@ -8,6 +8,7 @@ import rootScope from '@lib/rootScope';
 import {setAppStateSilent} from '@stores/appState';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {ChatType} from '@components/chat/chatType';
+import {makePreparedInlineMessage} from '@components/popupSandbox/fixtures';
 import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 import {appendFrame} from '@/tests/helpers/appWindowFrame';
 import {
@@ -35,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   pickUser: vi.fn(),
   toastNew: vi.fn(),
   emojiStatusPopup: vi.fn(),
+  preparedMessagePopup: vi.fn(),
   peerPopup: vi.fn((_type: string, _options: any) => ({show: vi.fn()})),
   downloadToDisc: vi.fn(async(_options: any) => {}),
   buttonEmoji: vi.fn((_options: {docId: any}) => ({container: document.createElement('span')}))
@@ -61,6 +63,7 @@ vi.mock('@components/toast', async(importOriginal) => ({
   toastNew: mocks.toastNew
 }));
 vi.mock('@components/popups/webAppEmojiStatusAccess', () => ({default: mocks.emojiStatusPopup}));
+vi.mock('@components/popups/webAppPreparedMessage', () => ({default: mocks.preparedMessagePopup}));
 vi.mock('@components/popups/peer', () => ({default: mocks.peerPopup}));
 vi.mock('@lib/appDownloadManager', () => ({default: {downloadToDisc: mocks.downloadToDisc}}));
 vi.mock('@components/wrappers/customEmojiSimple', () => ({wrapAdaptiveCustomEmoji: mocks.buttonEmoji}));
@@ -101,6 +104,18 @@ describe('a popup a mini app asks for', () => {
     await openPopup(params);
     expect(mocks.showWebAppAlert).not.toHaveBeenCalled();
   });
+});
+
+test('sharing a prepared message reports success and leaves the mini app open', async() => {
+  const forceHide = vi.fn();
+  const message = makePreparedInlineMessage({send_message: {_: 'botInlineMessageText', pFlags: {}, message: 'A trip'}});
+  openWebApp(WebApp, BOT_ID, {appBotsManager: {getPreparedMessage: async() => message}}, {forceHide});
+
+  await webAppBridge.listeners.web_app_send_prepared_message({id: 'prepared'});
+  mocks.preparedMessagePopup.mock.calls[0][0].onFinish();
+
+  expect(webAppBridge.dispatched).toEqual([{type: 'prepared_message_sent', data: undefined}]);
+  expect(forceHide).not.toHaveBeenCalled();
 });
 
 test('a prepared message that cannot be had is answered as an expired one', async() => {

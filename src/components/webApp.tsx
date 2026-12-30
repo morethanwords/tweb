@@ -1617,7 +1617,6 @@ export default class WebApp {
               this.telegramWebView.dispatchWebViewEvent('prepared_message_failed', {error});
             } else {
               this.telegramWebView.dispatchWebViewEvent('prepared_message_sent', undefined);
-              this.forceHide(true);
             }
           }
         });
