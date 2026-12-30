@@ -60,6 +60,14 @@ const ArchiveDialog = defineSolidElement({
 
     const sortedDialogs = createMemo(() => props.state.sortedDialogs().slice(0, limit));
     const totalUnreadCount = () => props.state.totalUnreadCount();
+    const storyCount = createMemo(() => {
+      if(sortedDialogs().length) return;
+      const segments = props.state.segments();
+      if(!segments?.length) return;
+
+      const unseen = segments.filter(({type}) => type !== 'read').length;
+      return {unseen, total: segments.length};
+    });
 
     // Note: we cannot use createStore on dialogs, because it requires reacting to the whole object change and then sending it into
     // the shared worker thread to compute whether it is unread or not
@@ -80,6 +88,14 @@ const ArchiveDialog = defineSolidElement({
         </div>
         <div class="row-row row-subtitle-row">
           <div class={styles.Subtitle}>
+            <Show when={storyCount()}>
+              {(count) => (
+                <I18nTsx
+                  key={count().unseen ? 'Archive.NewStoriesCount' : 'StoriesCount'}
+                  args={[String(count().unseen || count().total)]}
+                />
+              )}
+            </Show>
             <For each={sortedDialogs()}>
               {(dialog, index) => (
                 <>
@@ -120,8 +136,9 @@ export const createArchiveDialogState = ({onHasArchiveDialogChanged}: CreateArch
 
   const [appSettings] = useAppSettings();
 
-  const hasDialogs = createMemo(() => state.sortedDialogs().length > 0);
-  const hasArchiveDialog = createMemo(() => appSettings.showArchiveInChatList && hasDialogs());
+  const hasArchiveDialog = createMemo(() => appSettings.showArchiveInChatList && (
+    state.sortedDialogs().length > 0 || !!state.segments()?.length
+  ));
 
   createEffect(() => {
     if(!state.isReady()) return;

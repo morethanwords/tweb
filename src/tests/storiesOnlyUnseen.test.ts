@@ -1,7 +1,18 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 
-const mocks = vi.hoisted(() => ({getAllStories: vi.fn(), createStoriesViewerWithProvider: vi.fn()}));
+const mocks = vi.hoisted(() => ({
+  getAllStories: vi.fn(),
+  getPeersStoriesSegments: vi.fn(),
+  createStoriesViewerWithProvider: vi.fn()
+}));
+
+vi.mock('@lib/solidjs/hotReloadGuard', () => ({
+  useHotReloadGuard: () => ({
+    rootScope,
+    StoriesSegments: () => ({setStoriesSegments: vi.fn(), storyDimensions: vi.fn(), storiesCircle: vi.fn()})
+  })
+}));
 
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
   hotReloadGuard: {createStoriesViewerWithProvider: mocks.createStoriesViewerWithProvider}
@@ -10,13 +21,19 @@ vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
 vi.mock('@lib/rootScope', async() => {
   const position = (index: number) => ({type: 'stories', index});
   const rootScope = (await import('@/tests/helpers/storiesRootScope')).default({
+    acknowledged: {dialogsStorage: {
+      getDialogs: async() => ({cached: true, result: {dialogs: [], isEnd: true}})
+    }},
+    dialogsStorage: {getFolderUnreadCount: async() => ({unreadCount: 0})},
     appStoriesManager: {
       getAllStories: mocks.getAllStories,
+      getPeersStoriesSegments: mocks.getPeersStoriesSegments,
       getStoryById: vi.fn(),
       getListPositions: () => Promise.resolve({1: position(100), 2: position(90), 3: position(80), 4: position(70), 5: position(60)})
     }
   });
   rootScope.myId = 1;
+  rootScope.dispatchEventSingle = vi.fn();
   return {default: rootScope};
 });
 
@@ -24,7 +41,9 @@ import {createRoot} from 'solid-js';
 import StoriesCacheType from '@appManagers/utils/stories/cacheType';
 import rootScope from '@lib/rootScope';
 import {createStoriesStore} from '@components/stories/store';
-import {useOpenArchiveStories} from '@components/archiveDialog';
+import ArchiveDialog, {createArchiveDialogState, useOpenArchiveStories} from '@components/archiveDialog';
+import {setAppSettingsSilent} from '@stores/appSettings';
+import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 
 const story = (id: number) => ({_: 'storyItem', id, date: id, pFlags: {}} as any);
 const peerStories = (userId: number, maxReadId: number) => ({
@@ -112,6 +131,48 @@ describe('the viewer opened from the list of stories', () => {
     expect(state.ended).toBe(true);
     dispose();
   });
+});
+
+it.each(['unread', 'read'])('shows the archive row with just one %s story until it expires', async(type) => {
+  const peerId = 6;
+  mocks.getAllStories.mockResolvedValueOnce({
+    pFlags: {},
+    state: 'a',
+    peer_stories: [peerStories(peerId, type === 'read' ? 5 : 0)]
+  });
+  mocks.getPeersStoriesSegments.mockImplementation(async(ids: PeerId[]) => {
+    return ids.map(peerId => ({peerId, segments: [{type, length: 1}]}));
+  });
+  setAppSettingsSilent('showArchiveInChatList', true);
+  const onHasArchiveDialogChanged = vi.fn();
+  const row = createArchiveDialogState({onHasArchiveDialogChanged});
+  const element = new ArchiveDialog;
+  try {
+    await row.state.ensureHydrated();
+    await vi.waitFor(() => {
+      expect(row.state.isReady()).toBe(true);
+      expect(row.state.segments()).toEqual([{type, length: 1}]);
+    });
+    expect(row.state.sortedDialogs()).toHaveLength(0);
+    expect(row.hasArchiveDialog()).toBe(true);
+
+    applyLocalLangPack();
+    element.feedProps({state: row.state});
+    document.body.append(element);
+    expect(element.querySelector('.row-subtitle-row')?.textContent).toBe(type === 'read' ? '1 story' : '1 new story');
+
+    setAppSettingsSilent('showArchiveInChatList', false);
+    expect(row.hasArchiveDialog()).toBe(false);
+    setAppSettingsSilent('showArchiveInChatList', true);
+    expect(onHasArchiveDialogChanged).toHaveBeenLastCalledWith(true);
+
+    rootScope.dispatchEvent('stories_position', {peerId, position: undefined});
+    rootScope.dispatchEvent('story_expired', {peerId, id: 5});
+    await vi.waitFor(() => expect(onHasArchiveDialogChanged).toHaveBeenLastCalledWith(false));
+  } finally {
+    element.remove();
+    row.dispose();
+  }
 });
 
 describe('the viewer opened from the row of the archive', () => {

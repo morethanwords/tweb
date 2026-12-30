@@ -1,12 +1,16 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/appSearchSuperUi';
+import '@/tests/helpers/a11yLayer';
 const stub = vi.hoisted(() => () => ({default: {}}));
 const groups = vi.hoisted(() => [] as {name: string, onFound: (el: HTMLElement) => boolean}[]);
 vi.mock('@components/searchGroup', async(importOriginal) => ({
   ...await importOriginal<typeof import('@components/searchGroup')>(),
   createSearchGroup: (options: typeof groups[number]) => {
     groups.push(options);
-    return {setActive() {}, needShowMoreButton() {}, container: document.createElement('div')};
+    const container = document.createElement('div');
+    const list = document.createElement('ul');
+    container.append(list);
+    return {setActive() {}, needShowMoreButton() {}, container, list};
   }
 }));
 vi.mock('@components/lazyLoadQueue', stub);
@@ -16,7 +20,15 @@ vi.mock('@components/wrappers/webPageTitle', stub);
 vi.mock('@components/wrappers/sentTime', stub);
 vi.mock('@lib/richTextProcessor/wrapRichText', stub);
 vi.mock('@lib/apiManagerProxy', stub);
-vi.mock('@lib/langPack', () => ({default: {}, i18n: () => {}, join: () => {}}));
+vi.mock('@lib/langPack', () => ({
+  default: {format: () => ''},
+  i18n: (key: string, args: HTMLElement[] = []) => {
+    const span = document.createElement('span');
+    span.append(key, ...args);
+    return span;
+  },
+  join: (items: Node[]) => items
+}));
 
 import '@helpers/peerIdPolyfill';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
@@ -24,6 +36,7 @@ import {makeMessageBubble} from '@/tests/helpers/messageBubble';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
+import {onTestFinished} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
@@ -36,10 +49,38 @@ beforeAll(async() => {
   // the app graph fetches a few files as it loads
   vi.stubGlobal('fetch', () => new Promise(() => {}));
   stubBrowserGlobals();
+  vi.doUnmock('@components/wrappers/getChatMembersString');
   proto = (await import('@components/appSearchSuper')).default.prototype;
 }, 60_000);
 
 describe('AppSearchSuper stale loads', () => {
+  test('prefetching Files leaves Groups on Messages and searches all chats for documents', async() => {
+    const getHistory = vi.fn(async(_request: {chatType?: string}) => ({history: [], messages: [], count: 0, isEnd: {top: true}}));
+    const search = Object.assign(Object.create(proto), {
+      managers: {appMessagesManager: {getHistory}},
+      mediaTab: {type: 'chats', inputFilter: 'inputMessagesFilterEmpty'},
+      loadedChats: true,
+      searchContext: {query: 'report', folderId: 0, peerId: ''.toPeerId(), chatType: 'groups'},
+      middleware: getMiddleware(),
+      historyStorage: {}, usedFromHistory: {}, loadPromises: {}, counters: {}, nextRates: {}, loaded: {},
+      setCounter: noop, performSearchResult: noop
+    });
+    const files = {type: 'files', inputFilter: 'inputMessagesFilterDocument'};
+    search.prefetchMediaTab(files);
+    await search.loadPromises.files;
+
+    expect(getHistory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      query: 'report', folderId: 0, inputFilter: {_: 'inputMessagesFilterDocument'}
+    }));
+    expect(search.canLoadMediaTab(files)).toBe(false);
+    expect(search.searchContext.chatType).toBe('groups');
+    expect(getHistory.mock.calls[0][0].chatType ?? 'all').toBe('all');
+    expect(search.copySearchContext(files.inputFilter, 0, false).chatType ?? 'all').toBe('all');
+
+    await search.loadType({mediaTab: search.mediaTab, loadCount: 30, middleware: search.middleware.get()});
+    expect(getHistory.mock.calls[1][0].chatType).toBe('groups');
+  });
+
   test('an answer of a query that is over does not write the counter of the next one', async() => {
     const helper = getMiddleware();
     const setCounter = vi.fn();
@@ -76,6 +117,107 @@ describe('AppSearchSuper stale loads', () => {
   });
 });
 
+test('a press on a saved preview reaches the list that opens the saved copy', async() => {
+  const contentTab = document.createElement('div');
+  const itemsTab = contentTab.appendChild(document.createElement('div'));
+  const mediaTab = {type: 'saved', inputFilter: 'inputMessagesFilterEmpty', contentTab, itemsTab};
+  const pressed = vi.fn();
+  const appSidebarRight = {toggleSidebar: vi.fn()};
+  const setListClickListener = vi.fn(({list}: {list: HTMLElement, onFound: () => boolean | void}) => list.addEventListener('mousedown', pressed, true));
+  registerHotReloadGuard({appSidebarRight, appDialogsManager: {
+    addDialogNew: () => ({container: document.createElement('a')}),
+    setLastMessageN: ({dialogElement}: any) => dialogElement.container.append(document.createElement('span')),
+    createChatList: () => Object.assign(document.createElement('ul'), {className: 'chatlist'}),
+    setListClickListener
+  }} as any);
+  const search = Object.assign(Object.create(proto), {
+    middleware: getMiddleware(),
+    managers: {appPeersManager: {getPeerMigratedTo: noop}},
+    tabs: {inputMessagesFilterEmpty: itemsTab},
+    slider: appSidebarRight,
+    searchContext: {peerId: -21},
+    tabGhosts: new Map(),
+    canAnimateResults: () => false
+  });
+  const message = {_: 'message', fromId: 7, peerId: 1, mid: 42, date: 100, message: 'A saved note'};
+  await search.performSearchResult({mediaTab, messages: [message]});
+  await search.performSearchResult({mediaTab, messages: [{...message, mid: 43}], append: false});
+
+  const rows = [...itemsTab.querySelectorAll<HTMLElement>('[data-mid]')];
+  expect(rows.map((row) => row.dataset.mid)).toEqual(['43', '42']);
+  expect(setListClickListener).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({openInner: true}));
+  for(const row of rows) {
+    expect(row.dataset).toMatchObject({peerId: '1', threadId: '-21'});
+    row.querySelector('span')!.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+  }
+  expect(pressed).toHaveBeenCalledTimes(2);
+  expect(rows[0].tabIndex).toBe(0);
+  const {onFound} = setListClickListener.mock.calls[0][0];
+  expect(onFound()).not.toBe(false);
+  search.selection = {isSelecting: true};
+  expect(onFound()).toBe(false);
+});
+
+test.each([true, false])('a media search says so when it found nothing, with matches: %s', async(hasMatches) => {
+  const contentTab = document.createElement('div');
+  const itemsTab = contentTab.appendChild(document.createElement('div'));
+  const panel = document.createElement('div');
+  panel.append(contentTab);
+  const {createSearchGroup} = await import('@components/searchGroup');
+  const searchGroupMedia = createSearchGroup({type: 'messages'} as any);
+  if(hasMatches) searchGroupMedia.list.append(document.createElement('a'));
+  const search = Object.assign(Object.create(proto), {
+    middleware: getMiddleware(),
+    searchContext: {query: 'budget'},
+    searchGroupMedia
+  });
+
+  await search.performSearchResult({
+    mediaTab: {type: 'media', inputFilter: 'inputMessagesFilterPhotoVideo', contentTab, itemsTab}, messages: []
+  });
+  expect(contentTab.contains(searchGroupMedia.list)).toBe(true);
+  expect(panel.querySelector('.content-empty')?.textContent).toBe(hasMatches ? undefined : 'Chat.Search.NothingFound');
+});
+
+test.each([
+  ['inputMessagesFilterVideo', {photos: 1, videos: 0}],
+  ['inputMessagesFilterPhotos', {photos: 0, videos: 1}]
+] as const)('an empty %s filter leaves Media open so the other type can be selected again', async(inputFilter, counters) => {
+  const div = () => document.createElement('div');
+  const media = {type: 'media', inputFilter: 'inputMessagesFilterPhotoVideo', menuTab: div(), itemsTab: div(), contentTab: div()};
+  media.menuTab.classList.add('active');
+  media.contentTab.append(media.itemsTab);
+  const panel = div();
+  panel.append(media.contentTab);
+  const mediaTabs = [media, {type: 'files', menuTab: div()}];
+  const getHistory = vi.fn(async() => ({history: [], messages: [], count: 0, isEnd: {top: true}}));
+  const search = Object.assign(Object.create(proto), {
+    managers: {appMessagesManager: {getHistory}},
+    mediaTab: media, mediaTabs, mediaTabsDefaultOrder: mediaTabs.slice(),
+    mediaTabsMap: new Map(mediaTabs.map((tab) => [tab.type, tab])),
+    middleware: getMiddleware(), searchContext: {peerId: 1101, query: ''},
+    counters: {media: 1, files: 1}, mediaCounters: {...counters}, mediaCountersVersion: 0, mediaCountersRefreshId: 0,
+    mediaFilterChangeId: 0, firstLoad: false, hideEmptyTabs: true,
+    tabs: {[media.inputFilter]: media.itemsTab}, historyStorage: {}, nextRates: {}, loaded: {media: true, files: true},
+    usedFromHistory: {}, loadPromises: {}, refiller: {reset: noop, schedule: noop},
+    lazyLoadQueue: {delete: noop, refresh: noop}, log: Object.assign(vi.fn(), {error: vi.fn()}),
+    navScrollableContainer: div(), menuGradient: div(), container: div(),
+    selectTab: vi.fn(), getLoadCount: () => 20, scrollToStart: noop
+  });
+
+  await search.setMediaInputFilter(inputFilter);
+  expect(search.log.error).not.toHaveBeenCalled();
+  expect(getHistory).toHaveBeenCalledWith(expect.objectContaining({inputFilter: {_: inputFilter}}));
+  expect(search.counters.media).toBe(0);
+  expect(media.menuTab.classList.contains('hide')).toBe(false);
+  expect(search.selectTab).not.toHaveBeenCalled();
+  expect(panel.querySelector('.content-empty')).not.toBeNull();
+
+  search.getSearchCounters = async(filters: object[]) => filters.map((filter) => ({filter, count: 0}));
+  await search.refreshMediaCounters();
+  expect(media.menuTab.classList.contains('hide')).toBe(true);
+});
+
 describe('AppSearchSuper deleted messages', () => {
   const ALICE = 10 as PeerId;
   const CHANNEL = -20 as PeerId;
@@ -94,6 +236,7 @@ describe('AppSearchSuper deleted messages', () => {
     (dialogRow as any).dialogElement = dialogElement;
 
     const self: any = {
+      searchContext: {query: 'budget'},
       tabs: {inputMessagesFilterDocument: files, inputMessagesFilterEmpty: chats},
       mediaTab: {contentTab: filesContent},
       historyStorage: {inputMessagesFilterDocument: found.slice()},
@@ -171,6 +314,49 @@ test('a deleted row of a tab whose end is out of view asks for no page', async()
 
   expect(files.childElementCount).toBe(0);
   expect(self.scrollable.onScrolledBottom).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['loadChats', 'server', '41\u00a0032'],
+  ['loadChannels', 'server', '41\u00a0032'],
+  ['loadChats', 'local', '41\u00a0000']
+])('%s shows the subscriber count for a %s result', async(method, source, expected) => {
+  const peer = {_: 'channel', id: 50, pFlags: {broadcast: true, left: source === 'server'}, participants_count: 41032};
+  const peerId = peer.id.toPeerId(true);
+  const managers = {
+    appUsersManager: {
+      getContactsPeerIds: async() => [],
+      searchContacts: async() => ({my_results: [], results: source === 'server' ? [peerId] : []})
+    },
+    appPeersManager: {getPeer: async() => peer, getPeerUsername: async() => 'townnews', isBroadcast: async() => true},
+    appProfileManager: {getCachedFullChat: async() => ({_: 'channelFull', participants_count: 41000})},
+    appChatsManager: {getSponsoredPeers: async() => []},
+    dialogsStorage: {getDialogs: async() => ({dialogs: source === 'local' ? [{peerId}] : []})}
+  };
+  const previousManagers = rootScope.managers, previousGetChat = apiManagerProxy.getChat;
+  rootScope.managers = managers as any;
+  Object.assign(apiManagerProxy, {getChat: () => peer});
+  onTestFinished(() => {
+    rootScope.managers = previousManagers;
+    apiManagerProxy.getChat = previousGetChat;
+  });
+
+  const lastMessageSpan = document.createElement('span');
+  const dom = {lastMessageSpan, containerEl: document.createElement('a')};
+  registerHotReloadGuard({appDialogsManager: {addDialogNew: () => ({dom})} as any});
+  const middleware = getMiddleware();
+  const self = {
+    managers, middleware, searchContext: {query: 'townnews'},
+    searchGroups: {
+      contacts: {toggle: noop},
+      globalContacts: {toggle: noop, container: document.createElement('div'), list: document.createElement('ul')}
+    },
+    getSearchGroupsList: () => [], tabs: {}, loaded: {}, afterPerforming: noop, renderPeerDialogs: proto.renderPeerDialogs
+  };
+
+  await proto[method].call(self, {mediaTab: {type: 'channels'}, middleware: middleware.get()});
+
+  expect(lastMessageSpan.textContent).toContain(expected);
 });
 
 describe.each([

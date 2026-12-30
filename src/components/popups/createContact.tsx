@@ -13,6 +13,8 @@ import ListenerSetter from '@helpers/listenerSetter';
 import createContactNoteField from '@components/contactNoteField';
 import {PreloaderTsx} from '@components/putPreloader';
 import type {User} from '@layer';
+import type {AppManagers} from '@lib/managers';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import anchorCallback from '@helpers/dom/anchorCallback';
@@ -26,7 +28,9 @@ const PHONE_CHECK_DELAY = 2500;
 
 type PhoneStatus = 'checking' | 'notOnTelegram' | User.user;
 
-export default function showCreateContactPopup(prefill?: {
+export default function showCreateContactPopup(options?: {
+  managers?: AppManagers,
+  openAfter?: boolean,
   firstName?: string,
   lastName?: string,
   phone?: string,
@@ -157,8 +161,12 @@ export default function showCreateContactPopup(prefill?: {
         withNote && !noteInputField.isEmpty() ? noteInputField.richValue : undefined
       );
 
-      promise.then(() => {
+      promise.then((userId) => {
+        if(context.destroyed) return;
         context.hide();
+        if(options?.openAfter && !isSessionLeaving(getManagersSession(managers))) {
+          void hotReloadGuard.appImManager.setInnerPeer({peerId: userId.toPeerId(false)});
+        }
       }, (err: ApiError) => {
         if(err.type === 'NO_USER') {
           toastNew({langPackKey: 'Contacts.PhoneNumber.NotRegistred'});
@@ -191,18 +199,16 @@ export default function showCreateContactPopup(prefill?: {
       attachClickEvent(confirmBtn, onConfirm, {listenerSetter, pressOnClick: true});
       context.setBtnConfirmOnEnter(confirmBtn);
 
-      if(prefill) {
-        nameInputField.value = prefill.firstName || '';
-        lastNameInputField.value = prefill.lastName || '';
-        if(prefill.phone) {
-          telInputField.value = prefill.phone;
-          if(prefill.user) {
-            // * whose number it is is known: the server is asked only once it is changed
-            clearTimeout(phoneCheckTimeout);
-            setPhoneStatus(prefill.user);
-          }
-          return;
+      if(options?.firstName) nameInputField.value = options.firstName;
+      if(options?.lastName) lastNameInputField.value = options.lastName;
+      if(options?.phone) {
+        telInputField.value = options.phone;
+        if(options.user) {
+          // * whose number it is is known: the server is asked only once it is changed
+          clearTimeout(phoneCheckTimeout);
+          setPhoneStatus(options.user);
         }
+        return;
       }
 
       managers.appUsersManager.getSelf().then((user) => {
@@ -241,6 +247,7 @@ export default function showCreateContactPopup(prefill?: {
 
   createPopup(() => (
     <PopupElement
+      managers={options?.managers}
       class="popup-create-contact"
       closable={false}
       old

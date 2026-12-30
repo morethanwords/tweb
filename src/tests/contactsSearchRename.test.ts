@@ -21,6 +21,28 @@ async function setup() {
 }
 
 describe('a contact found by search', () => {
+  it('finds Александр by Alex as well as Aleks, keeping the contacts in order', async() => {
+    const {manager, invokeApi} = makeUserSavingManager();
+    invokeApi.mockResolvedValue(makeContactsAnswer([10, 20, 30], [
+      makeContactUser(10, 'Alexandra'),
+      makeContactUser(20, 'Александр'),
+      makeContactUser(30, 'Alex')
+    ]));
+
+    expect(await manager.getContactsPeerIds('Алекс', false, 'none')).toEqual([20]);
+    expect(await manager.getContactsPeerIds('Aleks', false, 'none')).toEqual([20]);
+    expect(await manager.getContactsPeerIds('Alex', false, 'none')).toEqual([10, 20, 30]);
+    expect(await manager.getContactsPeerIds('Alexandr', false, 'none')).toEqual([10, 20]);
+    expect(await manager.getContactsPeerIds('Алеч', false, 'none')).toEqual([]);
+  });
+
+  it('keeps the regular кс transliteration in other names', async() => {
+    const manager = await setup();
+    manager.saveApiUser(contact('Максим'));
+    expect(await manager.getContacts('max')).toEqual([USER_ID]);
+    expect(await manager.getContacts('maks')).toEqual([USER_ID]);
+  });
+
   it('is found by the name they were given, not the old one', async() => {
     const manager = await setup();
     manager.saveApiUser(contact('Annie'));

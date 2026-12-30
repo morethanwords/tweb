@@ -8,6 +8,7 @@ import type {
 import type {WrapRichTextOptions} from '@lib/richTextProcessor/wrapRichText';
 import rootScope from '@lib/rootScope';
 import {i18n} from '@lib/langPack';
+import isRTL from '@helpers/string/isRTL';
 
 type MiddlewarePromise = <T>(value: T) => T;
 type MessageRenderer = typeof import(
@@ -196,11 +197,14 @@ export default async function renderDialogSubtitleParts(options: {
   return [...resolvedPrepend, fragment].map((part, idx, parts) => {
     const span = document.createElement('span');
     span.classList.add('dialog-subtitle-span');
-    span.dir = 'auto';
+    // The row skips isolates when choosing which end to elide. A lone message must set its direction.
+    if(parts.length > 1) span.dir = 'auto';
+    span.append(part);
     if(idx === parts.length - 1) {
       span.classList.add('dialog-subtitle-span-last');
+      // told, not `auto`: the styles cut a message read the other way than its row by its own end
+      if(parts.length > 1) span.dir = isRTL(span.textContent!) ? 'rtl' : 'ltr';
     }
-    span.append(part);
     return span;
   });
 }

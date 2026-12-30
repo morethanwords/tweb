@@ -15462,8 +15462,15 @@ export default class ChatBubbles {
     const hasHiddenLinks = this.shouldHideCurrentPeerMessageLinks();
 
     if(shouldShowUnknownUserPlaceholder(peerSettings)) {
-      this.cleanupPlaceholders()
+      this.cleanupPlaceholders();
       this.renderUnknownUserPlaceholder();
+    } else if(this.emptyPlaceholderBubble?.classList.contains('unknown-user-bubble')) {
+      const scrollSaver = this.scrollable.scrollPosition ? this.createScrollSaver(false) : undefined;
+      scrollSaver?.save();
+      this.cleanupPlaceholders();
+      this.emptyPlaceholderBubble = undefined;
+      scrollSaver?.restore();
+      this.checkIfEmptyPlaceholderNeeded();
     }
 
     this.handleMessageLinkPolicyChange(hadHiddenLinks, hasHiddenLinks);

@@ -32,6 +32,7 @@ import {renderSearchWebPageRow} from '@components/searchWebPageRow';
 import htmlToDocumentFragment from '@helpers/dom/htmlToDocumentFragment';
 import {SearchSelection} from '@components/chat/selection';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
+import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import {makeGridMediaAccessible} from '@helpers/dom/mediaPreviewAccessibility';
 import {MyDocument} from '@appManagers/appDocsManager';
 import lockTouchScroll from '@helpers/dom/lockTouchScroll';
@@ -556,7 +557,7 @@ const GRID_MEDIA_TYPES: Set<SearchSuperMediaType> = new Set([
   'botPreviews'
 ]);
 
-const isMediaTabShown = (mediaTab: SearchSuperMediaTab) => !!mediaTab.menuTab && !mediaTab.menuTab.classList.contains('hide');
+export const isMediaTabShown = (mediaTab: SearchSuperMediaTab) => !!mediaTab.menuTab && !mediaTab.menuTab.classList.contains('hide');
 
 export default class AppSearchSuper {
   public tabs: {[t in SearchSuperType]: HTMLDivElement} = {} as any;
@@ -1157,6 +1158,15 @@ export default class AppSearchSuper {
     this.onLengthChange?.(type, count);
   }
 
+  private hasTabContent({type, inputFilter}: SearchSuperMediaTab) {
+    // The filter is only accessible from Media, even when the selected kind has no results.
+    if(type === 'media' && inputFilter !== 'inputMessagesFilterPhotoVideo') {
+      return !!(this.mediaCounters.photos || this.mediaCounters.videos);
+    }
+
+    return !!this.counters[type];
+  }
+
   private updateMediaTabVisibility(type: SearchSuperMediaType) {
     if(!this.hideEmptyTabs || this.firstLoad) {
       return;
@@ -1167,7 +1177,7 @@ export default class AppSearchSuper {
       return;
     }
 
-    this.setMediaTabHidden(mediaTab, !this.counters[type]);
+    this.setMediaTabHidden(mediaTab, !this.hasTabContent(mediaTab));
   }
 
   private setMediaTabHidden(mediaTab: SearchSuperMediaTab, hide: boolean) {
@@ -1265,6 +1275,7 @@ export default class AppSearchSuper {
     this.setMediaCounters({
       [key]: Math.max(0, this.mediaCounters[key] + difference)
     });
+    this.updateMediaTabVisibility('media');
   }
 
   public async refreshMediaCounters() {
@@ -1289,6 +1300,7 @@ export default class AppSearchSuper {
       const photos = counters.find((counter) => counter.filter._ === 'inputMessagesFilterPhotos')?.count;
       const videos = counters.find((counter) => counter.filter._ === 'inputMessagesFilterVideo')?.count;
       this.setMediaCounters({photos, videos});
+      this.updateMediaTabVisibility('media');
     } catch(err) {
       this.log.error('refresh media counters error:', err);
     }
@@ -1466,6 +1478,7 @@ export default class AppSearchSuper {
       autonomous: isSaved,
       fromName: !peerId && message.fwd_from ? getFwdFromName(message.fwd_from) : undefined
     });
+    if(isSaved) ensureButtonSemantics(dialogElement.container);
     const setLastMessagePromise = hotReloadGuard.appDialogsManager.setLastMessageN({
       dialog: {
         _: 'dialog',
@@ -1849,7 +1862,23 @@ export default class AppSearchSuper {
     if(length) {
       const method = append ? 'append' : 'prepend';
       const threadId = isSaved ? this.searchContext.peerId : undefined;
-      const container = searchGroup ? searchGroup.list : this.tabs[inputFilter];
+      let container: HTMLElement = searchGroup ? searchGroup.list : this.tabs[inputFilter];
+      if(isSaved) {
+        let list = container.querySelector<HTMLElement>('.chatlist');
+        if(!list) {
+          list = container.appendChild(hotReloadGuard.appDialogsManager.createChatList({new: true}));
+          hotReloadGuard.appDialogsManager.setListClickListener({
+            list,
+            onFound: () => {
+              if(this.selection?.isSelecting) return false;
+            },
+            autonomous: true,
+            openInner: true
+          });
+        }
+        container = list;
+      }
+
       const fadeIn = !!container.childElementCount &&
         !searchGroup?.isDrafting &&
         !this.tabGhosts.has(mediaTab) &&
@@ -1878,36 +1907,17 @@ export default class AppSearchSuper {
           this.selection.toggleElementCheckbox(element, true);
         }
       });
-
-      if(isSaved) {
-        let chatlist = sharedMediaDiv.querySelector<HTMLElement>('.chatlist');
-        if(!chatlist) {
-          chatlist = hotReloadGuard.appDialogsManager.createChatList({new: true});
-          container.append(chatlist);
-
-          hotReloadGuard.appDialogsManager.setListClickListener({
-            list: chatlist,
-            onFound: (el) => {
-              if(this.selection?.isSelecting) {
-                return false;
-              }
-            },
-            withContext: undefined,
-            autonomous: true,
-            openInner: true
-          });
-        }
-      }
     }
 
+    const resultCount = searchGroup?.list.childElementCount ?? length;
     const showSearchGroupAnyway = mediaTab.type === 'chats' && searchGroup?.createPlaceholder;
-    if(searchGroup && (searchGroup.list.childElementCount || showSearchGroupAnyway)) {
+    if(searchGroup && (resultCount || showSearchGroupAnyway)) {
       searchGroup.setActive();
 
-      if(!searchGroup.list.childElementCount && searchGroup.createPlaceholder) searchGroup.addPlaceholder(searchGroup.createPlaceholder());
+      if(!resultCount && searchGroup.createPlaceholder) searchGroup.addPlaceholder(searchGroup.createPlaceholder());
     }
 
-    this.afterPerforming(inputFilter === 'inputMessagesFilterEmpty' ? 1 : length, mediaTab);
+    this.afterPerforming(initialInputFilter === 'inputMessagesFilterEmpty' ? 1 : resultCount, mediaTab);
 
     return length;
   }
@@ -1997,7 +2007,7 @@ export default class AppSearchSuper {
     const query = this.searchContext.query;
     const isArchive = this.searchContext.folderId === FOLDER_ID_ARCHIVE;
     if(query && !this.searchContext.peerId && !this.searchContext.communityId) {
-      const addDialogSubtitle = async(dom: DialogDom, peerId: PeerId) => {
+      const addDialogSubtitle = async(dom: DialogDom, peerId: PeerId, fromServer?: boolean) => {
         const managers = bindManagersToSession(this.managers);
         const peer = await managers.appPeersManager.getPeer(peerId);
         if(peerId === rootScope.myId) {
@@ -2025,7 +2035,8 @@ export default class AppSearchSuper {
           ];
 
           if(((peer as Chat.channel).participants_count || (peer as any).participants)) {
-            toJoin.push(await getChatMembersString(peerId.toChatId()));
+            const searchChannel = fromServer && peer._ === 'channel' && peer.pFlags.broadcast && peer.participants_count ? peer : undefined;
+            toJoin.push(await getChatMembersString(peerId.toChatId(), managers, searchChannel, !!searchChannel));
           }
 
           const joined = join(toJoin.filter((item): item is Node | string => Boolean(item)), false);
@@ -2040,7 +2051,7 @@ export default class AppSearchSuper {
         }
       }
 
-      const setResults = (results: PeerId[], group: SearchGroup) => {
+      const setResults = (results: PeerId[], group: SearchGroup, fromServer?: boolean) => {
         const promises: Promise<any>[] = [];
         results.forEach((peerId) => {
           if(renderedPeerIds.has(peerId)) {
@@ -2061,7 +2072,7 @@ export default class AppSearchSuper {
             withStories: true,
             loadPromises
           });
-          promises.push(addDialogSubtitle(dom, peerId), ...loadPromises);
+          promises.push(addDialogSubtitle(dom, peerId, fromServer), ...loadPromises);
         });
 
         group.toggle();
@@ -2170,8 +2181,8 @@ export default class AppSearchSuper {
         .then((contacts) => {
           if(contacts) {
             const promises = [
-              setResults(contacts.my_results, searchGroups.contacts),
-              setResults(contacts.results, searchGroups.globalContacts)
+              setResults(contacts.my_results, searchGroups.contacts, true),
+              setResults(contacts.results, searchGroups.globalContacts, true)
             ];
 
             searchGroups.globalContacts.container.classList.add('is-short');
@@ -2869,7 +2880,8 @@ export default class AppSearchSuper {
       ]);
 
       if('participants_count' in peer) {
-        dom.lastMessageSpan.append(await getChatMembersString(peerId.toChatId()));
+        const searchChannel = type === 'channels' && peer.participants_count ? peer : undefined;
+        dom.lastMessageSpan.append(await getChatMembersString(peerId.toChatId(), managers, searchChannel, !!searchChannel));
       } else if('bot_active_users' in peer && peer.bot_active_users !== undefined) {
         dom.lastMessageSpan.append(i18n('BotUsers', [numberThousandSplitter(peer.bot_active_users)]));
       } else if(username) {
@@ -2921,7 +2933,7 @@ export default class AppSearchSuper {
       const {my_results, results} = await managers.appUsersManager.searchContacts(this.searchContext.query, SEARCH_LIMIT, 'broadcasts');
       const filteredResults = await filterAsync(filterUnique([...my_results, ...results]), (peerId) => managers.appPeersManager.isBroadcast(peerId));
 
-      await this.renderPeerDialogs(filteredResults.map((user) => user.toPeerId(true)), group, middleware);
+      await this.renderPeerDialogs(filteredResults.map((user) => user.toPeerId(true)), group, middleware, 'channels');
       if(!middleware()) return;
 
       if(filteredResults.length) {
@@ -3268,6 +3280,7 @@ export default class AppSearchSuper {
 
       const options: Parameters<AppMessagesManager['getHistory']>[0] = {
         ...this.searchContext,
+        chatType: type === 'chats' ? this.searchContext.chatType : undefined,
         inputFilter: {_: inputFilter},
         offsetId,
         offsetPeerId,
@@ -3440,12 +3453,12 @@ export default class AppSearchSuper {
       const counter = counters.find((c) => c.filter._ === mediaTab.inputFilter);
       const tabCount = counter?.count ?? 0;
 
-      mediaTab.menuTab?.classList.toggle('hide', !tabCount);
+      this.setCounter(mediaTab.type, tabCount);
+      const visible = this.hasTabContent(mediaTab);
+      mediaTab.menuTab?.classList.toggle('hide', !visible);
       mediaTab.menuTab?.classList.remove('active');
 
-      this.setCounter(mediaTab.type, tabCount);
-
-      if(tabCount) {
+      if(visible) {
         ++count;
       }
     });
@@ -4148,6 +4161,7 @@ export default class AppSearchSuper {
 
   private copySearchContext(newInputFilter: MyInputMessagesFilter, nextRate: number | undefined, skipSensitive: boolean) {
     const context = copy(this.searchContext) as MediaSearchContext;
+    context.chatType = undefined;
     context.inputFilter = {_: newInputFilter};
     context.nextRate = nextRate;
     context.skipSensitive = skipSensitive;

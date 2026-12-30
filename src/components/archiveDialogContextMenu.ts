@@ -2,6 +2,7 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import findUpTag from '@helpers/dom/findUpTag';
 import noop from '@helpers/noop';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {FOLDER_ID_ARCHIVE} from '@lib/appManagers/constants';
 import {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
@@ -100,9 +101,7 @@ export const getArchiveContextMenuButtons = (): ButtonMenuItemOptionsVerifiable[
     {
       icon: 'help',
       text: 'ArchiveFeatureDetails.MenuOption',
-      onClick: () => {
-        openFeatureDetails();
-      }
+      onClick: openFeatureDetails
     }
   ]
 };
@@ -131,10 +130,16 @@ async function getUnreadCount() {
   return unreadCount;
 };
 
-function openFeatureDetails() {
+async function openFeatureDetails() {
+  const managers = bindManagersToSession(rootScope.managers);
+  const settings = await managers.appPrivacyManager.getGlobalPrivacySettings().catch(noop);
+  const subtitle = settings && !settings.pFlags.keep_archived_unmuted ?
+    'ArchiveFeatureDetails.SubtitleUnmutedMove' :
+    'ArchiveFeatureDetails.Subtitle';
   const close = showFeatureDetailsPopup({
+    managers,
     title: i18n('ArchiveFeatureDetails.Title'),
-    subtitle: i18n('ArchiveFeatureDetails.Subtitle', [anchorCallback(() => {
+    subtitle: i18n(subtitle, [anchorCallback(() => {
       close();
       hotReloadGuard.appSidebarLeft.createTab(hotReloadGuard.tabs.AppArchiveSettingsTab).open();
     })]),

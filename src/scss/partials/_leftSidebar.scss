@@ -527,6 +527,23 @@
     background-color: var(--surface-color);
   }
 
+  &:not(.is-collapsed) {
+    // Let the last row clear New Chat. Suggested contacts below the chats already give it room.
+    $clearance: calc(54px + 1.25rem);
+
+    .folders-scrollable {
+      scroll-padding-bottom: $clearance;
+    }
+
+    .chatlist-top:not(.with-placeholder) {
+      height: auto;
+
+      + .chatlist-bottom {
+        min-height: $clearance;
+      }
+    }
+  }
+
   #folders-container {
     position: relative;
     flex: 1 1 auto;

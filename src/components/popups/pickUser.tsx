@@ -549,6 +549,7 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
       const prevOnSearchChange = sel.onSearchChange;
       sel.onSearchChange = (query) => {
         group.container.classList.toggle('is-collapsed', !!query);
+        sel.heightContainer.toggleAttribute('cancel-mouse-down', !!query && multiSelect !== 'disabled');
         prevOnSearchChange?.(query);
       };
 
@@ -647,6 +648,7 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
             <ButtonIconTsx
               icon="checkround"
               class="popup-forward-multiselect"
+              cancel-mouse-down=""
               aria-label={I18n.format('Message.Context.Select', true)}
               onClick={enableMultiSelect}
             />

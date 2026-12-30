@@ -2,6 +2,9 @@ import {Component, onCleanup, onMount} from 'solid-js';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {AppInlineBotsManager} from '@appManagers/appInlineBotsManager';
 import InputSearch from '@components/inputSearch';
+import {SearchEmpty} from '@components/searchStatus';
+import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
+import {i18n} from '@lib/langPack';
 import animationIntersector, {AnimationItemGroup} from '@components/animationIntersector';
 import GifsMasonry from '@components/gifsMasonry';
 import mediaSizes from '@helpers/mediaSizes';
@@ -16,6 +19,7 @@ const ANIMATIONGROUP: AnimationItemGroup = 'GIFS-SEARCH';
 const Gifs: Component = () => {
   const [tab] = useSuperTab();
   const {appSidebarRight, appImManager} = useHotReloadGuard();
+  const empty = unwrapSolidElement(<SearchEmpty>{i18n('NoGIFsFound')}</SearchEmpty>) as HTMLElement;
 
   let inputSearch: InputSearch;
   let gifsDiv: HTMLDivElement;
@@ -26,6 +30,7 @@ const Gifs: Component = () => {
   let searchPromise: ReturnType<AppInlineBotsManager['getInlineResults']> | null = null;
 
   const reset = () => {
+    empty.remove();
     searchPromise = null;
     nextOffset = '';
     loadedAll = false;
@@ -50,6 +55,7 @@ const Gifs: Component = () => {
       searchPromise = null;
       nextOffset = next_offset ?? '';
       if(newSearch) {
+        tab.scrollable.scrollPosition = 0;
         masonry.update([]);
       }
 
@@ -61,6 +67,9 @@ const Gifs: Component = () => {
         });
       } else {
         loadedAll = true;
+        if(query && !gifsDiv.childElementCount) {
+          gifsDiv.after(empty);
+        }
       }
 
       tab.scrollable.onScroll();
@@ -90,6 +99,7 @@ const Gifs: Component = () => {
 
     inputSearch = new InputSearch({
       placeholder: 'SearchGifsTitle',
+      onDebounce: () => empty.remove(),
       onChange: (value) => {
         reset();
         search(value);

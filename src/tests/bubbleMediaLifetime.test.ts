@@ -19,11 +19,12 @@ import {UnknownUserBubble} from '@components/chat/bubbles/unknownUser';
 const PEER_ID = -100 as PeerId;
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
+let BubbleGroups: typeof import('@components/chat/bubbleGroups').default;
 let screen: MiddlewareHelper, bubbleHelper: MiddlewareHelper, bubble: HTMLElement;
 
 beforeAll(async() => {
   registerHotReloadGuard({});
-  ChatBubbles = (await loadChatBubbles()).bubbles.default;
+  ({bubbles: {default: ChatBubbles}, BubbleGroups} = await loadChatBubbles());
   (await import('@stores/appState')).setAppStateSilent('appConfig', {} as any);
   await (await import('@lib/langPack')).default.getCacheLangPackAndApply();
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
@@ -123,7 +124,7 @@ describe('what a bubble holds is released with the bubble, not with the chat', (
     expect(harness.placeholderTopicIconContainer).toBe(container);
   });
 
-  test('the card of an unknown user', async() => {
+  test.each([2, 0])('saving a contact removes the unknown user card in a chat with %i messages', async(count) => {
     const onRemoved = vi.fn();
     vi.mocked(UnknownUserBubble).mockImplementation((() => {
       onCleanup(onRemoved);
@@ -131,21 +132,35 @@ describe('what a bubble holds is released with the bubble, not with the chat', (
     const content = document.createElement('div');
     content.classList.add('bubble-content');
     bubble.append(content);
+    const peerId = 5 as PeerId;
+    const chatInner = document.createElement('div');
     const harness = makeHarness({
+      peerSettings: {_: 'peerSettings', pFlags: {add_contact: true, report_spam: true}, phone_country: 'FR', registration_month: '01.2025'},
       managers: {
         appUsersManager: {getUser: async() => ({_: 'user', pFlags: {}})},
         appProfileManager: {getCachedFullUser: async() => ({_: 'userFull'})}
       },
-      chatInner: document.createElement('div'),
+      chatInner,
+      scrollable: {container: chatInner, loadedAll: {top: true, bottom: true}},
+      batchProcessor: {},
+      bubbles: {},
+      bubblesToReplace: new Map(),
+      getRenderedLength: () => count,
+      processLocalMessageRender: vi.fn(),
       generateLocalFirstMessage: async() => ({}),
       safeRenderMessage: ({processResult}: any) => processResult(Promise.resolve({bubble}))
-    }, {peerId: 5 as PeerId});
+    }, {peerId, getHistoryStorage: () => ({count})});
+    harness.bubbleGroups = new BubbleGroups(harness.chat);
 
     await harness.renderUnknownUserPlaceholder();
     expect(UnknownUserBubble).toHaveBeenCalledTimes(1);
+    expect(chatInner.contains(bubble)).toBe(true);
     expect(onRemoved).not.toHaveBeenCalled();
 
-    bubbleHelper.destroy();
+    harness.setPeerSettings(peerId, {_: 'peerSettings', pFlags: {}});
+    expect(chatInner.contains(bubble)).toBe(false);
     expect(onRemoved).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(harness.processLocalMessageRender).toHaveBeenCalledTimes(count ? 0 : 1);
   });
 });

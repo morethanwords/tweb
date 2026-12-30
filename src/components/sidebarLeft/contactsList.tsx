@@ -1,6 +1,7 @@
 import {Accessor, createComputed, createEffect, createMemo, createRenderEffect, createSignal, on, onCleanup, onMount, Show} from 'solid-js';
 import {Portal} from 'solid-js/web';
 import {User} from '@layer';
+import EmptySearchPlaceholder from '@components/emptySearchPlaceholder';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
 import {AppManagers} from '@lib/managers';
@@ -54,6 +55,7 @@ export default function ContactsList(props: {
   onCleanup(() => middlewareHelper.destroy());
 
   const [peerIds, setPeerIds] = createSignal<PeerId[]>([]);
+  const [emptySearch, setEmptySearch] = createSignal(false);
   const [sortVersion, setSortVersion] = createSignal(0);
   const resort = () => setSortVersion((version) => version + 1);
   const [statusTick, setStatusTick] = createSignal(0);
@@ -69,10 +71,14 @@ export default function ContactsList(props: {
 
       if(glide) reorder(() => setPeerIds(peerIds));
       else setPeerIds(peerIds);
+      setEmptySearch(!peerIds.length && !!props.query.trim());
     });
   };
 
-  createEffect(on(() => props.query, () => load()));
+  createEffect(on(() => props.query, () => {
+    setEmptySearch(false);
+    load();
+  }));
 
   const sorted = createMemo(() => {
     sortVersion();
@@ -365,6 +371,7 @@ export default function ContactsList(props: {
         animate={false}
         extraPaddingBottom={PADDING_BOTTOM}
       />
+      <Show when={emptySearch()}>{new EmptySearchPlaceholder()}</Show>
       <Show when={letters().length >= 2}>
         <Portal mount={props.indexContainer}>
           <SectionIndex

@@ -617,12 +617,33 @@ ul.chatlist {
   }
 
   &-subtitle {
+    &-parts {
+      // Short previews stay on the layout's side even when the message reads the other way.
+      text-align: -webkit-match-parent;
+      text-align: match-parent;
+    }
+
+    // After a sender's name the row's ellipsis would take the beginning of a message read the other way.
+    :root:not(.is-rtl) &-parts:has(> .dialog-subtitle-span + [dir="rtl"]),
+    .is-rtl &-parts:has(> .dialog-subtitle-span + [dir="ltr"]) {
+      display: flex;
+      align-items: baseline;
+
+      .dialog-subtitle-span {
+        flex: 0 0 auto;
+      }
+
+      .dialog-subtitle-span-last {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+
     // the parts are one inline line elided once by the row's text-overflow: a flex row would give every part its own
     // ellipsis
     &-span {
-      // isolates like `isolate` but takes its direction from its own content: under `.is-rtl [dir=auto] {direction: inherit}`
-      // an `isolate` part would turn "/start" into "start/"
-      unicode-bidi: plaintext;
       white-space: pre;
 
       &-last {

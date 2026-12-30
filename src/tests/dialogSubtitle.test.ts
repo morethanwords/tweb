@@ -199,7 +199,7 @@ describe('renderDialogSubtitleParts', () => {
     .toEqual(['Sender', '', 'Child chat: ', '', 'body']);
     expect(parts[1].querySelector<HTMLElement>('[data-icon]')?.dataset.icon)
     .toBe('next');
-    expect(parts.every((part) => part.dir === 'auto')).toBe(true);
+    expect(parts.map((part) => part.dir)).toEqual(['auto', 'auto', 'auto', 'auto', 'ltr']);
     expect(parts.map((part) => part.classList.contains(
       'dialog-subtitle-span-last'
     ))).toEqual([false, false, false, false, true]);
@@ -268,7 +268,24 @@ describe('renderDialogSubtitleParts', () => {
     .toEqual(['Bot: ', 'body']);
   });
 
-  it('names no one in a private chat without a business bot', async() => {
+  it('tells the direction of a message after its sender, for the row to cut it by its own end', async() => {
+    const title = document.createElement('span');
+    title.textContent = 'Sender';
+    const parts = await renderDialogSubtitleParts({
+      peerId: (-1) as PeerId,
+      isSaved: false,
+      lastMessage: {
+        _: 'message', pFlags: {}, peerId: -1, fromId: 3, mid: 1, date: 1, message: 'تم تأجيل الاجتماع إلى يوم الخميس المقبل'
+      } as any,
+      middleware: (value) => value,
+      peerTitleRenderer: async() => title,
+      textColor: 'secondary-text-color'
+    });
+
+    expect(parts.map((part) => part.dir)).toEqual(['auto', 'rtl']);
+  });
+
+  it('lets a private message without a sender prefix set the direction of the row', async() => {
     const peerTitleRenderer = vi.fn();
     const message = {
       _: 'message',
@@ -277,7 +294,7 @@ describe('renderDialogSubtitleParts', () => {
       fromId: (1) as PeerId,
       mid: 1,
       date: 1,
-      message: 'body'
+      message: 'تم تأجيل الاجتماع إلى يوم الخميس المقبل'
     } as any;
 
     const parts = await renderDialogSubtitleParts({
@@ -290,6 +307,7 @@ describe('renderDialogSubtitleParts', () => {
     });
 
     expect(peerTitleRenderer).not.toHaveBeenCalled();
-    expect(parts.map((part) => part.textContent)).toEqual(['body']);
+    expect(parts.map((part) => part.textContent)).toEqual([message.message]);
+    expect(parts[0].hasAttribute('dir')).toBe(false);
   });
 });

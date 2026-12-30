@@ -5,6 +5,8 @@ import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
 import {CLICK_EVENT_NAME, simulateClickEvent} from '@helpers/dom/clickEvent';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
+import I18n, {type LangPackKey} from '@lib/langPack';
 
 const mocks = vi.hoisted(() => ({
   collected: undefined as Promise<void> | undefined,
@@ -42,11 +44,6 @@ vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopu
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/button', () => ({default: () => document.createElement('button')}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn()}}));
-vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
-vi.mock('@lib/langPack', async() => ({
-  default: {format: (key: string) => key},
-  i18n: (await import('@/tests/helpers/domMocks')).textSpan
-}));
 
 let ChatRequests: typeof import('@components/sidebarRight/tabs/chatRequests')['default'];
 // * the rows' graph wants the browser APIs jsdom lacks on import
@@ -96,8 +93,23 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const findRow = (key: string) => [...document.querySelectorAll<HTMLElement>('.row')]
-.find((row) => row.textContent.includes(key));
+const findRow = (key: LangPackKey) => [...document.querySelectorAll<HTMLElement>('.row')]
+.find((row) => row.textContent.includes(I18n.format(key, true)));
+
+test('a pending request keeps its date and time when the language changes', async() => {
+  await applyCachedLangPack('en', {RequestedToJoinAt: 'Requested %1$s', 'ScheduleController.at': 'at'});
+  const peerId = REQUESTERS[0];
+  mocks.loader.importersMap.set(peerId, {date: new Date(2025, 5, 18, 15, 42).getTime() / 1000});
+  const subtitle = () => mocks.selectorOptions.getSubtitleForElement(peerId);
+  const existing = subtitle();
+  document.body.append(existing);
+  expect(existing.textContent).toContain('18');
+
+  await applyCachedLangPack('ru', {RequestedToJoinAt: 'Заявка отправлена %1$s', 'ScheduleController.at': 'в'});
+  const reopened = subtitle();
+  expect(reopened.textContent).toContain('15:42');
+  expect(existing.textContent).toBe(reopened.textContent);
+});
 
 test('answers the whole queue only when there is more than one request', () => {
   mocks.loaderOptions.onCount(1);

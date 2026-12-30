@@ -2396,6 +2396,13 @@ export class AppDialogsManager {
       if(hintMessage && (!lastMessage?.pending || hintMessage.date > lastMessage.date)) {
         lastMessage = hintMessage;
       }
+
+      if(
+        draftMessage && lastMessage && (dialog as Dialog).unread_count > 0 && !lastMessage.pFlags.out &&
+        lastMessage.date > draftMessage.date - getServerTimeOffset()
+      ) {
+        draftMessage = undefined;
+      }
     }
 
     return {lastMessage, draftMessage};

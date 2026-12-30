@@ -5,6 +5,7 @@ import clamp from '@helpers/number/clamp';
 import sliceStart from '@helpers/string/sliceStart';
 import {fastRaf} from '@helpers/schedulers';
 import {hotEffect} from '@helpers/hotModule';
+import {observeResize} from '@components/resizeObserver';
 
 // Thanks to https://stackoverflow.com/a/49349813
 
@@ -30,12 +31,12 @@ type MappedElement = {
 
 const ellipsis = '…';
 const TAG_NAME = 'middle-ellipsis-element';
-const map: Map<HTMLElement, MappedElement | null> = new Map();
+const map: Map<MiddleEllipsisElement, MappedElement | null> = new Map();
 
 // the text an element was cut from, what it shows and the width it was cut for: a re-inserted element (a list laid out anew) is cut from its whole text again unless its text changed meanwhile, and only if its width did
 const cutTexts: WeakMap<HTMLElement, {text: string, shown: string, width: number}> = new WeakMap();
 
-const testQueue: Set<HTMLElement> = new Set();
+const testQueue: Set<MiddleEllipsisElement> = new Set();
 const fontSize = '16px';
 let pendingTest = false;
 
@@ -69,8 +70,8 @@ hotEffect(import.meta.hot, () => {
   return () => window.removeEventListener('resize', onResize, {capture: true});
 });
 
-function getElementWidth(element: HTMLElement): number {
-  const getSize = (element as any).getSize;
+function getElementWidth(element: MiddleEllipsisElement): number {
+  const {getSize} = element;
   if(getSize) {
     return getSize();
   }
@@ -95,7 +96,7 @@ function getElementWidth(element: HTMLElement): number {
   return element.getBoundingClientRect().width;
 }
 
-function testElement(element: HTMLElement) {
+function testElement(element: MiddleEllipsisElement) {
   let mapped = map.get(element);
   const firstTime = !mapped;
 
@@ -164,14 +165,26 @@ function testElement(element: HTMLElement) {
 }
 
 export class MiddleEllipsisElement extends HTMLElement {
+  public getSize?: () => number;
+
   public static create() {
     // the registered class: after a hot update this module's class is a copy, which the element registry does not know
     return new (customElements.get(TAG_NAME) as typeof MiddleEllipsisElement)();
   }
 
+  public observeWidth() {
+    let width = Infinity;
+    this.getSize = () => width;
+    return observeResize(this, ({contentRect}) => {
+      if(!contentRect.width) return;
+      width = contentRect.width;
+      testElement(this);
+    });
+  }
+
   connectedCallback() {
     map.set(this, null);
-    if(this.dataset.sizeType || (this as any).getSize) {
+    if(this.dataset.sizeType || this.getSize) {
       testElement(this);
     } else {
       testQueue.add(this);

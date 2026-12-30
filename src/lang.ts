@@ -685,6 +685,10 @@ const lang = {
     'one_value': '%1$d story',
     'other_value': '%1$d stories'
   },
+  'Archive.NewStoriesCount': {
+    'one_value': '%1$d new story',
+    'other_value': '%1$d new stories'
+  },
   'ExpiredStory': 'Expired Story',
   'ExpiredStorySubtitle': 'From: %s',
   'ExpiredStoryMention': 'The story you were mentioned in is no longer available',
@@ -7108,6 +7112,7 @@ const lang = {
   'ArchiveFeatureDetails.MenuOption': 'How does it work?',
   'ArchiveFeatureDetails.Title': 'This is your Archive',
   'ArchiveFeatureDetails.Subtitle': 'Archived chats will remain in the Archive when you receive a new message. [Click to change]()',
+  'ArchiveFeatureDetails.SubtitleUnmutedMove': 'When you receive a new message, muted chats will remain in the Archive, while unmuted chats will be moved to Chats. [Click to change]()',
   'ArchiveFeatureDetails.HowTo.Title': 'Archiving Chats',
   'ArchiveFeatureDetails.HowTo.Subtitle': 'Right-click on a chat and choose **%s** or **%s**.',
   'ArchiveFeatureDetails.Hide.Title': 'Hiding the Archive',

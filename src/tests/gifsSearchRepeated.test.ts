@@ -38,18 +38,24 @@ beforeAll(async() => {
 
 const FOUND: {[query: string]: string[]} = {
   '': ['1', '2'],
-  'cat': ['2', '3']
+  'cat': ['2', '3'],
+  'feierabend': []
 };
 
-test('a new search shows everything it finds, the GIFs of the search before it included', async() => {
+async function mountSearch(find: (query: string, offset: string) => string[] = (query, offset) => offset ? [] : FOUND[query]) {
+  const {default: Scrollable} = await import('@components/scrollable');
   const container = document.createElement('div');
   const title = document.createElement('div');
-  container.append(title);
+  const scrollable = new Scrollable();
+  container.append(title, scrollable.container);
+  document.body.append(container);
+  const previous = rootScope.managers;
   const managers = rootScope.managers = {
     appUsersManager: {resolveUsername: async() => ({id: {toPeerId: () => 1}})},
     appInlineBotsManager: {
-      getInlineResults: async(_peerId: PeerId, _botId: PeerId, query: string) => ({
-        results: FOUND[query].map((id) => ({_: 'botInlineMediaResult', document: {_: 'document', id}}))
+      getInlineResults: async(_peerId: PeerId, _botId: PeerId, query: string, offset: string) => ({
+        next_offset: offset ? undefined : 'next',
+        results: find(query, offset).map((id) => ({_: 'botInlineMediaResult', document: {_: 'document', id}}))
       })
     }
   } as any;
@@ -59,7 +65,7 @@ test('a new search shows everything it finds, the GIFs of the search before it i
     shown: Promise.resolve(),
     managers,
     listenerSetter: new ListenerSetter(),
-    scrollable: {container, append: (element: HTMLElement) => container.append(element), onScroll: () => {}}
+    scrollable
   };
   const shown = () => Array.from(container.querySelectorAll<HTMLElement>('.gif')).map((element) => element.dataset.docId);
 
@@ -67,13 +73,60 @@ test('a new search shows everything it finds, the GIFs of the search before it i
     Gifs({});
     return dispose;
   });
-  await vi.waitFor(() => expect(shown()).toEqual(['1', '2']));
+  onTestFinished(() => {
+    dispose();
+    scrollable.destroy();
+    container.remove();
+    rootScope.managers = previous;
+  });
+  return {container, scrollable, shown};
+}
 
+test('a new search shows everything it finds, the GIFs of the search before it included', async() => {
+  const {shown} = await mountSearch();
+  await vi.waitFor(() => expect(shown()).toEqual(['1', '2']));
   mocks.search.type('cat');
   await vi.waitFor(() => expect(shown()).toEqual(['2', '3']));
 
   mocks.search.type('');
   await vi.waitFor(() => expect(shown()).toEqual(['1', '2']));
+});
 
-  dispose();
+test('a new GIF query starts at the top and the next page keeps the scroll position', async() => {
+  const {scrollable, shown} = await mountSearch((query, offset) =>
+    Array.from({length: 50}, (_, i) => String((offset ? 200 : query ? 100 : 1) + i))
+  );
+  await vi.waitFor(() => expect(shown()).toHaveLength(50));
+
+  scrollable.scrollPosition = 720;
+  mocks.search.type('sun');
+  expect(scrollable.scrollPosition).toBe(720);
+  await vi.waitFor(() => expect(shown()[0]).toBe('100'));
+  expect(scrollable.scrollPosition).toBe(0);
+
+  scrollable.scrollPosition = 900;
+  scrollable.onScrolledBottom!();
+  await vi.waitFor(() => expect(shown()[50]).toBe('200'));
+  expect(scrollable.scrollPosition).toBe(900);
+});
+
+test('only an empty GIF search shows the notice, not an empty next page', async() => {
+  const {container, shown} = await mountSearch();
+  await vi.waitFor(() => expect(shown()).toEqual(['1', '2']));
+  const status = () => container.querySelector('[role="status"]');
+  mocks.search.type('cat');
+  await vi.waitFor(() => expect(shown()).toEqual(['2', '3']));
+  mocks.tab.scrollable.onScrolledBottom();
+  await Promise.resolve();
+  expect(shown()).toEqual(['2', '3']);
+  expect(status()).toBeNull();
+
+  mocks.search.type('feierabend');
+  expect(status()).toBeNull();
+  await vi.waitFor(() => expect(shown()).toEqual([]));
+  expect(status()?.textContent ?? '').toContain('NoGIFsFound');
+
+  mocks.search.type('');
+  expect(status()).toBeNull();
+  await vi.waitFor(() => expect(shown()).toEqual(['1', '2']));
 });

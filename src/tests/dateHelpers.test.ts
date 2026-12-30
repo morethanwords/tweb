@@ -80,6 +80,25 @@ describe('earliestSelectableMinuteMs', () => {
   });
 });
 
+describe('year suggestions in global search', () => {
+  function suggestions(query: string) {
+    const dates: DateData[] = [];
+    fillTipDates(query, dates);
+    return dates.map((date) => date.title);
+  }
+
+  test.each(['чек 1200', 'отчёт_2024.pdf', '2024.pdf'])('suggests no date for %s', (query) => {
+    expect(suggestions(query)).toEqual([]);
+  });
+
+  test('recognizes a year, a year prefix and a month with a year', () => {
+    fillLocalizedDates();
+    expect(suggestions(' 2024 ')).toEqual(['2024']);
+    expect(suggestions('202')).toContain('2024');
+    expect(suggestions('March 2024')).toEqual(['March 2024']);
+  });
+});
+
 describe('fillTipDates longDate separator consistency', () => {
   test('consistent separators (01.02.2020) produce a date tip', () => {
     const dates: DateData[] = [];

@@ -12,6 +12,7 @@ import {FontFull, FontFullBold} from '@config/font';
 import Modes from '@config/modes';
 import {createStore, reconcile, unwrap} from 'solid-js/store';
 import untrackActions from '@helpers/solid/untrackActions';
+import {subscribeOn} from '@helpers/solid/subscribeOn';
 import classNames from '@helpers/string/classNames';
 import Scrollable from '@components/scrollable2';
 import fastSmoothScroll from '@helpers/fastSmoothScroll';
@@ -392,7 +393,7 @@ function BrowserHeader(props: {
           </Animated>
           <BrowserHeaderButton
             class={classNames(styles.BrowserHeaderTabIcon, styles.BrowserHeaderNewButton)}
-            aria-label={I18n.format('MiniApps.OpenApp', true)}
+            ariaLabel="MiniApps.OpenApp"
             onClick={() => openCatalogueInAppBrowser()}
           >
             <span class={styles.BrowserHeaderTabIconInner}><IconTsx icon="plus" /></span>
@@ -1527,8 +1528,14 @@ export async function openCatalogueInAppBrowser() {
       </div>
     );
 
+    const catalogueTitle = () => I18n.format('MiniApps.OpenApp', true);
+    const [title, setTitle] = createSignal(catalogueTitle());
+    subscribeOn(rootScope)('language_apply', () => setTitle(catalogueTitle()));
+
     const initialState: BrowserPageProps = {
-      title: 'Open App',
+      get title() { return title(); },
+      // Opening a bot replaces the catalogue in place, so reconcile must be able to write its title.
+      set title(value) { setTitle(value); },
       icon: IconTsx({icon: 'plus'}),
       hasGlyphIcon: true,
       dispose,

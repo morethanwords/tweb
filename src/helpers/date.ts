@@ -242,7 +242,7 @@ export function formatMonthsDuration(months: number, bold?: boolean) {
 }
 
 const minYear = 2013;
-const yearPattern = new RegExp('20[0-9]{1,2}');
+const yearPattern = /^20[0-9]{1,2}$/;
 const anyLetterRegExp = `\\p{L}`;
 const monthPattern = new RegExp(`(${anyLetterRegExp}{3,})`, 'iu');
 const monthYearOrDayPattern = new RegExp(`(${anyLetterRegExp}{3,}) ([0-9]{0,4})`, 'iu');

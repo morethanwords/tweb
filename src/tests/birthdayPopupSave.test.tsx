@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   }
 }));
 
-vi.mock('@lib/langPack', () => ({default: {format: (key: string) => key, getDateTimeFormat: () => new Intl.DateTimeFormat('en', {month: 'long'})}}));
+vi.mock('@lib/langPack', () => ({default: {getIsRTL: () => false, format: (key: string) => key, getDateTimeFormat: () => new Intl.DateTimeFormat('en', {month: 'long'})}}));
 vi.mock('@helpers/solid/i18n', () => ({I18nTsx: (props: any): any => <>{props.args}</>}));
 vi.mock('@lib/rootScope', () => ({
   default: {managers: {appPrivacyManager: {getPrivacy: async(): Promise<any[]> => []}}}
@@ -29,7 +29,8 @@ vi.mock('@components/a11yButton', () => ({
     return null;
   }
 }));
-vi.mock('@components/buttonMenuSelect', () => ({createButtonMenuSelect: () => ({})}));
+vi.mock('@environment/touchSupport', () => ({default: true}));
+vi.mock('@components/emoticonsDropdown/tabs/SuperStickerRenderer', () => ({default: class {}}));
 vi.mock('@components/iconTsx', () => ({IconTsx: (): any => null}));
 vi.mock('@components/peerTitleTsx', () => ({PeerTitleTsx: (): any => null}));
 vi.mock('@components/mediaHeader', () => {
@@ -57,6 +58,7 @@ vi.mock('@components/inputField', () => ({
     public input = document.createElement('input');
     public value = '';
     constructor() {
+      this.container.append(this.input);
       mocks.fields.push(this);
     }
     setValueSilently(value: string) {
@@ -134,6 +136,29 @@ afterEach(() => {
 });
 
 describe('birthday popup', () => {
+  it('saves the month tapped in the list without requiring a year', async() => {
+    const onSave = vi.fn();
+    await showBirthdayPopup({fromProfile: true, enteredDate: {day: 12}, onSave});
+    renderPopup();
+    const month = mocks.fields[1];
+    month.input.focus();
+    const options = () => document.querySelectorAll<HTMLElement>('.btn-menu-select.active [role=option]');
+    await vi.waitFor(() => expect(options()).toHaveLength(12));
+    const april = options()[3];
+
+    // JSDOM does not move focus on mousedown like a browser does.
+    if(april.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true}))) {
+      month.input.blur();
+    }
+    if(april.isConnected) april.click();
+
+    expect(month.value).toBe('April');
+    expect(document.activeElement).toBe(month.input);
+    expect(options()).toHaveLength(0);
+    await mocks.buttons.Save();
+    expect(onSave).toHaveBeenCalledWith({_: 'birthday', day: 12, month: 4, year: undefined});
+  });
+
   it.each(['Save', 'BirthdayPopup.Remove'])('%s stays open when the server refuses', async(key) => {
     await open(async() => false);
     expect(await mocks.buttons[key]()).toBe(false);

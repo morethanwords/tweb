@@ -2,6 +2,7 @@
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
+import {setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
 import {setAppStateSilent} from '@stores/appState';
 import type {User} from '@layer';
 import {mobileEnv} from '@/tests/mocks/userAgent';
@@ -15,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   toastNew: vi.fn(),
   toastError: vi.fn(),
   copyTextToClipboard: vi.fn(),
-  showPeerProfilePopup: vi.fn()
+  showPeerProfilePopup: vi.fn(),
+  setInnerPeer: vi.fn()
 }));
 
 vi.mock('@lib/langPack', () => ({
@@ -27,7 +29,7 @@ vi.mock('@lib/langPack', () => ({
   }
 }));
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
-  hotReloadGuard: {showPeerProfilePopup: mocks.showPeerProfilePopup}
+  hotReloadGuard: {showPeerProfilePopup: mocks.showPeerProfilePopup, appImManager: {setInnerPeer: mocks.setInnerPeer}}
 }));
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/toastError', () => ({default: mocks.toastError}));
@@ -161,6 +163,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setAccountSwitchingTo(undefined);
   dispose?.();
   dispose = undefined;
   mocks.context.middlewareHelper.destroy();
@@ -307,6 +310,29 @@ describe('the number of a new contact', () => {
 });
 
 describe('adding a new contact', () => {
+  it.each([false, true])('opens the imported user from Contacts (phone lookup complete: %s)', async(complete) => {
+    open({openAfter: true});
+    resolvePhone.mockResolvedValue(stranger);
+    mocks.telInputField.type(PHONE);
+    if(complete) await waitForCheck();
+    add();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.context.hide).toHaveBeenCalledOnce();
+    expect(mocks.setInnerPeer).toHaveBeenCalledExactlyOnceWith({peerId: USER_ID.toPeerId(false)});
+  });
+
+  it.each(['closed', 'switching accounts', 'shared contact'])('does not open a chat when %s', async(state) => {
+    const answer = deferred<UserId>();
+    importContact.mockReturnValue(answer.promise);
+    open(state === 'shared contact' ? {phone: PHONE, user: stranger} : {openAfter: true});
+    add();
+    if(state === 'closed') mocks.context.destroyed = true;
+    if(state === 'switching accounts') setAccountSwitchingTo(2);
+    answer.resolve(USER_ID);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
+  });
+
   it('does not wait for the lookup', () => {
     mocks.telInputField.type(PHONE);
     add();
@@ -314,12 +340,14 @@ describe('adding a new contact', () => {
   });
 
   it('that the server refuses is told of, and the form stays', async() => {
+    open({openAfter: true});
     const refusal = {type: 'FLOOD_WAIT_30'};
     importContact.mockRejectedValue(refusal);
     add();
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.toastError).toHaveBeenCalledWith(refusal, expect.any(String), mocks.context.managers);
     expect(mocks.context.hide).not.toHaveBeenCalled();
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
   });
 
   it('sends the note of a number on Telegram, held to the server\'s limit', async() => {

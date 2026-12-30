@@ -1,6 +1,6 @@
 import {Component, createRoot} from 'solid-js';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
-import AppSearchSuper, {isCounterDrivenMediaTab, SearchSuperMediaCounters, SearchSuperMediaTab, SearchSuperMediaType, SearchSuperType} from '@components/appSearchSuper';
+import AppSearchSuper, {isCounterDrivenMediaTab, isMediaTabShown, SearchSuperMediaCounters, SearchSuperMediaTab, SearchSuperMediaType, SearchSuperType} from '@components/appSearchSuper';
 import {getSharedMediaFilters, getSharedMediaInputFilter, SearchSuperMediaInputFilter} from '@components/sharedMediaFilters';
 import TransitionSlider from '@components/transition';
 import Button from '@components/button';
@@ -233,8 +233,10 @@ const SharedMedia: Component = () => {
   };
 
   const setSearchTab = (type: SearchSuperMediaType) => {
-    const idx = tab.searchSuper.mediaTabs.findIndex((t) => t.type === type)
+    const idx = tab.searchSuper.mediaTabs.findIndex((t) => t.type === type);
     if(idx === -1) return;
+    // The card can still show a cached count after the last group in common is gone.
+    if(type === 'groups' && !isMediaTabShown(tab.searchSuper.mediaTabs[idx])) return;
     tab.searchSuper.selectTab?.(idx);
   };
 

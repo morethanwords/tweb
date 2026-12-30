@@ -318,7 +318,6 @@ export default async function wrapDocument({
   middleEllipsisEl.dataset.fontWeight = '' + fontWeight;
   middleEllipsisEl.dataset.fontSize = '' + fontSize;
   middleEllipsisEl.dataset.sizeType = sizeType;
-  (middleEllipsisEl as any).getSize = getSize;
   middleEllipsisEl.textContent = fileName;
 
   if(!message.mid) {
@@ -329,6 +328,10 @@ export default async function wrapDocument({
 
   if(showSender) {
     nameDiv.append(wrapSentTime(message));
+    // The date shares this line and the Files tab can be loaded while hidden.
+    middleware.onClean(middleEllipsisEl.observeWidth());
+  } else {
+    middleEllipsisEl.getSize = getSize;
   }
 
   const sizeDiv = docDiv.querySelector('.document-size') as HTMLElement;

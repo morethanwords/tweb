@@ -3,6 +3,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {createSelectorForTab} from '@components/sidebarRight/tabs/participantsSelector';
 import {getImportersLoader} from '@components/sidebarRight/tabs/chatInviteLinkShared';
 import {formatFullSentTime} from '@helpers/date';
+import htmlToSpan from '@helpers/dom/htmlToSpan';
 import Button from '@components/button';
 import {i18n} from '@lib/langPack';
 import confirmationPopup from '@components/confirmationPopup';
@@ -50,7 +51,7 @@ const ChatRequests: Component = () => {
       getMoreCustom: load,
       getSubtitleForElement: (peerId) => {
         const date = importersMap.get(peerId)?.date;
-        return date !== undefined ? i18n('RequestedToJoinAt', [formatFullSentTime(date)]) : undefined;
+        return date !== undefined ? i18n('RequestedToJoinAt', [htmlToSpan(formatFullSentTime(date))]) : undefined;
       },
       processElementAfter: (peerId, dialogElement) => {
         const buttons = document.createElement('div');

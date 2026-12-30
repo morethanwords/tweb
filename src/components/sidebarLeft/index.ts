@@ -31,7 +31,7 @@ import ButtonMenuToggle from '@components/buttonMenuToggle';
 import sessionStorage from '@lib/sessionStorage';
 import focusWhenSettled from '@helpers/dom/focusWhenSettled';
 import isLastInputPointer from '@helpers/dom/inputModality';
-import {attachClickEvent, CLICK_EVENT_NAME, simulateClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, CLICK_EVENT_NAME, isKeyboardClick, isTouchPress, simulateClickEvent} from '@helpers/dom/clickEvent';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import ButtonIcon from '@components/buttonIcon';
@@ -1293,7 +1293,7 @@ export class AppSidebarLeft extends SidebarSlider {
         placeholder.feedProps({
           onAllChats: () => {
             chatTypeMenu.props.selected = 'all';
-            updateSearchQuery({search: this.inputSearch.value, chatType: 'all'})
+            chatTypeMenu.props.onChange?.('all');
           }
         });
 
@@ -1303,7 +1303,11 @@ export class AppSidebarLeft extends SidebarSlider {
 
     const chatTypeMenu = new ChatTypeMenu();
     chatTypeMenu.feedProps({
-      onChange: (chatType) => void updateSearchQuery({search: this.inputSearch.value, chatType}),
+      onChange: (chatType) => {
+        updateSearchQuery({search: this.inputSearch.value, chatType});
+        // The menu restores focus to its button when the click handler returns.
+        if(isLastInputPointer() && !isTouchPress()) queueMicrotask(focusInput);
+      },
       selected: 'all'
     });
 
@@ -1465,6 +1469,11 @@ export class AppSidebarLeft extends SidebarSlider {
       pickedElements.push(element);
     };
 
+    const focusAfterPick = (e: MouseEvent) => {
+      // With focus on the page after a click, typing goes to the open chat.
+      if(!isKeyboardClick(e) && !isTouchPress()) focusInput();
+    };
+
     const helperMiddlewareHelper = this.middlewareHelper.get().create();
     const helper = document.createElement('div');
     helper.classList.add('search-helper', 'hide');
@@ -1492,9 +1501,13 @@ export class AppSidebarLeft extends SidebarSlider {
       pickEntity(target);
       this.inputSearch.onChange?.(this.inputSearch.value = '');
       updatePicked();
+      focusAfterPick(e);
     });
 
     searchSuper.nav.parentElement?.append(helper);
+    searchListenerSetter.add(searchSuper.nav)('click', (e) => {
+      if(e.target !== searchSuper.nav) focusAfterPick(e);
+    });
 
     const getCommunityByPeerId = (peerId: PeerId) => {
       const chat = peerId.isAnyChat() ? apiManagerProxy.getChat(peerId.toChatId()) : undefined;

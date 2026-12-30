@@ -1,9 +1,12 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
+import {installLocalStrings} from '@/tests/helpers/localLangPack';
+import showFeatureDetailsPopup from '@components/popups/featureDetails';
 
 const mocks = vi.hoisted(() => ({
   markFolderAsRead: vi.fn(),
+  getGlobalPrivacySettings: vi.fn(),
   unreadCount: 5
 }));
 
@@ -15,6 +18,7 @@ vi.mock('@components/archiveDialog', () => ({archiveDialogTagName: 'archive-dial
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({hotReloadGuard: {}}));
 vi.mock('@lib/rootScope', () => {
   const managers = {
+    appPrivacyManager: {getGlobalPrivacySettings: mocks.getGlobalPrivacySettings},
     dialogsStorage: {
       markFolderAsRead: mocks.markFolderAsRead,
       getFolderUnreadCount: async() => ({unreadCount: mocks.unreadCount})
@@ -24,6 +28,26 @@ vi.mock('@lib/rootScope', () => {
 });
 
 import {getArchiveContextMenuButtons} from '@components/archiveDialogContextMenu';
+
+describe('archive help', () => {
+  beforeAll(installLocalStrings);
+
+  it.each([
+    [{}, 'unmuted chats will be moved to Chats'],
+    [{keep_archived_folders: true}, 'unmuted chats will be moved to Chats'],
+    [{keep_archived_unmuted: true}, 'Archived chats will remain in the Archive'],
+    [undefined, 'Archived chats will remain in the Archive']
+  ])('explains what a new message does with %j', async(pFlags, expected) => {
+    vi.mocked(showFeatureDetailsPopup).mockClear();
+    if(pFlags) mocks.getGlobalPrivacySettings.mockResolvedValue({pFlags});
+    else mocks.getGlobalPrivacySettings.mockRejectedValue(new Error('NETWORK'));
+    const help = getArchiveContextMenuButtons().find((button) => button.text === 'ArchiveFeatureDetails.MenuOption')!;
+    await help.onClick!(new MouseEvent('click'));
+    const subtitle = vi.mocked(showFeatureDetailsPopup).mock.lastCall![0].subtitle as HTMLElement;
+    expect(subtitle.textContent).toContain(expected);
+    expect(subtitle.querySelector('a')?.textContent).toBe('Click to change');
+  });
+});
 
 type Reading = ReturnType<typeof deferred<void>>;
 

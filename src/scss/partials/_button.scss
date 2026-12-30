@@ -558,6 +558,11 @@ $btn-menu-z-index: 4;
     &.has-checkbox {
       padding-inline-end: 1.5rem;
 
+      // The row toggles the field. A direct hit on the input would toggle it before the row's click.
+      .checkbox-field {
+        pointer-events: none;
+      }
+
       .btn-menu-item-text {
         order: 1;
       }

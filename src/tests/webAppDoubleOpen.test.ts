@@ -4,6 +4,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
 import {setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import rootScope from '@lib/rootScope';
+import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
 
 const mocks = vi.hoisted(() => ({
   made: [] as {options: any, title: ReturnType<typeof import('@helpers/cancellablePromise').default<string>>, body: HTMLElement}[],
@@ -44,7 +45,7 @@ vi.mock('@components/webApp', () => ({
 vi.mock('@components/avatarNew', () => import('@/tests/mocks/avatarNew'));
 
 // * a tab's title is measured on a canvas, which jsdom has not
-vi.mock('@helpers/canvas/getTextWidth', () => ({default: () => 100}));
+vi.mock('@helpers/canvas/getTextWidth', () => ({default: (text: string) => text.length * 10}));
 
 // * the import graph's worker bootstrap: nothing here talks to a worker
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
@@ -185,6 +186,32 @@ describe('the catalogue of mini apps', () => {
     resolveTitles();
     await opening;
   };
+
+  test('the open catalogue tab, its menu and the plus follow the language', async() => {
+    const title = 'Открыть приложение';
+    await applyCachedLangPack('ru', {'MiniApps.OpenApp': title});
+    await browser.openCatalogueInAppBrowser();
+    const tab = [...document.querySelectorAll<HTMLElement>('[data-page-id]')].pop()!;
+    const checkTitle = (label: string) => {
+      expect.soft(tab.textContent).toContain(label);
+      expect.soft(tab.querySelector('button')?.getAttribute('aria-label')).toBe(label);
+      expect.soft(tab.nextElementSibling?.getAttribute('aria-label')).toBe(label);
+    };
+    checkTitle(title);
+    const width = tab.style.getPropertyValue('--text-width');
+    expect(width).toBeTruthy();
+
+    const arabic = 'فتح التطبيق';
+    await applyCachedLangPack('ar', {'MiniApps.OpenApp': arabic});
+    checkTitle(arabic);
+    expect(tab.style.getPropertyValue('--text-width')).not.toBe(width);
+
+    await openApp('bot-21');
+    await applyCachedLangPack('en', {'MiniApps.OpenApp': 'Open App'});
+    expect(tab.textContent).toContain('bot-21');
+    expect(tab.querySelector('button')?.getAttribute('aria-label')).toBe('bot-21');
+    expect(tab.nextElementSibling?.getAttribute('aria-label')).toBe('Open App');
+  });
 
   test('an app opened from it gets the Back button it asks for', async() => {
     await browser.openCatalogueInAppBrowser();

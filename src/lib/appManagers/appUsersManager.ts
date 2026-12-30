@@ -8,7 +8,7 @@
 import filterUnique from '@helpers/array/filterUnique';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
-import cleanSearchText, {ProcessSearchTextOptions, processSearchText} from '@helpers/cleanSearchText';
+import cleanSearchText, {latinizeString, ProcessSearchTextOptions} from '@helpers/cleanSearchText';
 import cleanUsername from '@helpers/cleanUsername';
 import tsNow from '@helpers/tsNow';
 import isObject from '@helpers/object/isObject';
@@ -510,7 +510,13 @@ export class AppUsersManager extends AppManager {
   }
 
   private indexContact(id: UserId) {
-    this.contactsIndex.indexObject(id, this.getUserSearchText(id));
+    let text = this.getUserSearchText(id);
+    const name = this.users[id]?.sortName;
+    if(name?.includes('кс')) {
+      // TDLib indexes both Aleks and Alex. A mixed-script «алеx» would also match «алеч» via the keyboard layout.
+      text += ' ' + latinizeString(name.replace(/кс/g, 'x'));
+    }
+    this.contactsIndex.indexObject(id, text);
   }
 
   private pushContact(id: UserId) {

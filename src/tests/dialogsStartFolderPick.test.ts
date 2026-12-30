@@ -652,3 +652,20 @@ describe('forum unread repaint', () => {
     expect(setUnreadMessagesN.mock.calls[0][0].dialog).toBe(readSince);
   });
 });
+
+test.each([1, -100])('a later incoming message replaces the draft in the chat list until read, chat %i', async(peerId) => {
+  const offset = 60;
+  using _clock = vi.spyOn(await import('@stores/serverTime'), 'getServerTimeOffset').mockReturnValue(offset);
+  const draft = {_: 'draftMessage', pFlags: {}, date: 100 + offset, message: 'Maybe'};
+  const topMessage = {_: 'message', pFlags: {}, mid: 2, date: 120, message: 'Train cancelled'};
+  const dialog = {_: 'dialog', peerId, top_message: 2, topMessage, draft, unread_count: 1};
+  const preview = () => AppDialogsManager.prototype.getLastMessageForDialog(dialog);
+
+  expect(preview()).toEqual({lastMessage: topMessage, draftMessage: undefined});
+  dialog.unread_count = 0;
+  expect(preview().draftMessage).toBe(draft);
+
+  dialog.unread_count = 1;
+  draft.date = topMessage.date + offset;
+  expect(preview().draftMessage).toBe(draft);
+});

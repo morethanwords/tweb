@@ -71,7 +71,7 @@
     max-height: max-content;
 
     @include animation-level(1) {
-      transition: max-height .3s ease, padding-block .3s ease, opacity .3s ease;
+      transition: max-height .3s ease, padding-block .3s ease, opacity .3s ease, visibility .3s;
     }
 
     &.is-collapsed {
@@ -79,6 +79,7 @@
       // max-height does not take a padding away: a section would leave its gap below behind
       padding-block: 0;
       opacity: 0;
+      visibility: hidden;
       overflow: clip;
       pointer-events: none;
     }

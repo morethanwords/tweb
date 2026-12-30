@@ -14,6 +14,7 @@ import I18n from '@lib/langPack';
 import {monthsLocalized} from '@helpers/date';
 import {IconTsx} from '@components/iconTsx';
 import formatDuration from '@helpers/formatDuration';
+import noop from '@helpers/noop';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import rootScope from '@lib/rootScope';
 import {StackedAvatarsTsx} from '@components/stackedAvatars';
@@ -100,7 +101,11 @@ export function UnknownUserBubble(props: {
                 tabindex={Modes.a11y ? 0 : undefined}
                 aria-label={I18n.format('UnknownUserSharedGroups', true)}
                 onClick={() => {
-                  hotReloadGuard.appSidebarRight.toggleSidebar(true);
+                  const {appSidebarRight} = hotReloadGuard;
+                  const {sharedMediaTab} = appSidebarRight;
+                  if(sharedMediaTab?.peerId !== props.peerId) return;
+                  appSidebarRight.toggleSidebar(true);
+                  sharedMediaTab.setSearchTab('groups').catch(noop);
                 }}
                 onKeyDown={buttonKeyDown}
               >

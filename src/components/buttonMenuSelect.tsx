@@ -356,6 +356,8 @@ export function createButtonMenuSelect<T>(props: ComponentProps<typeof ButtonMen
     };
 
     if(props.single) {
+      // A field that keeps focus closes on blur. Keep the option in place until its click, even on touch screens.
+      const keepFieldFocus = props.activateFocus === false && !Modes.a11y;
       menu.removeClickListener = attachClickEvent(domEl, (event) => {
         const target = event.target as HTMLElement;
         const item = target?.closest?.('.btn-menu-item');
@@ -365,7 +367,7 @@ export function createButtonMenuSelect<T>(props: ComponentProps<typeof ButtonMen
           item.classList.contains('is-static')
         ) return;
         close();
-      })
+      }, {cancelMouseDown: keepFieldFocus, pressOnClick: keepFieldFocus})
     }
 
     domEl.classList.add(props.direction)

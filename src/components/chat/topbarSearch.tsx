@@ -1,6 +1,7 @@
 import type {ReactionsContext} from '@appManagers/appReactionsManager';
 import {createEffect, createSignal, onCleanup, JSX, createMemo, onMount, on, untrack, batch, Accessor, Show} from 'solid-js';
 import Modes from '@config/modes';
+import liteMode from '@helpers/liteMode';
 import InputSearch from '@components/inputSearch';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import classNames from '@helpers/string/classNames';
@@ -65,8 +66,7 @@ const whichMessage = (target: Element | undefined) => {
 function SearchFooter(props: {
   index: () => number,
   count: () => number | undefined,
-  pickUserBtn: JSX.Element,
-  pickDateBtn: JSX.Element,
+  filterButtons: JSX.Element,
   resultsShown: () => boolean,
   onToggle: () => void,
   choosingSender: () => boolean
@@ -74,8 +74,7 @@ function SearchFooter(props: {
   return (
     <div class={classNames('chat-search-footer', props.choosingSender() && 'hide')}>
       <div class="chat-search-footer-left">
-        {props.pickDateBtn}
-        {props.pickUserBtn}
+        {props.filterButtons}
         <span
           class={classNames('chat-search-footer-count', props.count() === undefined && 'hide')}
           role="status"
@@ -322,6 +321,7 @@ export default function TopbarSearch(props: {
   });
 
   const onInputClear: (e?: MouseEvent, wasEmpty?: boolean) => void = (e, wasEmpty = inputSearch.inputField.isEmpty()) => {
+    if(!wasEmpty && !choosingSender()) setShowingSmallResults(false);
     if(filterPeerId()) {
       e && cancelEvent(e);
       wasEmpty && setFilterPeerId(undefined);
@@ -377,6 +377,15 @@ export default function TopbarSearch(props: {
     inputSearch.remove();
   });
 
+  const chooseSender = () => {
+    batch(() => {
+      inputSearch.onChange?.(inputSearch.value = '');
+      setFilterPeerId();
+      setFilteringSender(true);
+    });
+    placeCaretAtEnd(inputSearch.input, true);
+  };
+
   const hashWidth = getTextWidth('#', FontFull);
   const fromText = I18n.format('Search.From', true) + ' ';
   const fromWidth = getTextWidth(fromText, FontFull);
@@ -385,24 +394,36 @@ export default function TopbarSearch(props: {
   createEffect<HTMLElement | undefined>((_element) => {
     const filtering = filteringSender();
     const _isHashtag = isHashtag();
-    if(_element) {
-      _element.classList.remove('scale-in');
-      void _element.offsetWidth;
-      _element.classList.add('scale-out');
-      setTimeout(() => {
+    const element = senderInputEntity();
+    if(_element && _element !== element) {
+      if(Modes.a11y) _element.inert = true;
+      if(liteMode.isAvailable('motion')) {
+        _element.classList.remove('scale-in');
+        void _element.offsetWidth;
+        _element.classList.add('scale-out');
+        setTimeout(() => _element.remove(), 200);
+      } else {
         _element.remove();
-      }, 200);
+      }
     }
 
-    const element = senderInputEntity();
     if(element) {
       element.classList.add('topbar-search-input-entity', 'scale-in');
+      ensureButtonSemantics(element);
       const detach = attachClickEvent(element, (e) => {
         cancelEvent(e);
+        if(Modes.a11y && element === element.ownerDocument.activeElement) {
+          inputSearch.input.focus({preventScroll: true});
+        }
         if(_isHashtag) {
           setSearchType();
+        } else if(inputSearch.inputField.isEmpty()) {
+          chooseSender();
         } else {
-          setFilterPeerId();
+          batch(() => {
+            setFilteringSender(false);
+            setFilterPeerId();
+          });
         }
       }, {cancelMouseDown: true});
       onCleanup(detach);
@@ -557,6 +578,7 @@ export default function TopbarSearch(props: {
     return (
       <ButtonIconTsx
         icon={direction}
+        disabled={direction === 'up' && !loadMore() && target()?.nextElementSibling === null}
         aria-label={I18n.format(direction === 'up' ? 'Chat.Search.PreviousResult' : 'Chat.Search.NextResult', true)}
         class={classNames(
           'input-search-part',
@@ -684,7 +706,7 @@ export default function TopbarSearch(props: {
             {_isHashtag && (count() === undefined ?
               i18n('Search.HelpHashtag') :
               i18n('Search.EmptyHashtag', [<bdi>{wrapEmojiText(stringMiddleOverflow(query, 18))}</bdi> as HTMLElement]))}
-            {!_isHashtag && (fromPeerId ?
+            {!_isHashtag && (isEmptyQuery && fromPeerId ?
               i18n('Search.EmptyFrom', [(() => {
                 const peerTitle = new PeerTitle({peerId: fromPeerId});
                 return peerTitle.element;
@@ -700,6 +722,10 @@ export default function TopbarSearch(props: {
 
     let first = true;
     const onLoad = (firstElement?: HTMLElement) => {
+      if(!firstElement && !isSender && _searchType !== 'public') {
+        setShowingSmallResults(false);
+      }
+
       if(first) {
         inputSearch.toggleLoading(false);
         shown = true;
@@ -1016,14 +1042,18 @@ export default function TopbarSearch(props: {
     }
 
     props.chat.topbar.container.classList.add('is-searching-mobile');
+    subscribeOn(inputSearch.input)('input', () => {
+      if(!choosingSender() && !(searchType() && inputSearch.value.startsWith('#'))) {
+        setShowingSmallResults(false);
+      }
+    });
 
     const index = () => whichMessage(target());
 
     const footerElement = SearchFooter({
       index,
       count: totalCount,
-      pickUserBtn,
-      pickDateBtn,
+      filterButtons: <>{pickDateBtn}<Show when={!filteringSender()}>{pickUserBtn}</Show></>,
       resultsShown: shouldShowResults,
       onToggle: () => {
         setShowingSmallResults((prev) => !prev);
@@ -1066,13 +1096,7 @@ export default function TopbarSearch(props: {
     createEffect(() => onShowingSmallResultsChange());
     createEffect(() => onTopActive());
 
-    createEffect(() => {
-      if(choosingSender()) {
-        setShowingSmallResults(true);
-      } else if(!filteringSender()) {
-        setShowingSmallResults(false);
-      }
-    });
+    createEffect(() => setShowingSmallResults(choosingSender()));
 
     onCleanup(() => {
       props.chat.topbar.container.classList.remove('is-searching-mobile');
@@ -1140,9 +1164,7 @@ export default function TopbarSearch(props: {
       ref={(element) => {
         const detach = attachClickEvent(element, (e) => {
           cancelEvent(e);
-          inputSearch.onChange?.(inputSearch.value = '');
-          setFilteringSender(true);
-          placeCaretAtEnd(inputSearch.input, true);
+          chooseSender();
         }, {cancelMouseDown: true});
         onCleanup(detach);
       }}

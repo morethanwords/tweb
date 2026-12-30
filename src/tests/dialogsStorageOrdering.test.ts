@@ -277,6 +277,41 @@ describe('a chat found by the chat list\'s search', () => {
   });
 });
 
+test('repeating an archive search fills the page from chats still in the archive', async() => {
+  const {storage, save} = createAllChatsStorage();
+  const managers = storage as any;
+  const dispatch = startManager(storage, {rootScope: managers.rootScope});
+  managers.appStateManager.pushToState = vi.fn();
+  managers.filtersStorage.getFilters = () => ({
+    [FOLDER_ID_ALL]: makeDialogFilter(FOLDER_ID_ALL, FOLDER_ID_ALL),
+    [FOLDER_ID_ARCHIVE]: makeDialogFilter(FOLDER_ID_ARCHIVE, FOLDER_ID_ARCHIVE)
+  });
+  managers.appPeersManager.getPeerSearchText = (id: PeerId) => `%pu Alice ${id}`;
+  managers.appMessagesManager.scheduleHandleNewDialogs = vi.fn();
+  storage.setDialogsLoaded(FOLDER_ID_ARCHIVE, true);
+  for(const id of [10, 20, 30]) {
+    save(id, 1, DIALOG_DATE + id, {fields: {folder_id: FOLDER_ID_ARCHIVE}});
+  }
+
+  const find = () => storage.searchFolderDialogs('Alice', FOLDER_ID_ARCHIVE, 2);
+  const move = (folder_id: number) => dispatch({
+    _: 'updateFolderPeers',
+    folder_peers: [{_: 'folderPeer', folder_id, peer: {_: 'peerUser', user_id: 30}}],
+    pts: 2,
+    pts_count: 1
+  });
+
+  expect(await find()).toEqual([30, 20]);
+  move(FOLDER_ID_ALL);
+  expect(await find()).toEqual([20, 10]);
+  move(FOLDER_ID_ARCHIVE);
+  expect(await find()).toEqual([30, 20]);
+
+  const offsetIndex = storage.getDialogIndex(20, storage.getDialogIndexKeyByFilterId(FOLDER_ID_ARCHIVE));
+  const next = await storage.getDialogs({query: 'Alice', filterId: FOLDER_ID_ARCHIVE, offsetIndex, limit: 2});
+  expect(next.dialogs.map((dialog) => dialog.peerId)).toEqual([10]);
+});
+
 describe('a chat pinned elsewhere and not loaded here', () => {
   const MY_ID = 1, PEER_ID = 42;
   type PinUpdate = 'updateDialogPinned' | 'updateSavedDialogPinned';

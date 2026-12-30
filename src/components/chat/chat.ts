@@ -990,17 +990,18 @@ export default class Chat extends EventListenerBase<{
           },
           onActive: (active, showingReactions, isSmallScreen) => {
             const className = 'is-search-active';
-            const isActive = !!(active && (showingReactions || isSmallScreen));
-            const wasActive = this.container.classList.contains(className);
-            if(wasActive === isActive) {
+            const isActive = active && !isSmallScreen && showingReactions;
+            const hidePinned = active && isSmallScreen;
+            if(this.container.classList.contains(className) === isActive &&
+              this.topbar.container.classList.contains('hide-pinned') === hidePinned) {
               return;
             }
 
             const scrollSaver = this.bubbles.createScrollSaver();
             scrollSaver.save();
-            this.container.classList.toggle(className, !isSmallScreen && isActive);
+            this.container.classList.toggle(className, isActive);
+            this.topbar.container.classList.toggle('hide-pinned', hidePinned);
             this.topbar.setFloating();
-            this.topbar.container.classList.toggle('hide-pinned', isSmallScreen);
             scrollSaver.restore();
           },
           onSearchTypeChange: () => {

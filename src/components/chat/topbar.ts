@@ -614,7 +614,10 @@ export default class ChatTopbar {
       onClick: () => {
         this.addContact();
       },
-      verify: async() => !this.chat.isBot && this.contactPeerId.isUser() && !(await this.managers.appPeersManager.isContact(this.contactPeerId))
+      verify: async() => {
+        const peerId = this.contactPeerId;
+        return !this.chat.isBot && peerId !== rootScope.myId && peerId.isUser() && !(await this.managers.appPeersManager.isContact(peerId));
+      }
     }, {
       icon: 'adduser',
       text: 'AddToGroup',

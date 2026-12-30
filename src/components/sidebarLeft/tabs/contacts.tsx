@@ -65,7 +65,7 @@ const Contacts: Component = () => {
     tab.content.append(btnAdd);
 
     attachClickEvent(btnAdd, () => {
-      showCreateContactPopup();
+      showCreateContactPopup({managers: tab.managers, openAfter: true});
     }, {listenerSetter: tab.listenerSetter});
 
     const inputSearch = new InputSearch({

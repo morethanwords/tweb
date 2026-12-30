@@ -933,6 +933,9 @@ export default class DialogsStorage extends AppManager {
     }
 
     if(wasInFolder !== !!newDialogIndex) {
+      if(this.cachedResults.query && this.cachedResults.folderId === folderId && REAL_FOLDERS.has(folderId)) {
+        this.cachedResults.query = '';
+      }
       this.prepareFolderUnreadCountModifyingByDialog(folderId, dialog, !!newDialogIndex);
     }
 
