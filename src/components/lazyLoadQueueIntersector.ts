@@ -5,6 +5,8 @@ import VisibilityIntersector from '@components/visibilityIntersector';
 export type LazyLoadElement = Omit<LazyLoadElementBase, 'load'> & {
   load: (target?: HTMLElement) => Promise<any>,
   div: HTMLElement
+  /** A photo or a document's thumb, not the document: small, and nothing else has to be ready before it. */
+  isPicture?: boolean,
   /** A video, tens of megabytes: a streamed one goes on reading even while it is paused. */
   heavy?: boolean,
   wasSeen?: boolean,

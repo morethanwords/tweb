@@ -50,10 +50,6 @@ export default class LazyLoadQueueBase {
   }
 
   protected async processItem(item: LazyLoadElementBase) {
-    if(this.lockPromise) {
-      return;
-    }
-
     this.inProcess.add(item);
 
     try {

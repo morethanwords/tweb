@@ -1,6 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {Message, MessageEntity, MessageMedia, PageBlock, PageTableCell, RichText} from '@layer';
-import {countFirstScreen, estimateBubbleHeight, getBubbleHeightAtLeast, joinHistories, keepFrom, keepRange} from '@components/chat/firstScreenHistory';
+import {countFirstScreen, estimateBubbleHeight, getBubbleHeightAtLeast, guessBubbleHeight, joinHistories, keepFrom, keepRange} from '@components/chat/firstScreenHistory';
 import {makeWidgetMedia} from '@/tests/helpers/widgetFixtures';
 import {blockquoteBlocks} from '@/tests/helpers/richText';
 
@@ -224,6 +224,18 @@ describe('estimateBubbleHeight', () => {
   it('counts a widget as high as the chat knows it', () => {
     expect(estimateBubbleHeight(message({text: 'a', media: makeWidgetMedia({height: 120})}), metrics, false, getWidgetHeight)).toBe(21 + 120);
     expect(estimateBubbleHeight(message({text: 'a', media: makeWidgetMedia({height: 120})}), metrics)).toBe(21);
+  });
+
+  it('is below what a photo takes, and the guess is not', () => {
+    const post = message({text: 'a', media: photo(840, 600)});
+    expect(estimateBubbleHeight(post, metrics)).toBe(21 + 300 * .9);
+    expect(guessBubbleHeight(post, metrics)).toBe(20 + 21 + 300);
+  });
+
+  it('is nothing for a sticker, and the guess is its size', () => {
+    const sticker = message({media: video(512, 512, true)});
+    expect(estimateBubbleHeight(sticker, metrics)).toBe(0);
+    expect(guessBubbleHeight(sticker, metrics)).toBe(20 + 200);
   });
 });
 

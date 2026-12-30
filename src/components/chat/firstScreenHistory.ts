@@ -233,9 +233,12 @@ export function measureTextWidth(text: string, font: string) {
   return measureContext.measureText(text).width;
 }
 
-/** Still a lower bound: wrapping on words only adds lines; the frame, a link preview and the comments button are left out. */
-export function estimateBubbleHeight(message: HistoryMessage, metrics: MessageTextMetrics, inAlbum?: boolean, getWidgetHeight?: GetWidgetHeight) {
-  const REACTIONS = 32, POLL_OPTION = 32, ALBUM_TILE_SIZE = 120, SMALL_SCALE = .8;
+/**
+ * Still a lower bound: wrapping on words only adds lines; the frame, a link preview and the comments button are left out.
+ * @param asDrawn media at its full size, for `guessBubbleHeight`
+ */
+export function estimateBubbleHeight(message: HistoryMessage, metrics: MessageTextMetrics, inAlbum?: boolean, getWidgetHeight?: GetWidgetHeight, asDrawn?: boolean) {
+  const REACTIONS = 32, POLL_OPTION = 32, ALBUM_TILE_SIZE = 120, ALBUM_SIZE = 300, SMALL_SCALE = .8;
   if(message?._ !== 'message') {
     return 0;
   }
@@ -257,8 +260,8 @@ export function estimateBubbleHeight(message: HistoryMessage, metrics: MessageTe
     const box = size.round ? mediaSizes.active.round : mediaSizes.active.regular;
     // Reduce the estimate for narrow chats, whose media boxes can be smaller than the shared media preset.
     height += inAlbum ?
-      Math.min(size.h, ALBUM_TILE_SIZE) :
-      calcImageInBox(size.w, size.h, box.width, box.height).height * 0.9;
+      asDrawn ? ALBUM_SIZE : Math.min(size.h, ALBUM_TILE_SIZE) :
+      calcImageInBox(size.w, size.h, box.width, box.height).height * (asDrawn ? 1 : 0.9);
   }
 
   const media = message.media;
@@ -275,12 +278,26 @@ export function estimateBubbleHeight(message: HistoryMessage, metrics: MessageTe
   return height;
 }
 
+/** Not a bound: about what the bubble gets, for what may as well be wrong by a message. */
+export function guessBubbleHeight(message: HistoryMessage, metrics: MessageTextMetrics, inAlbum?: boolean, getWidgetHeight?: GetWidgetHeight) {
+  const FRAME = 20, SERVICE = 30;
+  if(message?._ !== 'message') {
+    return SERVICE;
+  }
+
+  const document = (message.media as MessageMedia.messageMediaDocument)?.document as Document.document;
+  const isSticker = document?.attributes?.some((attribute) => attribute._ === 'documentAttributeSticker');
+  return FRAME +
+    estimateBubbleHeight(message, metrics, inAlbum, getWidgetHeight, true) +
+    (isSticker ? mediaSizes.active.animatedSticker.height : 0);
+}
+
 export function getAlbumBubbleMessage(items: Message.message[]): Message.message {
   const caption = getGroupedText(items);
   return {...getMainGroupedMessage(items), message: caption?.message || '', entities: caption?.entities};
 }
 
-type GetHeight = (message: HistoryMessage, inAlbum: boolean) => number;
+export type GetHeight = (message: HistoryMessage, inAlbum: boolean) => number;
 
 const getGroupedId = (message: HistoryMessage) => (message as Message.message)?.grouped_id;
 

@@ -105,6 +105,29 @@ describe('the connections kept ready for an upload', () => {
     expect(closed).toHaveLength(4);
   });
 
+  test('are of no use to a download, which has its own; those are not kept', async() => {
+    const {apiManager, opened, closed} = await setup();
+    await apiManager.keepUploadReady();
+    await apiManager.prepareDownloads(DC_ID);
+    expect(opened).toHaveLength(6);
+
+    const downloads = opened.slice(3);
+    downloads[0].isOnline = true;
+    expect(await apiManager.getNetworker(DC_ID, {fileDownload: true})).toBe(downloads[0]);
+
+    await vi.advanceTimersByTimeAsync(DRAIN_TIME + 1);
+    expect(new Set(closed)).toEqual(new Set(downloads));
+  });
+
+  test('are not opened for a likely download from a DC with no key yet', async() => {
+    const {apiManager, opened} = await setup();
+    const auth = vi.fn();
+    (apiManager as any).authorizer = {auth};
+    await apiManager.prepareDownloads(4);
+    expect(opened).toHaveLength(0);
+    expect(auth).not.toHaveBeenCalled();
+  });
+
   test('is one once uploads go over HTTP, and the rest are let go', async() => {
     const {apiManager, opened, closed} = await setup();
     await apiManager.keepUploadReady();

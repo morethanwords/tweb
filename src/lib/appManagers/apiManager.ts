@@ -980,15 +980,29 @@ export class ApiManager extends ApiManagerMethods {
    */
   public async keepUploadReady() {
     this.uploadReadyUntil = Date.now() + UPLOAD_READY_TIME;
-    const dcId = await this.getBaseDcId();
+    return this.openNetworkers(await this.getBaseDcId(), 'upload');
+  }
+
+  /**
+   * Connects for downloads that are likely to start in a moment. Not kept: with nothing to download they close as after
+   * any other. Only where there is a key: the connection one is made over stays open until a request takes it
+   */
+  public async prepareDownloads(dcId: DcId) {
+    const accountData = await AccountController.get(this.getAccountNumber());
+    if(accountData[getPermAuthKeyFields(dcId).ak]) {
+      await this.openNetworkers(dcId, 'download');
+    }
+  }
+
+  private async openNetworkers(dcId: DcId, connectionType: ConnectionType) {
     for(;;) {
-      const transportType = this.getTransportType('upload');
-      if(this.getCachedNetworkers(dcId, 'upload', transportType).length >= this.getMaxNetworkers('upload', transportType)) {
+      const transportType = this.getTransportType(connectionType);
+      if(this.getCachedNetworkers(dcId, connectionType, transportType).length >= this.getMaxNetworkers(connectionType, transportType)) {
         return;
       }
 
       try {
-        await this.openNetworker(dcId, 'upload', transportType);
+        await this.openNetworker(dcId, connectionType, transportType);
       } catch(err) {
         return;
       }

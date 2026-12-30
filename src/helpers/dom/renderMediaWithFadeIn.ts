@@ -1,4 +1,5 @@
 import sequentialDom from '@helpers/sequentialDom';
+import isInDOM from '@helpers/dom/isInDOM';
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 
 const UNMOUNT_THUMBS = true;
@@ -33,9 +34,10 @@ export default function renderMediaWithFadeIn({
   const promise = renderImageFromUrlPromise(media, url, useRenderCache).then(() => {
     return sequentialDom.mutateElement(container, () => {
       aspecter?.append(media);
+      onRender?.();
 
-      if(needFadeIn) {
-        onRender?.();
+      // not mounted even by `onRender`, it will not be seen without the picture: there is nothing to fade in over
+      if(needFadeIn && isInDOM(container)) {
         fadeInElement.addEventListener('animationend', () => {
           sequentialDom.mutate(() => {
             fadeInElement.classList.remove('fade-in');
@@ -45,9 +47,9 @@ export default function renderMediaWithFadeIn({
           });
         }, {once: true});
       } else {
+        fadeInElement.classList.remove('fade-in');
         UNMOUNT_THUMBS && thumbImage?.remove();
         container.classList.add('no-background');
-        onRender?.();
         onRenderFinish?.();
       }
     });

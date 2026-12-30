@@ -27,6 +27,38 @@ test('loads out of sight only what it is told is near', async() => {
   expect(near.load).toHaveBeenCalledOnce();
 });
 
+test('loads what is on screen at once, though the queue is locked, and nothing else', async() => {
+  const queue = new LazyLoadQueue();
+  const seen = makeItem(), other = makeItem();
+  queue.lock();
+  queue.push(seen);
+  queue.push(other);
+
+  queue.loadNow(({div}) => div === seen.div);
+  expect(seen.load).toHaveBeenCalledOnce();
+  const [observer] = ManualIntersectionObserverMock.instances.slice(-1);
+  await vi.waitFor(() => expect(observer.targets.has(seen.div)).toBe(false));
+
+  await pause(20);
+  expect(other.load).not.toHaveBeenCalled();
+  queue.unlock();
+  queue.setAllSeen();
+  await vi.waitFor(() => expect(other.load).toHaveBeenCalledOnce());
+  expect(seen.load).toHaveBeenCalledOnce();
+});
+
+test('loads no more at once than the queue does, the rest when it is seen', async() => {
+  const queue = new LazyLoadQueue(2);
+  const items = [makeItem(), makeItem(), makeItem()];
+  items.forEach((item) => queue.push(item));
+
+  queue.loadNow(() => true);
+  expect(items.map(({load}) => load.mock.calls.length)).toEqual([1, 1, 0]);
+
+  queue.setAllSeen();
+  await vi.waitFor(() => expect(items[2].load).toHaveBeenCalledOnce());
+});
+
 test('does not load ahead for an owner that is gone', async() => {
   const queue = new LazyLoadQueue();
   const owner = getMiddleware();

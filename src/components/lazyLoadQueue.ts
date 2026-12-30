@@ -1,6 +1,7 @@
 import VisibilityIntersector, {OnVisibilityChangeItem} from '@components/visibilityIntersector';
 import findAndSpliceAll from '@helpers/array/findAndSpliceAll';
 import findAndSplice from '@helpers/array/findAndSplice';
+import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import LazyLoadQueueIntersector, {LazyLoadElement} from '@components/lazyLoadQueueIntersector';
 import useHeavyAnimationCheck, {getHeavyAnimationPromise} from '@hooks/useHeavyAnimationCheck';
 import WeakRefSet from '@helpers/weakRefSet';
@@ -71,6 +72,16 @@ export default class LazyLoadQueue extends LazyLoadQueueIntersector {
     el.wasSeen ??= false;
 
     return true;
+  }
+
+  /** What is known to be on screen before it is mounted, whatever locks the queue; what is over the limit stays in it */
+  public loadNow(filter: (item: LazyLoadElement) => boolean) {
+    this.purgeDead();
+    for(const item of this.queue.filter(filter)) {
+      if(this.inProcess.size >= this.parallelLimit) break;
+      indexOfAndSplice(this.queue, item);
+      this.processItem(item);
+    }
   }
 
   public setAllSeen(filter?: (item: LazyLoadElement) => boolean) {

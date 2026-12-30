@@ -52,7 +52,7 @@ import Modes from '@config/modes';
 import {SliceEnd} from '@helpers/slicedArray';
 import PeerTitle, {createPeerTitleElement} from '@components/peerTitle';
 import findUpClassName from '@helpers/dom/findUpClassName';
-import {countFirstScreen, estimateBubbleHeight, FirstScreenPlace, getAlbumBubbleMessage, getBubbleHeightAtLeast, GetWidgetHeight, joinHistories, keepFrom, keepRange, measureTextWidth, MessageTextMetrics} from '@components/chat/firstScreenHistory';
+import {countFirstScreen, estimateBubbleHeight, FirstScreenPlace, getAlbumBubbleMessage, getBubbleHeightAtLeast, GetHeight, GetWidgetHeight, guessBubbleHeight, joinHistories, keepFrom, keepRange, measureTextWidth, MessageTextMetrics} from '@components/chat/firstScreenHistory';
 import findUpTag from '@helpers/dom/findUpTag';
 import {hideToast, toastNew} from '@components/toast';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
@@ -188,6 +188,7 @@ import wrapCallBubble from '@components/wrappers/callBubble';
 import wrapUnsupportedMessagePlate from '@components/chat/bubbleParts/unsupportedMessagePlate';
 import {FullMid, isSameMessage, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
 import apiManagerProxy from '@lib/apiManagerProxy';
+import getPeerPhoto from '@appManagers/utils/peers/getPeerPhoto';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import addAnchorListener, {UNSAFE_ANCHOR_LINK_TYPES} from '@helpers/addAnchorListener';
 import {formatDaysDuration, formatMonthsDuration} from '@helpers/date';
@@ -483,6 +484,8 @@ type FirstScreen =
 
 type RenderSight = {
   isOutOfSight: (mid: number) => boolean,
+  /** most likely: `isOutOfSight` is told of a message only once it is certain, and leaves a few that are not to be seen */
+  isOnScreen?: (mid: number) => boolean,
   watch?: (mid: number, onOutOfSight: () => void) => () => void
 };
 
@@ -2964,17 +2967,25 @@ export default class ChatBubbles {
     const getWidgetHeight: GetWidgetHeight | undefined = isWidgetRenderingEnabled() ? (message, media) => {
       return getWidgetHeightAtLeast(media, this.getMessageWidgetKey(message, accountNumber), layout);
     } : undefined;
-    const getHeight = (message: Message.message | Message.messageService, inAlbum: boolean) => {
+    const withAlbum = (getHeight: GetHeight): GetHeight => (message, inAlbum) => {
       const groupedId = (message as Message.message).grouped_id;
       const album = inAlbum && groupedId ? apiManagerProxy.getMessagesByGroupedId(groupedId) : undefined;
-      if(album?.length) {
-        message = getAlbumBubbleMessage(album);
-      }
-
-      return textMetrics ? estimateBubbleHeight(message, textMetrics, inAlbum, getWidgetHeight) : getBubbleHeightAtLeast(message, inAlbum, getWidgetHeight);
+      return getHeight(album?.length ? getAlbumBubbleMessage(album) : message, inAlbum);
     };
 
-    return {items, messages, height, getHeight};
+    const getHeight = withAlbum((message, inAlbum) => {
+      return textMetrics ? estimateBubbleHeight(message, textMetrics, inAlbum, getWidgetHeight) : getBubbleHeightAtLeast(message, inAlbum, getWidgetHeight);
+    });
+
+    const {messagesTextSize} = this.chat.appSettings;
+    const likelyMetrics = textMetrics ?? {
+      font: messagesTextSize + 'px Roboto',
+      lineHeight: messagesTextSize * 1.3125,
+      lineWidth: Math.min(width, mediaSizes.active.regular.width)
+    };
+    const guessHeight = withAlbum((message, inAlbum) => guessBubbleHeight(message, likelyMetrics, inAlbum, getWidgetHeight));
+
+    return {items, messages, height, getHeight, guessHeight};
   }
 
   private getFirstScreen({chatType, peerId, savedPosition, followingUnread, readMaxId, isTarget, isJump, lastMsgFullMid}: {
@@ -3029,11 +3040,12 @@ export default class ChatBubbles {
     }
   }
 
-  private cutToFirstScreen(historyResult: LocalHistoryResult | {history: number[]}, firstScreen: FirstScreen): {
+  /** @param newestMid the last message of the chat, which is shown below the history and is not in it */
+  private cutToFirstScreen(historyResult: LocalHistoryResult | {history: number[]}, firstScreen: FirstScreen, newestMid?: number): {
     cut?: {beyond?: LocalHistoryResult | {history: number[]}, hasNewer: boolean, oldestMid: number},
     sight?: RenderSight & {dispose: () => void}
   } {
-    const {items, messages, height, getHeight} = this.measureFirstScreen(historyResult);
+    const {items, messages, height, getHeight, guessHeight} = this.measureFirstScreen(historyResult);
     const placed = height && items.length ? this.placeFirstScreen(messages, firstScreen, height) : undefined;
     if(!placed) {
       return {};
@@ -3042,7 +3054,16 @@ export default class ChatBubbles {
     const isEnd = (historyResult as LocalHistoryResult).isEnd || {};
     const count = (margin: number) => countFirstScreen(messages, placed.index, placed.place, height, margin, isEnd, getHeight);
     const getItemMid = (item: typeof items[number]) => typeof(item) === 'number' ? item : (item as MyMessage).mid!;
-    const sight = this.watchFirstScreenSight(items.map(getItemMid), () => count(0));
+    const mids = items.map(getItemMid);
+    const newest = placed.place === 'end' && newestMid && !mids.includes(newestMid) && this.chat.getMessage(newestMid);
+    const shown = newest ? [newest as Message.message, ...messages] : messages;
+    const paddings = this.chat.chatPaddingTop[0]() + this.chat.chatPaddingBottom[0]();
+    const likely = countFirstScreen(shown, placed.index, placed.place, height, -paddings, isEnd, guessHeight);
+    const onScreen = new Set(shown.slice(likely.newest, likely.oldest + 1).map((message) => message?.mid));
+    const sight = {
+      ...this.watchFirstScreenSight(mids, () => count(0)),
+      isOnScreen: (mid: number) => onScreen.has(mid)
+    };
 
     const first = count(this.scrollable.onScrollOffset);
     if(first.newest === 0 && first.oldest === items.length - 1) {
@@ -3105,9 +3126,10 @@ export default class ChatBubbles {
   private renderFirstScreen<T extends LocalHistoryResult | {history: number[]}>(
     historyResult: T,
     firstScreen: FirstScreen | undefined,
-    render: (historyResult: T, sight?: RenderSight) => Promise<void>
+    render: (historyResult: T, sight?: RenderSight) => Promise<void>,
+    newestMid?: number
   ) {
-    const {cut, sight} = firstScreen ? this.cutToFirstScreen(historyResult, firstScreen) : {};
+    const {cut, sight} = firstScreen ? this.cutToFirstScreen(historyResult, firstScreen, newestMid) : {};
     const promise = render(historyResult, sight);
     if(sight) promise.finally(sight.dispose).catch(noop);
     let restPromise: Promise<void> | undefined;
@@ -8465,6 +8487,10 @@ export default class ChatBubbles {
 
       const promise = originalPromise.then((r) => {
         if(!r || !realMiddleware()) return;
+        if(sight?.isOnScreen?.((message as MyMessage).mid!)) {
+          this.lazyLoadQueue.loadNow(({div, isPicture}) => !!isPicture && renderedBubble.contains(div));
+        }
+
         makeMediaPreviewsAccessible(renderedBubble);
         if(isAdPicture(renderedBubble)) {
           renderedBubble.querySelector('.webpage-preview .media-photo')?.setAttribute('aria-label', (message as Message.message).sponsoredMessage!.button_text);
@@ -15105,8 +15131,15 @@ export default class ChatBubbles {
 
     this.log('i vin brehnya', result, maxId, loadCount, backLimit);
 
+    const isUncachedFirstLoad = this.isFirstLoad && !result.cached;
+    if(isUncachedFirstLoad) {
+      // the media of a chat is mostly where its photo is, and connecting there takes longer than the history does
+      const dcId = getPeerPhoto(apiManagerProxy.getPeer(this.peerId))?.dc_id;
+      if(dcId) this.managers.apiManager.prepareDownloads(dcId);
+    }
+
     const isAdditionRender = !!additionalFullMids?.length;
-    const isFirstMessageRender = this.isFirstLoad && !result.cached && (isAdditionRender || loadCount > 0);
+    const isFirstMessageRender = isUncachedFirstLoad && (isAdditionRender || loadCount > 0);
     if(isAdditionRender && additionalFullMids) {
       resultPromise = result.result;
 
@@ -15121,14 +15154,15 @@ export default class ChatBubbles {
     const processResult = async(historyResult: Awaited<typeof result['result']>) => {
     };
 
+    const additionalMid = additionalFullMid && splitFullMid(additionalFullMid).mid;
     const sup = (historyResult: Awaited<typeof result['result']>, sight?: RenderSight) => {
       return getHeavyAnimationPromise().then(() => {
         return processResult(historyResult);
       }).then(() => {
         if(!listMiddleware()) throw PEER_CHANGED_ERROR;
 
-        if(!isAdditionRender && additionalFullMid) {
-          historyResult.history.unshift(splitFullMid(additionalFullMid).mid);
+        if(!isAdditionRender && additionalMid) {
+          historyResult.history.unshift(additionalMid);
         }
 
         // older messages only: below, the last of those mounted first would pass for the end of the history and have it all read
@@ -15138,7 +15172,7 @@ export default class ChatBubbles {
 
     let cut: ReturnType<ChatBubbles['cutToFirstScreen']>['cut'], restPromise: Promise<void> | undefined;
     const renderFirstScreen = (historyResult: Awaited<typeof result['result']>) => {
-      const rendered = this.renderFirstScreen(historyResult, firstScreen, sup);
+      const rendered = this.renderFirstScreen(historyResult, firstScreen, sup, additionalMid);
       cut = rendered.cut;
       restPromise = rendered.restPromise;
       return rendered.promise;

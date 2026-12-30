@@ -334,7 +334,10 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     loadThumbPromise = loadPromise = (await load()).render;
   } else {
     if(!lazyLoadQueue || !container) loadPromise = (await load()).render;
-    else lazyLoadQueue.push({div: container, middleware, load: () => load().then(({download}) => download)});
+    else {
+      const isPicture = !isDocument || (!!size && size.type !== THUMB_TYPE_FULL);
+      lazyLoadQueue.push({div: container, middleware, isPicture, load: () => load().then(({download}) => download)});
+    }
   }
 
   if(loadPromises && loadThumbPromise) {

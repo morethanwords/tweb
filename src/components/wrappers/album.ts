@@ -1,4 +1,5 @@
 import mediaSizes from '@helpers/mediaSizes';
+import noop from '@helpers/noop';
 import {Middleware} from '@helpers/middleware';
 import {ChatAutoDownloadSettings} from '@hooks/useAutoDownloadSettings';
 import {Document, Message, MessageMedia, Photo, PhotoSize} from '@layer';
@@ -9,7 +10,7 @@ import {AnimationItemGroup} from '@components/animationIntersector';
 import Chat from '@components/chat/chat';
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import prepareAlbum, {ALBUM_ITEM_SPACING, ALBUM_MIN_WIDTH, getAlbumMediaSize} from '@components/prepareAlbum';
-import wrapMediaSpoiler from '@components/wrappers/mediaSpoiler';
+import attachMediaSpoiler from '@components/wrappers/attachMediaSpoiler';
 import wrapPhoto from '@components/wrappers/photo';
 import wrapVideo from '@components/wrappers/video';
 
@@ -112,29 +113,16 @@ export default function wrapAlbum({messages, media, attachmentDiv, middleware, u
     }
 
     if(hasSpoiler) {
-      const promise = (thumbPromise || Promise.resolve()).then(async() => {
-        if(!middleware()) {
-          return;
-        }
-
+      const promise = attachMediaSpoiler(mediaDiv, middleware, thumbPromise.catch(noop).then(() => {
         const {width, height} = div.style;
-        const itemWidth = +width.slice(0, -1) / 100 * containerWidth;
-        const itemHeight = +height.slice(0, -1) / 100 * containerHeight;
-        const container = await wrapMediaSpoiler({
+        return {
           media,
           animationGroup: animationGroup ?? '',
-          middleware,
-          width: itemWidth,
-          height: itemHeight,
+          width: +width.slice(0, -1) / 100 * containerWidth,
+          height: +height.slice(0, -1) / 100 * containerHeight,
           sensitive
-        });
-
-        if(!middleware() || !container) {
-          return;
-        }
-
-        mediaDiv.append(container);
-      });
+        };
+      }));
 
       loadPromises?.push(promise);
     }

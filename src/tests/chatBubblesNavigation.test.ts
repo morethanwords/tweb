@@ -2030,3 +2030,49 @@ describe('chat loading skeleton integration', () => {
     expect(mountedInner.parentElement).toBe(scrollContainer);
   });
 });
+
+describe('what is taken for the first screen', () => {
+  const post = (mid: number, h: number) => ({
+    _: 'message',
+    pFlags: {},
+    mid,
+    message: '',
+    media: {
+      _: 'messageMediaPhoto',
+      pFlags: {},
+      photo: {_: 'photo', sizes: [{_: 'photoSize', type: 'x', w: 400, h, size: 1}]}
+    }
+  }) as unknown as Message.message;
+
+  function getOnScreen(posts: Message.message[], history: number[], newestMid?: number) {
+    const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+      scrollableSize: {width: 800, height: 900},
+      scrollable: {onScrollOffset: 300},
+      chat: {
+        peerId: 10,
+        managers: rootScope.managers,
+        chatPaddingTop: [() => 60],
+        chatPaddingBottom: [() => 60],
+        appSettings: {messagesTextSize: 16},
+        appState: {translatedPeers: {}},
+        peerTranslation: {enabled: () => false},
+        getMessage: (mid: number) => posts.find((post) => post.mid === mid)
+      }
+    });
+
+    const {sight} = harness.cutToFirstScreen({history}, {at: 'end'}, newestMid);
+    return posts.map(({mid}) => mid!).filter((mid) => sight.isOnScreen(mid));
+  }
+
+  // 780 px between the bars: two of 320 and the edge of a third
+  const posts = [5, 4, 3, 2, 1].map((mid) => post(mid, 300));
+
+  test('is the last message, which is not in the history, and what fits above it', () => {
+    expect(getOnScreen(posts, [4, 3, 2, 1], 5)).toEqual([5, 4, 3]);
+  });
+
+  test('counts the last message once when the history has it', () => {
+    expect(getOnScreen(posts, [5, 4, 3, 2, 1], 5)).toEqual([5, 4, 3]);
+    expect(getOnScreen(posts, [5, 4, 3, 2, 1])).toEqual([5, 4, 3]);
+  });
+});

@@ -5,6 +5,9 @@ import pause from '@helpers/schedulers/pause';
 import generateEmptyThumb from '@lib/storages/utils/thumbs/generateEmptyThumb';
 import '@helpers/peerIdPolyfill';
 import type {MyDocument} from '@appManagers/appDocsManager';
+import type {MyPhoto} from '@appManagers/appPhotosManager';
+import type {PhotoSize} from '@layer';
+import {THUMB_TYPE_FULL} from '@appManagers/constants';
 import type {ThumbCache} from '@lib/storages/thumbs';
 import type {LazyLoadElement} from '@components/lazyLoadQueueIntersector';
 import type LazyLoadQueue from '@components/lazyLoadQueue';
@@ -25,12 +28,14 @@ const mocks = vi.hoisted(() => {
 vi.mock('@lib/apiManagerProxy', () => ({default: mocks.apiManagerProxy}));
 vi.mock('@environment/videoSupport', async(importOriginal) => ({...await importOriginal<object>(), IS_WEBM_SUPPORTED: true}));
 
+let wrapPhoto: typeof import('@components/wrappers/photo').default;
 let wrapVideo: typeof import('@components/wrappers/video').default;
 let wrapSticker: typeof import('@components/wrappers/sticker').default;
 let downloadMediaURL: ReturnType<typeof vi.spyOn>;
 
 beforeAll(async() => {
   stubBrowserGlobals();
+  wrapPhoto = (await import('@components/wrappers/photo')).default;
   wrapVideo = (await import('@components/wrappers/video')).default;
   wrapSticker = (await import('@components/wrappers/sticker')).default;
   downloadMediaURL = vi.spyOn((await import('@lib/appDownloadManager')).default, 'downloadMediaURL');
@@ -105,6 +110,28 @@ describe('a GIF cached when its bubble was built', () => {
     await playsFrom(item.load(), 'blob:cached');
     expect(downloadMediaURL).not.toHaveBeenCalled();
   });
+});
+
+test('a photo and a thumb are queued as pictures, a GIF file and a video are not', async() => {
+  const {item: video} = await wrapCachedGif();
+  expect(video.isPicture).toBeFalsy();
+
+  mocks.state.cacheContext = generateEmptyThumb('full');
+  const photo = {_: 'photo', id: '3', sizes: [{_: 'photoSize', type: 'x', w: 320, h: 240, size: 1024}]} as MyPhoto;
+  const thumb = {_: 'photoSize', type: 'm', w: 320, h: 240, size: 1024} as const;
+  const gif = {_: 'document', id: '4', mime_type: 'image/gif', size: 1024 * 1024, type: 'gif', w: 320, h: 240, thumbs: [thumb]} as unknown as MyDocument;
+  const wrap = async(media: MyPhoto | MyDocument, size?: PhotoSize) => (await queueMedia((options) => wrapPhoto({
+    photo: media,
+    size,
+    boxWidth: 320,
+    boxHeight: 240,
+    ...options
+  }))).item.isPicture;
+  expect(await wrap(photo)).toBe(true);
+  expect(await wrap(gif, thumb)).toBe(true);
+  expect(await wrap(gif)).toBe(false);
+  // the blurred background of a narrow one is the whole file too
+  expect(await wrap(gif, {...thumb, type: THUMB_TYPE_FULL})).toBe(false);
 });
 
 test('a video is queued as heavy, read whole or as it plays, and a GIF is not', async() => {
