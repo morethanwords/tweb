@@ -73,6 +73,17 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
   const isDocument = photo._ === 'document';
   const isImageFromDocument = isDocument && !!photo.mime_type?.startsWith('image/') && !size;
   const isWebDoc = isWebDocument(photo);
+
+  function keepAspectRatio(element: HTMLElement, {size, isFit}: ReturnType<typeof setAttachmentSize>) {
+    if(!isFit || fillBox || message?._ !== 'message') return;
+    const media = message.media;
+    const isVideo = media?._ === 'messageMediaDocument' && photo._ === 'document' && (photo.type === 'video' || photo.type === 'gif');
+    if(media?._ !== 'messageMediaPhoto' && !isVideo) return;
+
+    element.classList.add('media-container-responsive');
+    element.style.aspectRatio = `${size.width} / ${size.height}`;
+  }
+
   if(
     !((photo as MyPhoto).sizes || (photo as MyDocument).thumbs) &&
     !isWebDoc &&
@@ -80,13 +91,14 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     !isWebFile
   ) {
     if(boxWidth && boxHeight && !size && isDocument && container) {
-      setAttachmentSize({
+      const set = setAttachmentSize({
         photo,
         element: container,
         boxWidth,
         boxHeight,
         message: message as Message.message
       });
+      keepAspectRatio(container, set);
     }
 
     return ret;
@@ -128,10 +140,8 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       container.style.width = boxWidth + 'px';
       container.style.height = boxHeight + 'px';
       isFit = false;
-    } else if(isFit && message?._ === 'message' && message.media?._ === 'messageMediaPhoto') {
-      container.classList.add('media-container-responsive');
-      container.style.aspectRatio = `${set.size.width} / ${set.size.height}`;
     }
+    keepAspectRatio(container, set);
     cacheContext = apiManagerProxy.getCacheContext(photo, size?.type);
 
     if(!isFit && !isWebDoc) {

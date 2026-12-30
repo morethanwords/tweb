@@ -2412,10 +2412,12 @@ describe('chat reactions poll', () => {
   });
 });
 
-test('a single photo keeps its proportions when the chat limits its width', async() => {
+test.each(['photo', 'video', 'gif'] as const)('a single %s keeps its proportions when the chat limits its width', async(type) => {
   const {default: wrapPhoto} = await import('@components/wrappers/photo');
-  const photo = referencePhoto('1', []);
-  const message = {_: 'message', message: '', media: {_: 'messageMediaPhoto', pFlags: {}, photo}} as Message.message;
+  const preview = referencePhoto('1', []);
+  const photo = type === 'photo' ? preview : {_: 'document', id: '1', type, w: 800, h: 600, thumbs: preview.sizes} as MyDocument;
+  const media = type === 'photo' ? {_: 'messageMediaPhoto', pFlags: {}, photo} : {_: 'messageMediaDocument', pFlags: {}, document: photo};
+  const message = {_: 'message', message: '', media} as Message.message;
   const container = document.createElement('div');
   container.className = 'attachment';
   vi.mocked(apiManagerProxy.getCacheContext).mockReturnValueOnce(generateEmptyThumb('x'));
@@ -2494,6 +2496,12 @@ describe('a video before its preview loads', () => {
     };
     return {bubble, attachment, message, harness, click, wrapped, doc};
   }
+
+  test.each(['video', 'gif'] as const)('a single %s keeps its proportions even without a preview', async(type) => {
+    const {attachment} = await makePreview({type, canAutoplay: false, onlyPreview: true});
+    expect(attachment.style.aspectRatio).toBe('480 / 270');
+    expect(attachment.classList).toContain('media-container-responsive');
+  });
 
   test.each(['ltr', 'rtl'])('opens the viewer from its empty attachment in %s', async(dir) => {
     document.documentElement.dir = dir;
