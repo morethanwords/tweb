@@ -6030,8 +6030,7 @@ export default class ChatInput {
     this.inputState.set({starsAmount});
     this.sendMenu?.setPeerParams({peerId: this.chat.peerId, isPaid: !!starsAmount});
 
-    // TODO: review this `|| true` WTF?
-    const params = await this.getPlaceholderParams(await this.chat?.canSend('send_plain') || true);
+    const params = await this.getPlaceholderParams();
     this.updateMessageInputPlaceholder(params);
   }
 

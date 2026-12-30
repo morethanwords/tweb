@@ -6,6 +6,7 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 const mocks = vi.hoisted(() => ({toastNew: vi.fn()}));
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
+vi.mock('@components/confirmationPopup', () => ({default: () => Promise.resolve()}));
 
 let createSolidTabState: typeof import('@components/sidebarRight/tabs/groupPermissions/sharedPermissions')['createSolidTabState'];
 let handleChannelsTooMuch: typeof import('@components/popups/channelsTooMuch')['handleChannelsTooMuch'];
@@ -43,5 +44,16 @@ test('a refused save is said in the tab\'s own words', async() => {
 test('a confirmation cancelled inside the save says nothing', async() => {
   await expect(open(() => Promise.reject(undefined)).save()).rejects.toBeUndefined();
   expect(mocks.toastNew).not.toHaveBeenCalled();
+  expect(tab.close).not.toHaveBeenCalled();
+});
+
+test('Save in the question on leaving saves, and the slider that asked closes the tab', async() => {
+  const save = vi.fn(() => Promise.resolve());
+  const state = createSolidTabState<{slowmode: number}>({tab, save});
+  state.setInitial({slowmode: 0});
+  state.set({slowmode: 30});
+  await vi.waitFor(() => expect(state.saveIcon().classList.contains('appear-zoom--active')).toBe(true));
+  await tab.isConfirmationNeededOnClose();
+  expect(save).toHaveBeenCalledOnce();
   expect(tab.close).not.toHaveBeenCalled();
 });

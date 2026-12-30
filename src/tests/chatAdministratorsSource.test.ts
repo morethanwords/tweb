@@ -155,7 +155,7 @@ describe('chat administrators source', () => {
     expect(open).toHaveBeenCalledWith(participant);
     expect(mocks.pickerOptions).toMatchObject({
       peerType: ['channelParticipants', 'custom'],
-      meAsSaved: false
+      exceptSelf: true
     });
 
     source.openPermissions({

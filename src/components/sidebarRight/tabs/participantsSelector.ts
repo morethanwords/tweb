@@ -25,5 +25,5 @@ export function createSelectorForTab(options: ConstructorParameters<typeof AppSe
 }
 
 export function createSelectorForParticipants(options: ConstructorParameters<typeof AppSelectPeers>[0]) {
-  return createSelectorForTab({...options, peerType: ['channelParticipants']});
+  return createSelectorForTab({...options, peerType: ['channelParticipants'], selfPresence: 'Online'});
 }

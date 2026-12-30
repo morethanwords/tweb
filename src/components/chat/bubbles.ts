@@ -5968,6 +5968,17 @@ export default class ChatBubbles {
       return;
     }
 
+    // * the line is told of before the page of history it stands in is here, and that page brings it too:
+    // * put up alone, it would take the page between itself and the posts below, and hold the view up there
+    if(
+      message._ === 'messageService' &&
+      message.action._ === 'messageActionChannelJoined' &&
+      !this.scrollable.loadedAll.top &&
+      !this.getRenderedHistory('asc', true).some((fullMid) => splitFullMid(fullMid).mid < message.mid!)
+    ) {
+      return;
+    }
+
     const groupedBubbleRender = this.renderGroupedItem(message);
     if(groupedBubbleRender === false) {
       return;

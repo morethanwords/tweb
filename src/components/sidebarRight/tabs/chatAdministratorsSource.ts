@@ -88,7 +88,7 @@ export default async function createChatAdministratorsSource(options: {
             isEnd: true
           };
         } : undefined,
-        meAsSaved: false,
+        exceptSelf: true,
         peerId,
         onSelect: async(chosen) => {
           const userId = chosen[0].peerId;

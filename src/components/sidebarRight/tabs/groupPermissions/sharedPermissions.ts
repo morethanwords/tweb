@@ -401,12 +401,11 @@ export const createSolidTabState = <StateStore extends object>({tab, save, getEr
     toggleDisability(saveIcon(), !valid() || saving());
   });
 
-  const initiateSaving = async() => {
+  const saveChanges = async() => {
     setSaving(true);
     try {
       await save();
       dispose();
-      tab.close();
     } catch(err) {
       setSaving(false);
       // * a confirmation cancelled inside `save` rejects with nothing
@@ -416,6 +415,11 @@ export const createSolidTabState = <StateStore extends object>({tab, save, getEr
 
       throw err;
     }
+  };
+
+  const initiateSaving = async() => {
+    await saveChanges();
+    tab.close();
   };
 
   const detach = attachClickEvent(saveIcon(), initiateSaving);
@@ -441,7 +445,8 @@ export const createSolidTabState = <StateStore extends object>({tab, save, getEr
         rejectWithReason: true
       });
 
-      await initiateSaving();
+      // * the slider closes the tab itself after this: closed here too, it would take the tab under it along
+      await saveChanges();
     } catch(_reason: any) {
       const reason: ConfirmationPopupRejectReason = _reason;
 

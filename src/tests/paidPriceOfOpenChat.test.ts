@@ -87,3 +87,16 @@ test.each([false, true])('the empty comment field shows the discussion group pri
   await input.setStarsAmount(undefined);
   expect(placeholder.textContent).toBe('Comment');
 });
+
+test('the field of who may not write says so once the price of the chat is known', async() => {
+  installLocalStrings();
+  const placeholder = new I18n.IntlElement({key: 'Message'}).element;
+  const input = makeLayoutComposer({
+    chat: layoutChat({peerId: (77).toPeerId(true), canSend: async(right: string) => right !== 'send_plain'}),
+    richMessageInput: {field: {placeholder}},
+    inputState: {set: vi.fn()},
+    placeholderParamsMiddlewareHelper: {clean: vi.fn()}
+  });
+  await input.setStarsAmount(undefined);
+  expect(placeholder.textContent).toBe('Text is not Allowed');
+});

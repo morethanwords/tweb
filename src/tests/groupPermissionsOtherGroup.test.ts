@@ -155,5 +155,6 @@ test('what was saved before a refusal is saved again when it is put back', async
   boostsSection.change(undefined);
   await save();
   expect(toggleSlowMode).toHaveBeenLastCalledWith(OPEN_ID, 0);
-  expect(tab.close).toHaveBeenCalled();
+  // * the slider that asked closes it
+  expect(tab.close).not.toHaveBeenCalled();
 });
