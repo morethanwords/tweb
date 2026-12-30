@@ -7335,10 +7335,14 @@ export default class ChatBubbles {
       } else {
         scrollable.setScrollPositionSilently(99999);
 
-        // A single unread message opens the chat at its end: one taller than the screen is read from its start, as in the other clients.
-        const unread = samePeer ? undefined : this.firstUnreadBubble;
-        if(unread?.parentElement && unread.getBoundingClientRect().top < this.chat.bubblesViewport.getBoundingClientRect().top) {
-          unread.classList.add('is-first-unread');
+        let unread = this.firstUnreadBubble;
+        // With one unread message the dialog can supply it before the page reaching the read cursor arrives.
+        if(!samePeer && !unread && readMaxId && chatType === ChatType.Chat && !this.chat.isMonoforum) {
+          const flags = this.chat.getMessage(topMessageFullMid)?.pFlags;
+          if(flags?.unread && !flags.out) unread = this.getBubble(topMessageFullMid);
+        }
+        if(!samePeer && unread?.parentElement && unread.getBoundingClientRect().top < this.chat.bubblesViewport.getBoundingClientRect().top) {
+          this.attachUnreadBubble(unread, this.firstUnreadFullMid || topMessageFullMid, true);
           void this.scrollToBubble(unread, 'start', FocusDirection.Static);
         }
       }
@@ -15561,12 +15565,15 @@ export default class ChatBubbles {
       return;
     }
 
+    this.attachUnreadBubble(bubble, firstUnreadFullMid, firstUnreadMid !== historyMaxId);
+  }
+
+  private attachUnreadBubble(bubble: HTMLElement, firstUnreadFullMid: FullMid, showDivider: boolean) {
     if(this.firstUnreadBubble && this.firstUnreadBubble !== bubble) {
       this.firstUnreadBubble.classList.remove('is-first-unread');
-      this.firstUnreadBubble = null;
     }
 
-    if(firstUnreadMid !== historyMaxId) {
+    if(showDivider) {
       this.unreadDelimiterFullMid = firstUnreadFullMid;
       bubble.classList.add('is-first-unread');
     }

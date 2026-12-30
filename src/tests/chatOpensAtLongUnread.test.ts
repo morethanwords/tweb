@@ -2,6 +2,8 @@
 import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock, makeMessageBubble} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
 import {ChatType} from '@components/chat/chatType';
+import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {FocusDirection} from '@helpers/fastSmoothScroll';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
@@ -16,9 +18,15 @@ beforeAll(async() => {
   ChatBubbles = (await loadChatBubbles()).bubbles.default;
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
-async function openWithSingleUnread(bubbleTop: number) {
+async function openWithSingleUnread(bubbleTop: number, readMaxId = TOP_MESSAGE - 1, out = false) {
+  const historyStorage = createHistoryStorage({type: 'history', peerId: PEER_ID});
+  historyStorage.history.unshift(TOP_MESSAGE);
+  historyStorage.readMaxId = readMaxId;
+  const fullMid = makeFullMid(PEER_ID, TOP_MESSAGE);
+  const message = {pFlags: {out, unread: !out}};
   const dialog = {_: 'dialog', pFlags: {}, top_message: TOP_MESSAGE, unread_count: 1};
   const bubble = makeMessageBubble(PEER_ID, TOP_MESSAGE);
+  if(out) bubble.classList.add('is-out');
   bubble.getBoundingClientRect = () => ({top: bubbleTop} as DOMRect);
   document.createElement('div').append(bubble);
   const bubblesViewport = document.createElement('div');
@@ -33,10 +41,12 @@ async function openWithSingleUnread(bubbleTop: number) {
       animationGroup: 'chat',
       bubblesViewport,
       appImManager: {getChatSavedPosition: noop, chats: []},
-      getHistoryStorage: () => ({maxId: TOP_MESSAGE}),
+      historyStorage,
+      getHistoryStorage: () => historyStorage,
       getHistoryMaxId: () => TOP_MESSAGE,
       getDialogOrTopic: async() => dialog,
-      getMessage: () => ({}),
+      getMessage: () => message,
+      getMessageByPeer: () => message,
       isPinnedMessagesNeeded: () => false,
       onChangePeer: async() => {},
       prepareFinishPeerChange: async() => noop,
@@ -46,7 +56,7 @@ async function openWithSingleUnread(bubbleTop: number) {
     managers: {
       appMessagesManager: {
         getDialogOnly: async() => dialog,
-        getReadMaxIdIfUnread: async() => TOP_MESSAGE - 1,
+        getReadMaxIdIfUnread: async() => readMaxId,
         markDialogUnread: noop,
         readHistory: noop
       },
@@ -61,8 +71,11 @@ async function openWithSingleUnread(bubbleTop: number) {
     chatInner: document.createElement('div'),
     container: document.createElement('div'),
     scrollable: {loadedAll: {bottom: true}, replaceChildren: noop, setScrollPositionSilently, updateThumb: noop, onScroll: noop},
+    bubbles: {[fullMid]: bubble},
+    getMiddleware: () => () => true,
+    getRenderedHistory: () => [fullMid],
     getHistory1: async(...args: any[]) => {
-      harness.firstUnreadBubble = bubble;
+      await harness.setUnreadDelimiter();
       args[6]?.();
       return {promise: Promise.resolve(), cached: true, waitPromise: Promise.resolve()};
     },
@@ -99,6 +112,18 @@ describe('a chat with a single unread message', () => {
     const {bubble, scrollToBubble} = await openWithSingleUnread(VIEWPORT_TOP - 300);
     expect(scrollToBubble).toHaveBeenCalledTimes(1);
     expect(scrollToBubble).toHaveBeenCalledWith(bubble, 'start', FocusDirection.Static);
+  });
+
+  test('only the last message is cached and its id does not follow the read cursor', async() => {
+    const {bubble, scrollToBubble} = await openWithSingleUnread(VIEWPORT_TOP - 300, 30);
+    expect(scrollToBubble).toHaveBeenCalledWith(bubble, 'start', FocusDirection.Static);
+    expect(bubble.classList.contains('is-first-unread')).toBe(true);
+  });
+
+  test('an outgoing message after the unread one is not the start of the unread messages', async() => {
+    const {bubble, scrollToBubble} = await openWithSingleUnread(VIEWPORT_TOP - 300, 30, true);
+    expect(scrollToBubble).not.toHaveBeenCalled();
+    expect(bubble.classList.contains('is-first-unread')).toBe(false);
   });
 
   test('that fits the screen: opens at its end', async() => {

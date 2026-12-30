@@ -42,6 +42,12 @@ describe('forum conversion: a topic-create update applies the new topic locally'
     };
   }
 
+  // An update from an unknown author is not applied.
+  function knownAuthor() {
+    getClient().managers.appUsersManager.saveApiUsers([{_: 'user', id: 1, access_hash: '0', first_name: 'User', pFlags: {}} as any]);
+    return {_: 'peerUser', user_id: 1};
+  }
+
   function fireTopicCreate(channelId: number, topicServerId: number, title: string, fields: object = {}) {
     const idsManager: any = getClient().managers.appMessagesIdsManager;
     getClient().managers.apiUpdatesManager.processLocalUpdate({
@@ -84,9 +90,7 @@ describe('forum conversion: a topic-create update applies the new topic locally'
     makeMegagroup(channelId, 'Forum', true);
     injectRootDialog(peerId, channelId);
 
-    // * an update by somebody not known here is not applied at all
-    getClient().managers.appUsersManager.saveApiUsers([{_: 'user', id: 1, access_hash: '0', first_name: 'User', pFlags: {}} as any]);
-    const from_id = {_: 'peerUser', user_id: 1};
+    const from_id = knownAuthor();
     const encodedTopicId = fireTopicCreate(channelId, 43, 'Topic', {from_id, pFlags: out ? {out} : {}});
 
     const {dialogsStorage} = getClient().managers;
@@ -95,6 +99,31 @@ describe('forum conversion: a topic-create update applies the new topic locally'
     expect(topic.unread_count).toBe(unread);
     expect(topic.read_inbox_max_id).toBe(out ? encodedTopicId : 0);
     expect(dialogsStorage.canManageTopic(topic)).toBe(my);
+  });
+
+  test('a new topic with a screenful of unread messages opens at the beginning', () => {
+    const channelId = 990000105;
+    const peerId = -channelId as PeerId;
+    makeMegagroup(channelId, 'Forum', true);
+    injectRootDialog(peerId, channelId);
+
+    const {appMessagesManager, apiUpdatesManager, dialogsStorage} = getClient().managers;
+    const from_id = knownAuthor();
+    const threadId = fireTopicCreate(channelId, 43, 'Topic', {from_id});
+    for(let id = 44; id <= 73; ++id) {
+      apiUpdatesManager.processLocalUpdate({
+        _: 'updateNewChannelMessage',
+        message: {
+          _: 'message', id, peer_id: {_: 'peerChannel', channel_id: channelId}, from_id,
+          date: 1700000000 + id, message: 'Reply ' + id, pFlags: {},
+          reply_to: {_: 'messageReplyHeader', reply_to_msg_id: 43, pFlags: {forum_topic: true}}
+        }
+      } as any);
+    }
+
+    expect(dialogsStorage.getForumTopic(peerId, threadId)?.unread_count).toBe(31);
+    expect(appMessagesManager.getInboxReadMaxId(peerId, threadId)).toBe(0);
+    expect(appMessagesManager.getReadMaxIdIfUnread(peerId, threadId)).toBe(threadId);
   });
 
   test('bug: topic-create arriving while the forum flag is still stale-false is still applied', () => {

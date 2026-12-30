@@ -6388,9 +6388,10 @@ export class AppMessagesManager extends AppManager {
     const dialog = threadId && this.appPeersManager.isMonoforum(peerId) ?
       this.monoforumDialogsStorage.getDialogByParentIfExists(peerId, threadId) :
       this.dialogsStorage.getAnyDialog(peerId, threadId) as Dialog | ForumTopic | undefined;
+    // Android opens a never-read topic at its root. Zero here would send the reader to the end.
+    const fromStart = dialog?.unread_count && !getServerMessageId(readMaxId) && (!threadId || isForumTopic(dialog));
     return getReadMaxIdIfUnread({
-      // * a chat never read is unread from its first message, as on Android; without the count it is a chat one is not in
-      readMaxId: !threadId && dialog?.unread_count && !getServerMessageId(readMaxId) ? readMaxId + 1 : readMaxId,
+      readMaxId: fromStart ? threadId || readMaxId + 1 : readMaxId,
       maxId,
       // * forwarded here without opening the chat, it reads none of the messages above it; one being sent is what the chat goes to
       topMessageOut: message?.pFlags?.out && (isTempId(maxId) || !dialog?.unread_count),
