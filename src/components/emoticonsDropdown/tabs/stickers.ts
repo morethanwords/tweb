@@ -376,9 +376,10 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       }),
 
       this.managers.appStickersManager.getAllStickers().then((res) => {
-        for(const set of (res as MessagesAllStickers.messagesAllStickers).sets) {
-          StickersTab.renderStickerSet(this, this.stickerRenderer, set, false);
-        }
+        // Each pack reads the panel width. Inserting one between reads forces layout for the next.
+        const {sets} = res as MessagesAllStickers.messagesAllStickers;
+        const categories = sets.map((set) => this.renderStickerSet(set));
+        categories.forEach((category) => this.positionCategory(category, false));
       })
     ];
 
@@ -399,7 +400,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       this.listenerSetter.add(rootScope)('stickers_installed', (set) => {
         // * a pack of custom emoji (the emoji tab's) or of masks is not among the stickers
         if(!this.categories[set.id] && getStickerSetType(set) === 'stickers') {
-          StickersTab.renderStickerSet(this, this.stickerRenderer, set, true);
+          this.positionCategory(this.renderStickerSet(set), true);
           this.repositionGroupSet();
           // installing the group's own set gives it a category of its own — the group one
           // beside it would be a duplicate
@@ -610,36 +611,29 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     });
   }
 
-  public static async renderStickerSet(
-    tab: EmoticonsTabC<any>,
-    stickerRenderer: SuperStickerRenderer,
-    set: StickerSet.stickerSet,
-    prepend?: boolean
-  ) {
-    const category = tab.createCategory({
+  private renderStickerSet(set: StickerSet.stickerSet) {
+    const category = this.createCategory({
       stickerSet: set,
       title: wrapEmojiText(set.title),
       styles: EmoticonsTabStyles.Stickers!
     });
     const {menuTabPadding} = category.elements;
 
-    const promise = tab.managers.appStickersManager.getStickerSet(getStickerSetInputById(set));
-    this.categoryAppendStickers(
-      tab,
-      stickerRenderer,
+    const promise = this.managers.appStickersManager.getStickerSet(getStickerSetInputById(set));
+    StickersTab.categoryAppendStickers(
+      this,
+      this.stickerRenderer,
       set.count,
       category,
       promise.then((stickerSet) => (stickerSet?.documents || []) as MyDocument[])
     );
 
-    if(prepend !== undefined) {
-      tab.positionCategory(category, prepend);
-    }
-
-    tab.renderStickerSetThumb({
+    this.renderStickerSetThumb({
       set,
       menuTabPadding,
       middleware: category.middlewareHelper.get()
     });
+
+    return category;
   }
 }

@@ -5,6 +5,7 @@ import GifsMasonry from '@components/gifsMasonry';
 import {putPreloader} from '@components/putPreloader';
 import {ReadingManagers} from '@lib/managers';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import whenDetached from '@helpers/dom/whenDetached';
 import EmoticonsTabC from '@components/emoticonsDropdown/tab';
 import safeAssign from '@helpers/object/safeAssign';
 import {i18n} from '@lib/langPack';
@@ -88,6 +89,8 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
 
         onCleanup(() => {
           this.scrollable.onAdditionalScroll = old;
+          // detach() removes playing videos, so keep them until the outgoing results finish fading.
+          whenDetached(container, () => masonry.detach());
         });
 
         return container;
