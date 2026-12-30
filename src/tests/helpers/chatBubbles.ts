@@ -147,7 +147,7 @@ export function makeRenderState() {
     updateLocalOnEdit: new Map(),
     solidMessageBodies: new Map(),
     pendingSolidMessageBodyLayouts: new Set(),
-    laidOutSolidMessageBodies: new WeakSet(),
+    laidOutSolidMessageBodies: new WeakMap(),
     messageLinkPolicyStates: new Set(),
     hiddenLinksPendingBubbles: new Set(),
     spoilerOverlayPromises: new WeakMap(),

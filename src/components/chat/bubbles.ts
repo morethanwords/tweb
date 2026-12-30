@@ -956,7 +956,7 @@ export default class ChatBubbles {
     this.floatingSeparatorsContainer?.classList.toggle('is-scrolling', scrolling);
   }
 
-  private laidOutSolidMessageBodies = new WeakSet<SolidMessageBodyEntry>();
+  private laidOutSolidMessageBodies = new WeakMap<SolidMessageBodyEntry, boolean>();
   private solidMessageBodyLayoutFrame?: {win: Window, id: number};
   private solidMessageBodyFollow?: object;
   private spoilerOverlayPromises = new WeakMap<HTMLElement, Promise<void>>();
@@ -9178,13 +9178,14 @@ export default class ChatBubbles {
       this.pendingSolidMessageBodyLayouts.clear();
       entries.forEach((entry) => {
         if(!this.isSolidMessageBodyRegistered(entry.bubble, entry)) return;
-        if(hasMessageTextSpoilers(entry.controller.getSnapshot().message)) entry.ensureSpoilers?.();
+        const {message, phase} = entry.controller.getSnapshot();
+        if(hasMessageTextSpoilers(message)) entry.ensureSpoilers?.();
         entry.updateSpoilers?.();
-        if(!this.laidOutSolidMessageBodies.has(entry) && entry.controller.getSnapshot().phase === 'streaming') {
+        if(!this.laidOutSolidMessageBodies.has(entry) && phase === 'streaming') {
           noteGrowth(container, entry.bubble);
         }
 
-        this.laidOutSolidMessageBodies.add(entry);
+        this.laidOutSolidMessageBodies.set(entry, phase !== 'final');
       });
     });
     this.solidMessageBodyLayoutFrame = {win, id};
@@ -9203,9 +9204,12 @@ export default class ChatBubbles {
 
     let grown: HTMLElement | undefined;
     for(const entry of this.pendingSolidMessageBodyLayouts) {
+      // The first final layout can add the last line of a stream. ScrollSaver owns ordinary edits.
+      const wasStreaming = this.laidOutSolidMessageBodies.get(entry);
       if(
-        this.laidOutSolidMessageBodies.has(entry) &&
+        wasStreaming !== undefined &&
         this.isSolidMessageBodyRegistered(entry.bubble, entry) &&
+        (wasStreaming || entry.controller.getSnapshot().phase !== 'final') &&
         (!grown || grown.compareDocumentPosition(entry.bubble) & Node.DOCUMENT_POSITION_FOLLOWING)
       ) {
         grown = entry.bubble;
