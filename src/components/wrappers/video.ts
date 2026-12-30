@@ -1,6 +1,6 @@
 import {IS_SAFARI} from '@environment/userAgent';
 import {IS_H265_SUPPORTED} from '@environment/videoSupport';
-import {animateSingle} from '@helpers/animation';
+import {animateSingle, cancelAnimationByKey} from '@helpers/animation';
 import deferredPromise from '@helpers/cancellablePromise';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -358,6 +358,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       listenerSetter.add(globalVideo)('timeupdate', throttledTimeUpdate);
       listenerSetter.add(globalVideo)('pause', onPaused);
       listenerSetter.add(globalVideo)('ended', onEnded);
+      listenerSetter.addCleanup(() => cancelAnimationByKey(canvas));
       middleware.onClean(onCanvasRestored([canvas], drawIfPaused));
       // * the video is the player's and outlives this row while it plays (the chat opened again, the bubble
       // * scrolled out and back), in the player's container all the while: `clear` never sees it out of the
@@ -387,6 +388,10 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
             }
           }
 
+          // With autoplay off there is no preview loader to release the player's deferred download.
+          if(!preloader && !globalVideo.src && message.peerId !== undefined && message.mid !== undefined) {
+            appMediaPlaybackController.resolveWaitingForLoadMedia(message.peerId, message.mid, message.pFlags.is_scheduled, undefined, globalVideo);
+          }
           playOrReload(globalVideo);
         } else {
           globalVideo.pause();

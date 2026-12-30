@@ -131,6 +131,47 @@ test.each([
   expect(row.classList.contains('cursor-pointer')).toBe(!clickable);
 });
 
+async function roundTranscript(ready = true) {
+  const {default: wrapDocument} = await import('@components/wrappers/document');
+  const {message} = fileInMessage({
+    _: 'document', type: 'round', id: '42', duration: 30, size: 123000, mime_type: 'video/mp4',
+    attributes: [{_: 'documentAttributeVideo', duration: 30, w: 240, h: 240, pFlags: {round_message: true}}]
+  });
+  const owner = getMiddleware();
+  onTestFinished(() => owner.destroy());
+  const video = document.createElement('video');
+  if(ready) video.src = 'blob:ready';
+  const row = await wrapDocument({message, middleware: owner.get(), globalMedia: video, shouldWrapAsVoice: true});
+  document.body.append(row);
+  return {owner, video, row};
+}
+
+test('a round transcript only requests the shared video on a press', async() => {
+  const {default: downloads} = await import('@lib/appDownloadManager');
+  const {default: controller} = await import('@components/appMediaPlaybackController');
+  onTestFinished(() => controller.willBePlayed(undefined));
+  vi.spyOn(controller, 'setSearchContext').mockReturnValue(false);
+  const request = vi.mocked(downloads.downloadMediaURL).mockClear().mockReturnValue(deferredPromise<string>());
+  const {row, video} = await roundTranscript(false);
+  vi.spyOn(video, 'play').mockResolvedValue(undefined);
+  expect(request).not.toHaveBeenCalled();
+  row.querySelector<HTMLElement>('.audio-toggle')!.click();
+  expect(request).toHaveBeenCalledOnce();
+  expect(controller.willBePlayedMedia).toBe(video);
+});
+
+test('returning to the tab skips the progress bar of a closed round transcript', async() => {
+  const {owner, video, row} = await roundTranscript();
+  const seek = row.querySelector<HTMLInputElement>('.progress-line__seek')!;
+  video.currentTime = 8;
+  video.dispatchEvent(new Event('play'));
+  expect(seek.valueAsNumber).toBe(8);
+  owner.destroy();
+  video.currentTime = 12;
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(seek.valueAsNumber).toBe(8);
+});
+
 test('dragging a voice message keeps seeking outside the waveform until release', async() => {
   const {audio, message, middleware, owner} = await recording('voice');
   const {default: createAudioElement} = await import('@components/audio');

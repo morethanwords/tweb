@@ -4,18 +4,14 @@ import {getMiddleware} from '@helpers/middleware';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {constructPlaybackController} from '@/tests/helpers/playbackController';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import {getAnimationInstance} from '@helpers/animation';
+import deferredPromise from '@helpers/cancellablePromise';
 import '@helpers/peerIdPolyfill';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {Message} from '@layer';
 
-vi.mock('@helpers/animation', async(importOriginal) => ({
-  ...(await importOriginal<typeof import('@helpers/animation')>()),
-  animateSingle: vi.fn()
-}));
-
 let wrapVideo: typeof import('@components/wrappers/video').default;
 let controller: typeof import('@components/appMediaPlaybackController').default;
-let animateSingle: ReturnType<typeof vi.fn>;
 
 const PEER_ID = 1000001 as PeerId;
 
@@ -47,7 +43,6 @@ beforeAll(async() => {
   await loadChatBubbles();
   wrapVideo = (await import('@components/wrappers/video')).default;
   controller = (await import('@components/appMediaPlaybackController')).default;
-  animateSingle = (await import('@helpers/animation')).animateSingle as any;
   constructPlaybackController(controller, async(id: DocId) => ({id, type: 'round'}));
   registerHotReloadGuard({appImManager: {chat: {}}} as any);
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
@@ -89,17 +84,39 @@ test('a round\'s row that went no longer draws the video it played', async() => 
   controller.setTargets({peerId: PEER_ID, mid: message.mid!}, [], []);
   first.globalVideo().dispatchEvent(new Event('play'));
   expect(controller.getPlayingMedia()).toBe(first.globalVideo());
-  expect(animateSingle).toHaveBeenCalledWith(expect.any(Function), first.canvas);
+  expect(getAnimationInstance(first.canvas)).toBeDefined();
 
   first.row.destroy();
   const second = await renderRound(message);
   expect(second.globalVideo()).toBe(first.globalVideo());
+  expect(getAnimationInstance(first.canvas)).toBeUndefined();
 
-  animateSingle.mockClear();
   second.globalVideo().dispatchEvent(new Event('pause'));
   second.globalVideo().dispatchEvent(new Event('play'));
 
-  expect(animateSingle.mock.calls.map(([, canvas]) => canvas)).toEqual([second.canvas]);
+  expect(getAnimationInstance(first.canvas)).toBeUndefined();
+  expect(getAnimationInstance(second.canvas)).toBeDefined();
+  second.row.destroy();
+});
+
+test('a press loads a round even with both automatic downloads and autoplay off', async() => {
+  const {default: downloads} = await import('@lib/appDownloadManager');
+  const request = vi.spyOn(downloads, 'downloadMediaURL').mockReturnValue(deferredPromise<string>());
+  const {getCacheContext} = (await import('@lib/apiManagerProxy')).default as any;
+  getCacheContext.mockImplementation((media?: MyDocument) => media?._ === 'document' ? {} : undefined);
+  const {row, canvas, globalVideo} = await renderRound(roundMessage(), {onlyPreview: false, canAutoplay: false});
+  try {
+    const play = vi.spyOn(globalVideo(), 'play').mockResolvedValue(undefined);
+    expect(request).not.toHaveBeenCalled();
+    simulateClickEvent(canvas!);
+    await Promise.resolve();
+    expect(play).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith({media: expect.objectContaining({type: 'round'})});
+  } finally {
+    row.destroy();
+    getCacheContext.mockReset();
+    request.mockRestore();
+  }
 });
 
 test.each([

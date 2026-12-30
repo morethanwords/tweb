@@ -364,6 +364,7 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
 
     return () => {
       ticker?.stop();
+      progressLine?.cleanup();
       progress?.remove();
       progress = null;
       audio = null;
@@ -845,7 +846,8 @@ export default async function createAudioElement(options: AudioElementOptions): 
   }
 
   if(!isOutgoing) {
-    const autoDownload = doc.type !== 'audio';
+    // The round's bubble owns automatic loading. Its hidden transcript shares the same video.
+    const autoDownload = doc.type !== 'audio' && !options.globalMedia;
     onLoad?.(autoDownload);
 
     const r = load = (shouldPlay: boolean, controlledAutoplay?: boolean) => {
