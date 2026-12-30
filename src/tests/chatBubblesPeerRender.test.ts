@@ -449,7 +449,7 @@ describe('the forward button beside a channel post', () => {
   const SENDING = {pFlags: {is_outgoing: true}} as Partial<Message.message>;
   const FAILED = {...SENDING, error: {type: 'UNKNOWN'}} as Partial<Message.message>;
 
-  async function renderPost(changes?: Partial<Message.message>, type = ChatType.Chat) {
+  async function renderPost(changes?: Partial<Message.message>, type = ChatType.Chat, sent?: Message.message) {
     const message = makePost(changes);
     const bubble = makeMessageBubble(PEER_ID, message.mid!);
     const chat: any = {
@@ -463,11 +463,12 @@ describe('the forward button beside a channel post', () => {
       canSend: () => false,
       canChooseTheme: () => false,
       getPostAuthor: (): undefined => undefined,
-      getMessageByPeer: (): undefined => undefined,
+      getMessageByPeer: () => sent,
       appImManager: {customEmojiSize: undefined},
       getMessage: (): undefined => undefined
     };
-    await makeRenderMessageHarness(ChatBubbles, chat, {onSolidMessageBodyLayout: () => {}})
+    const changedMids = new Map(sent && [[message.mid!, sent.mid!]]);
+    await makeRenderMessageHarness(ChatBubbles, chat, {onSolidMessageBodyLayout: () => {}, changedMids})
     .renderMessage({message, bubble, middleware: getMiddleware().get()});
     return bubble;
   }
@@ -480,6 +481,11 @@ describe('the forward button beside a channel post', () => {
     const sending = await renderPost(SENDING);
     expect(sending.querySelector('.forward')).not.toBeNull();
     expect(sending.classList.contains('is-outgoing')).toBe(true);
+  });
+
+  test('a post the server took while it was being drawn is not left as one being sent', async() => {
+    const post = await renderPost({...SENDING, mid: 7.0001}, ChatType.Chat, makePost({mid: 8, id: 8}));
+    expect(post.classList.contains('is-outgoing')).toBe(false);
   });
 
   test.each([

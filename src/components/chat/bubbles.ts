@@ -10525,8 +10525,7 @@ export default class ChatBubbles {
       ownsTime: boolean
     ) => {
       // sent while its bubble was being built: `message_sent` found no body to hand the id to, and a body under a temporary id is never translated
-      const sentMid = this.changedMids.get(currentMessage.mid!);
-      if(sentMid !== undefined) currentMessage = this.getMessageAsItIsNow(currentMessage, sentMid) as Message.message;
+      currentMessage = (this.getSentWhileDrawn(currentMessage) ?? currentMessage) as Message.message;
       const holder: {entry?: SolidMessageBodyEntry} = {};
       const controller = createSolidMessageBody(
         element,
@@ -10824,7 +10823,7 @@ export default class ChatBubbles {
     context.isOutgoing = !previewOnly && !!message.pFlags.is_outgoing;
     const sensitive = (this.chat.type === ChatType.News ? isPeerSensitive(chatPeerId) : this.chat.isSensitive) || isMessageSensitive(message);
 
-    if(context.isOutgoing && !message.error) {
+    if(context.isOutgoing && !message.error && !this.getSentWhileDrawn(message)) {
       bubble.classList.add('is-outgoing');
       if((message as Message.message).reactions) {
         bubble.dataset.ignoreReactions = '1';

@@ -2,7 +2,7 @@ import type {MessageMedia} from '@layer';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyMessage} from '@appManagers/appMessagesManager';
 import type {AppManagers} from '@lib/managers';
-import getDocumentFromMessage from '@appManagers/utils/messages/getDocumentFromMessage';
+import getOwnDocumentFromMessage from '@appManagers/utils/messages/getOwnDocumentFromMessage';
 import {toastNew} from '@components/toast';
 import toastError from '@components/toastError';
 
@@ -16,7 +16,7 @@ export function getRingtoneDocument(message: MyMessage | undefined, noForwards?:
     return;
   }
 
-  return getDocumentFromMessage(message, ['audio', 'voice']);
+  return getOwnDocumentFromMessage(message, ['audio', 'voice']);
 }
 
 export async function saveRingtone(managers: AppManagers, docId: DocId) {

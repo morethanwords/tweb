@@ -1,8 +1,7 @@
-import {Message, MessageMedia} from '@layer';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyMessage} from '@appManagers/appMessagesManager';
 import canSaveMessageMedia from '@appManagers/utils/messages/canSaveMessageMedia';
-import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
+import getOwnDocumentFromMessage from '@appManagers/utils/messages/getOwnDocumentFromMessage';
 import rootScope from '@lib/rootScope';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
@@ -28,13 +27,7 @@ export function getSavedMusicDocument(message: MyMessage, noForwards?: boolean):
     return;
   }
 
-  const media = (message as Message.message).media as MessageMedia.messageMediaDocument;
-  if(media?._ !== 'messageMediaDocument') {
-    return;
-  }
-
-  const doc = getMediaFromMessage(message, true) as MyDocument;
-  return doc?._ === 'document' && doc.type === 'audio' ? doc : undefined;
+  return getOwnDocumentFromMessage(message, ['audio']);
 }
 
 export async function addToProfileMusic(docId: DocId) {
