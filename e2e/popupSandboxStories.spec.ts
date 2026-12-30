@@ -491,6 +491,9 @@ test.describe('story viewers and stealth clock', () => {
 });
 
 test.describe('story views polling', () => {
+  // page.clock is installed for a whole context, once
+  test.use({freshContext: true});
+
   async function openOwnStories(page: Page, refuseFirst: boolean) {
     await preparePopupSandbox(page, true);
     await page.clock.install();
