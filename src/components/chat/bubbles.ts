@@ -1024,7 +1024,7 @@ export default class ChatBubbles {
   private emptyPlaceholderBubble?: HTMLElement;
 
   private viewsMids: Set<FullMid> = new Set();
-  private sendViewCountersDebounced: () => Promise<void>;
+  private scheduleViewCounters: ReturnType<typeof throttleWith<VoidFunction>>;
 
   private readMetricsTracker: ReadMetricsTracker;
   private readMetricsBubbles: Map<HTMLElement, number> = new Map();
@@ -2768,7 +2768,7 @@ export default class ChatBubbles {
 
     this.observer = new SuperIntersectionObserver({root: this.scrollable.container});
 
-    this.sendViewCountersDebounced = debounce(() => {
+    this.scheduleViewCounters = throttleWith((send: VoidFunction) => setTimeout(send, 1000), () => {
       const fullMids = [...this.viewsMids];
       this.viewsMids.clear();
 
@@ -2786,7 +2786,7 @@ export default class ChatBubbles {
       byPeers.forEach((mids, peerId) => {
         this.managers.appMessagesManager.incrementMessageViews(peerId, mids);
       });
-    }, 1000, false, true);
+    });
 
     this.setupReadMetrics();
     this.setupFeedPlays();
@@ -3359,7 +3359,7 @@ export default class ChatBubbles {
     }
 
     this.viewsMids.add(fullMid);
-    this.sendViewCountersDebounced();
+    this.scheduleViewCounters();
   }
 
   private guestChatHintShown = false;
@@ -5576,10 +5576,7 @@ export default class ChatBubbles {
     scrollSaver?.save();
 
     this.bubbleGroups.removeAndUnmountBubble(bubble, deferredGroups);
-    if(this.observer) {
-      this.unobserveBubble(bubble);
-      if(fullMid) this.viewsMids.delete(fullMid);
-    }
+    this.unobserveBubble(bubble);
 
     bubble.timeAppenders = bubble.timeSpan = undefined;
 
@@ -6601,6 +6598,7 @@ export default class ChatBubbles {
       this.readContentPromise = undefined;
 
       this.viewsMids.clear();
+      this.scheduleViewCounters.clear();
     }
 
     this.middlewareHelper.clean();
