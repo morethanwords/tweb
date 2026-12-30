@@ -355,6 +355,7 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
   let target = element;
   let peek: ReturnType<typeof createMediaPeek>;
   let shown: Entry;
+  let heldSticker = false;
   let lockedGroups = false;
   const previousGroup = animationIntersector.getOnlyOnePlayableGroup();
   let releaseSingleMedia: ReturnType<typeof appMediaPlaybackController['setSingleMedia']>;
@@ -392,6 +393,8 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
   };
 
   const open = async() => {
+    // A sticker can be sent by id before either the document lookup or the first frame is ready.
+    heldSticker = !!target.dataset.docId && target.classList.contains('media-sticker-wrapper');
     const resolved = await resolve(target, gesture);
     if(!resolved) {
       return;
@@ -503,7 +506,7 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
     isBusy = false;
   };
 
-  const onRelease = () => {
+  const onRelease = (e?: MouseEvent) => {
     if(!gesture()) {
       return;
     }
@@ -515,12 +518,14 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
     listenerSetter.removeAll();
     activeDocument.body.classList.remove('no-select');
 
+    if(shown || (heldSticker && e?.button === 0 && target.contains(e.target as Node))) {
+      swallowNextClick(activeWindow);
+    }
+
     if(!shown) {
       finish();
       return;
     }
-
-    swallowNextClick(activeWindow);
 
     shown.setOrigin(shown.originElement.isConnected ? getEntryOrigin(shown, {closing: true}) : undefined);
 
@@ -549,7 +554,7 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
   preListenerSetter.add(activeDocument)('mousemove', onPreMove);
   listenerSetter.add(activeDocument)('mouseup', onRelease, {capture: true});
   listenerSetter.add(activeDocument)('dragstart', onDragStart, {capture: true});
-  listenerSetter.add(activeWindow)('blur', onRelease);
+  listenerSetter.add(activeWindow)('blur', () => onRelease());
 }
 
 export default function attachMediaPeekListeners(options: MediaPeekOptions) {
