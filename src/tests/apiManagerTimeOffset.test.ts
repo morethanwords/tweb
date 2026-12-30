@@ -1,8 +1,6 @@
 
 import {storage, clearStorage} from '@/tests/helpers/sessionStorageFake';
-
-vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => false, resolveDeferred: () => {}}}));
-
+import '@/tests/mocks/noPasscode';
 import makeError from '@helpers/makeError';
 import makeAccountApiManager from '@/tests/helpers/accountApiManager';
 

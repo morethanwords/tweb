@@ -52,7 +52,7 @@ function openOverDraft(message = 'words', chatFields: object = {}, managers: obj
   host.chat = chat;
   const syncDraft = vi.fn();
   PopupElement.MANAGERS = {
-    apiManager: {getLimit: () => Promise.resolve(1024)},
+    apiManager: {getLimit: () => Promise.resolve(1024), keepUploadReady: noop},
     appDraftsManager: {syncDraft},
     ...managers
   } as any;
@@ -162,7 +162,7 @@ describe.each(leaves)('a media popup whose chat is %s under it', (_how, leave) =
   test('takes nothing from the chat shown now, gone while it set itself up', async() => {
     const limit = deferred<number>();
     const getLimit = vi.fn(() => limit.promise);
-    const {host, chat, syncDraft, open} = openOverDraft('other chat', {}, {apiManager: {getLimit}});
+    const {host, chat, syncDraft, open} = openOverDraft('other chat', {}, {apiManager: {getLimit, keepUploadReady: noop}});
     open();
     await vi.waitFor(() => expect(getLimit).toHaveBeenCalled());
     leave(chat);
@@ -252,7 +252,7 @@ test.each([
     showLimitPopup.mockClear();
   };
   const getLimit = vi.fn(() => new Promise<number>(() => {}));
-  PopupElement.MANAGERS = {apiManager: {getLimit}} as any;
+  PopupElement.MANAGERS = {apiManager: {getLimit, keepUploadReady: noop}} as any;
   const chat = {peerId: 1, middlewareHelper: getMiddleware(), input: {holdDictationForHandOff: () => noop}, starsAmount: 0, getMessageSendingParams: () => ({peerId: 1})} as any;
   showLimitPopup.mockClear();
 

@@ -51,18 +51,25 @@ test('a draft goes over to the other session, and is gone once sent from there',
   await expect(composer(first)).toHaveText('');
 });
 
-test('a photo with a caption reaches the other one', async({simWorld}) => {
+test('a photo with a caption reaches the other one, over the connections opened with its popup', async({simWorld}) => {
   const world = await simWorld({users: USERS, messages: [{from: 'bob', to: 'me', text: 'Show me'}]});
   const [me, bob] = await Promise.all([openIn(world, 'Bob'), openIn(world, 'Me', 'bob')]);
+  const uploads = () => world.dc.connectionsOf('upload');
+  expect(uploads()).toHaveLength(0);
   const chooser = me.waitForEvent('filechooser');
   await me.locator('.chat.active .attach-file').click();
   await me.locator('.btn-menu.active .btn-menu-item', {hasText: 'Photo or Video'}).click();
   await (await chooser).setFiles('public/assets/img/android-chrome-512x512.png');
   const popup = me.locator('.popup.active');
   await composer(me, '.popup.active').fill('Here');
+  await expect.poll(() => uploads().length).toBe(3);
+  const ready = uploads();
   await popup.getByRole('button', {name: /^send/i}).first().click();
   await expect(bubble(bob, 'Here').locator('.attachment img.media-photo').last()).toBeVisible();
   await expect.poll(() => bubble(bob, 'Here').locator('img.media-photo').last().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(100);
+  const parts = world.dc.calls.filter(({method}) => method === 'upload.saveFilePart');
+  expect(parts.length).toBeGreaterThan(0);
+  expect(parts.every(({connection}) => ready.includes(connection))).toBe(true);
 });
 
 test('what is pinned in a group is shown to its members until it is unpinned', async({simWorld}) => {

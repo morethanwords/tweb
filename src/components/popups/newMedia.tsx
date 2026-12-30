@@ -128,6 +128,7 @@ import reorderIndexes from '@helpers/array/reorderIndexes';
 import putInOrder from '@helpers/array/putInOrder';
 import filterUnique from '@helpers/array/filterUnique';
 import {STANDARD_TRANSITION_EASING, STANDARD_TRANSITION_IN_TIME} from '@helpers/standardTransition';
+import createVisibleWindowInterval from '@helpers/visibleWindowInterval';
 
 type SendFileParams = Omit<SendFileDetails, 'file'> & {
   file: File | MyDocument,
@@ -183,6 +184,7 @@ export type NewMediaPopupHandle = {
 let currentPopup: NewMediaPopupHandle | undefined;
 const MAX_WIDTH = 400 - 16;
 const ALBUM_SPACING = 2;
+const KEEP_UPLOAD_READY_INTERVAL = 5000;
 
 const MEDIA_ITEM_SELECTOR = '.popup-item-media';
 const ITEM_MOVE_TIMING: KeyframeAnimationOptions = {duration: STANDARD_TRANSITION_IN_TIME, easing: STANDARD_TRANSITION_EASING};
@@ -3547,6 +3549,15 @@ export default function showNewMediaPopup(
       actionsMenuListenerSetter.removeAll();
       staleSpoilersObserver?.disconnect();
     });
+
+    // * a GIF of the server's own has nothing to upload
+    if(!gifDocument) {
+      const keepUploadReady = () => void context.managers.apiManager.keepUploadReady();
+      const interval = createVisibleWindowInterval(keepUploadReady, KEEP_UPLOAD_READY_INTERVAL, (win) => win && keepUploadReady());
+      keepUploadReady();
+      interval.start();
+      onCleanup(interval.stop);
+    }
 
     onMount(() => {
       construct().catch((err) => {

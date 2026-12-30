@@ -71,7 +71,7 @@ export class SimDc {
   /** How many connections were taken and packets refused with bad_server_salt: that a fault has worked is seen by them */
   public counts = {connections: 0, badSalts: 0};
   /** Every method called, in order */
-  public calls: {method: string, params: Params, userId: number}[] = [];
+  public calls: {method: string, params: Params, userId: number, connection: Connection}[] = [];
   public port: number;
   private http: Server;
   private keys = new Map<string, AuthKey>();
@@ -125,6 +125,11 @@ export class SimDc {
 
   public disconnect() {
     for(const connection of this.connections) connection.socket.terminate();
+  }
+
+  /** The connections open now of one kind: 'client', 'download' or 'upload' */
+  public connectionsOf(type: string) {
+    return [...this.connections].filter((connection) => connection.type === type);
   }
 
   /** No connection is taken until it is false again */
@@ -291,7 +296,7 @@ class Connection {
   public socket: any;
   private dc: SimDc;
   private dcId: number;
-  private type: string;
+  public type: string;
   private decoder?: ReturnType<typeof ctr>;
   private encoder: ReturnType<typeof ctr>;
   private received = Buffer.alloc(0);
@@ -495,7 +500,7 @@ class Connection {
     const results = await Promise.all(after.map((id) => session.running.get(id) ?? true));
     if(results.includes(false)) return refuse(400, 'MSG_WAIT_FAILED');
 
-    dc.calls.push({method, params, userId: api.userId});
+    dc.calls.push({method, params, userId: api.userId, connection: this});
     dc.log('->', this.dcId, this.type, method, params);
     const isBinding = method === 'auth.bindTempAuthKey';
     if(!isBinding) {

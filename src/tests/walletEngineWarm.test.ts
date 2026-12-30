@@ -5,6 +5,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+import '@/tests/mocks/noPasscode';
 import {afterEach, beforeEach, describe, expect, it, test, vi} from 'vitest';
 import {resetDocumentVisibility, setDocumentVisibility} from '@/tests/helpers/documentVisibility';
 import createTimerWindow from '@/tests/helpers/timerWindow';
@@ -48,7 +49,6 @@ vi.mock('@lib/files/idb', async(importOriginal) => ({
   ...await importOriginal<typeof import('@lib/files/idb')>(),
   IDB: {closeDatabases: () => {}}
 }));
-vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => false, resolveDeferred: () => {}}}));
 vi.mock('@lib/wallet/vault', async(importOriginal) => ({
   ...await importOriginal<typeof import('@lib/wallet/vault')>(),
   default: class {

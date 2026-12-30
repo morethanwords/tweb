@@ -177,7 +177,7 @@ describe('chat input dictation cancellation and hand-off', () => {
       dictationHandOffHolds: 0
     }) as any;
     const chat = {input: host, middlewareHelper: getMiddleware(), starsAmount: 0, getMessageSendingParams: () => ({peerId: 1})} as any;
-    PopupElement.MANAGERS = {apiManager: {getLimit: () => new Promise((_, reject) => failLimit = reject)}} as any;
+    PopupElement.MANAGERS = {apiManager: {getLimit: () => new Promise((_, reject) => failLimit = reject), keepUploadReady: () => {}}} as any;
     onTestFinished(() => {
       PopupElement.MANAGERS = prevManagers;
     });

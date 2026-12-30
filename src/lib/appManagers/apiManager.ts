@@ -52,6 +52,9 @@ import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 const PREMIUM_FILE_NETWORKERS_COUNT = 6;
 const REGULAR_FILE_NETWORKERS_COUNT = 3;
 const DESTROY_NETWORKERS = true;
+// longer than the pause between two calls of `keepUploadReady`. A term, not a hold to be let go of: a tab closed or crashed
+// with the popup open lets go of nothing
+const UPLOAD_READY_TIME = 15000;
 const CHECK_PERM_AUTH_KEY_TIMEOUT = 30000;
 
 // this worker's sign-outs under way, till their tabs are told: told, the tabs end the worker and its databases are
@@ -196,6 +199,7 @@ export class ApiManager extends ApiManagerMethods {
   };
 
   private transportType: TransportType;
+  private uploadReadyUntil = 0;
 
   private loggingOut: boolean;
   // the slot's record the sign-out took for this worker's: its requests go with these keys and no others, whatever the
@@ -780,10 +784,13 @@ export class ApiManager extends ApiManagerMethods {
     return MTAuthKey.fromKey(bytesFromHex(authKeyHex));
   }
 
-  public getNetworker(dcId: DcId, options: InvokeApiOptions = {}): Promise<MTPNetworker> {
-    const connectionType: ConnectionType = options.fileDownload ? 'download' : (options.fileUpload ? 'upload' : 'client');
+  private getMaxNetworkers(connectionType: ConnectionType, transportType: TransportType) {
+    return connectionType === 'client' || transportType === 'https' ?
+      1 :
+      (this.rootScope.premium ? PREMIUM_FILE_NETWORKERS_COUNT : REGULAR_FILE_NETWORKERS_COUNT);
+  }
 
-    const transportType = this.getTransportType(connectionType);
+  private getCachedNetworkers(dcId: DcId, connectionType: ConnectionType, transportType: TransportType) {
     if(!this.cachedNetworkers[transportType]) {
       this.cachedNetworkers[transportType] = {
         client: {},
@@ -797,10 +804,15 @@ export class ApiManager extends ApiManagerMethods {
       cache[dcId] = [];
     }
 
-    const networkers = cache[dcId];
-    const maxNetworkers = connectionType === 'client' || transportType === 'https' ?
-      1 :
-      (this.rootScope.premium ? PREMIUM_FILE_NETWORKERS_COUNT : REGULAR_FILE_NETWORKERS_COUNT);
+    return cache[dcId];
+  }
+
+  public getNetworker(dcId: DcId, options: InvokeApiOptions = {}): Promise<MTPNetworker> {
+    const connectionType: ConnectionType = options.fileDownload ? 'download' : (options.fileUpload ? 'upload' : 'client');
+
+    const transportType = this.getTransportType(connectionType);
+    const networkers = this.getCachedNetworkers(dcId, connectionType, transportType);
+    const maxNetworkers = this.getMaxNetworkers(connectionType, transportType);
     if(networkers.length) {
       let networker: MTPNetworker | undefined = networkers[0];
       if(maxNetworkers > 1) {
@@ -833,6 +845,12 @@ export class ApiManager extends ApiManagerMethods {
       }
     }
 
+    return this.openNetworker(dcId, connectionType, transportType);
+  }
+
+  /** One more, whatever there are already; one at a time, so who asks while it is being made gets the same one */
+  private openNetworker(dcId: DcId, connectionType: ConnectionType, transportType: TransportType): Promise<MTPNetworker> {
+    const networkers = this.getCachedNetworkers(dcId, connectionType, transportType);
     let getKey = this.generateNetworkerGetKey(dcId, transportType, connectionType);
     const getting = this.gettingNetworkers[getKey];
     if(getting) {
@@ -953,6 +971,28 @@ export class ApiManager extends ApiManagerMethods {
 
   public getNetworkerVoid(dcId: DcId) {
     return this.getNetworker(dcId).then(noop, noop);
+  }
+
+  /**
+   * Connects for an upload that is about to start; to be called every few seconds for as long as it is. All the
+   * connections an upload takes: a file goes in parts of 64 KB, and with one connection open all of them but the first
+   * would wait for the next one to open
+   */
+  public async keepUploadReady() {
+    this.uploadReadyUntil = Date.now() + UPLOAD_READY_TIME;
+    const dcId = await this.getBaseDcId();
+    for(;;) {
+      const transportType = this.getTransportType('upload');
+      if(this.getCachedNetworkers(dcId, 'upload', transportType).length >= this.getMaxNetworkers('upload', transportType)) {
+        return;
+      }
+
+      try {
+        await this.openNetworker(dcId, 'upload', transportType);
+      } catch(err) {
+        return;
+      }
+    }
   }
 
   /** @param media the file connections go to the media cluster of the DC, which knows nothing of the temporary keys of the main one (-404) */
@@ -1127,6 +1167,16 @@ export class ApiManager extends ApiManagerMethods {
   }
 
   private onNetworkerDrain(networker: MTPNetworker) {
+    if(Date.now() < this.uploadReadyUntil) {
+      const transportType = this.getTransportType('upload');
+      const networkers = this.getCachedNetworkers(networker.dcId, 'upload', transportType);
+      // more than an upload takes once the transport has changed to HTTP, or Premium is over
+      if(networkers.includes(networker) && networkers.length <= this.getMaxNetworkers('upload', transportType)) {
+        networker.setDrainTimeout();
+        return;
+      }
+    }
+
     this.log('networker drain', networker.dcId);
     networker.onDrain = undefined;
     this.changeNetworkerTransport(networker);
