@@ -250,7 +250,7 @@ import generatePremiumIcon from '@components/generatePremiumIcon';
 import deriveEditorDraftContent from '@components/chat/inputEditor/draftContent';
 import captureInputContent from '@components/chat/inputEditor/captureInputContent';
 import {getFieldDocumentRevision} from '@components/chat/inputEditor/reload';
-import {ChatTarget, getChatTarget, isSameChatTarget, TypedChatTarget} from '@components/chat/chatTarget';
+import {ChatTarget, getChatTarget, getChatTargetKey, isSameChatTarget, TypedChatTarget} from '@components/chat/chatTarget';
 import captureChatSending from '@components/chat/captureChatSending';
 import getMessagesByPeers from '@components/chat/getMessagesByPeers';
 import getRichMessagePostingChoice from '@components/chat/inputEditor/richMessagePostingChoice';
@@ -264,7 +264,7 @@ import {usePeer} from '@stores/peers';
 import {hasEnoughBoosts} from '@appManagers/utils/chats/hasRights';
 import eachSecond from '@helpers/eachSecond';
 import ComposerDictation from '@components/chat/dictation';
-import {hotHostsBy} from '@helpers/hotModule';
+import {hotHostsBy, hotListen} from '@helpers/hotModule';
 
 const HOT_CHAT_INPUTS = import.meta.hot ? [] as ChatInput[] : null;
 let botCommandsListId = 0;
@@ -331,6 +331,10 @@ const slowModeLeft = (until?: number) => Math.max(0, (until || 0) - getServerTim
 const CLASS_NAME = 'chat-input';
 const PEER_EXCEPTIONS = new Set<ChatType>([ChatType.Scheduled, ChatType.Stories, ChatType.Saved, ChatType.Welcome]);
 const DRAFT_CHAT_TYPES = new Set<ChatType>([ChatType.Chat, ChatType.Discussion, ChatType.Search]);
+
+// * edits left unfinished, as Desktop keeps them: a draft on the server names no edited message, and holds the next one
+const editDrafts = new Map<string, {mid: number, draft: MyDraftMessage}>();
+hotListen(import.meta.hot, rootScope, 'account_switched', () => editDrafts.clear());
 
 const getLinks = (text: string, entities: MessageEntity[] = []) => entities
 .filter((entity): entity is MessageEntity.messageEntityUrl | MessageEntity.messageEntityTextUrl => (
@@ -2340,7 +2344,7 @@ export default class ChatInput {
         this.messageInputEditor?.hasPendingRichMediaUploads()
       ) return;
 
-      // the clear of a send made in another tab: a message being edited here is no draft, and is saved nowhere
+      // A send in another tab only clears the ordinary draft.
       if(!draft && force && this.editMsgId !== undefined) return;
       if(!isSameChatTarget(this.chat, {peerId, threadId, monoforumThreadId}) || hasNoDraft(this.chat)) return;
       // a forced clear is our OWN send completing (clearDraft: true): what was still to be saved went with it, and
@@ -3447,6 +3451,11 @@ export default class ChatInput {
   private onPeerChanging(chat: Chat) {
     if(this.chat !== chat) return;
     this.onTargetLeaving();
+    if(this.editMsgId && !hasNoDraft(chat) && !this.isMonoforumParent() && !this.isFieldOfAnotherChat()) {
+      const key = getChatTargetKey(chat);
+      if(!this.savingEdit && this.hasEditChanges()) editDrafts.set(key, {mid: this.editMsgId, draft: this.getCurrentInputAsDraft(true)!});
+      else editDrafts.delete(key);
+    }
     this.saveDraftOnLeaving();
   }
 
@@ -3517,6 +3526,18 @@ export default class ChatInput {
     const contentIsCurrent = captureInputContent(this.messageInput, this.messageInputEditor);
     const isCurrent = () => middleware() && generation === this.inputValueGeneration && contentIsCurrent(this.messageInputEditor) &&
       isSameChatTarget(this.chat, target);
+
+    if(!fromUpdate && !draft && !this.chat.isPreview) {
+      if(this.editMsgId) return false;
+      const edit = editDrafts.get(getChatTargetKey(target));
+      if(edit && this.isFieldDraft() && !this.helperType && isInputEmpty(this.messageInput) && this.chat.getMessage(edit.mid)) {
+        const editing = this.messageEditingGeneration + 1;
+        await this.initMessageEditing(edit.mid, true, edit.draft);
+        if(this.editMsgId) return true;
+        // * the chat's opening asks for its draft twice: the edit is the later one's to bring back
+        if(!isCurrent() || editing !== this.messageEditingGeneration) return false;
+      }
+    }
 
     if(!draft) {
       draft = !this.isMonoforumParent() ?
@@ -7019,7 +7040,7 @@ export default class ChatInput {
     };
   }
 
-  public initMessageEditing(mid: number, discardEdit?: boolean) {
+  public initMessageEditing(mid: number, discardEdit?: boolean, editDraft?: MyDraftMessage) {
     const message = this.chat.getMessage(mid) as Message.message;
     if(!message) return;
     if(!discardEdit && this.asksToDiscardEdit(() => this.initMessageEditing(mid, true))) return;
@@ -7027,7 +7048,9 @@ export default class ChatInput {
     this.chat.themeChooser?.close();
     const peerId = this.chat.peerId;
     const threadId = this.chat.threadId;
-    let input: LocalTextWithEntities | undefined = {text: message.message, entities: message.totalEntities || []};
+    let input: LocalTextWithEntities | undefined = editDraft ?
+      draftTextWithEntities(editDraft) :
+      {text: message.message, entities: message.totalEntities || []};
     let richMessage = message.rich_message;
     const f = async() => {
       const middleware = this.getMiddleware();
@@ -7060,15 +7083,18 @@ export default class ChatInput {
         // A newer edit, cancellation, chat change or teardown invalidates this run.
         if(richMessage) message.rich_message = richMessage;
         // * the save that waits for a pause in the typing would come during the edit, and save nothing
-        if(this.isFieldDraft()) this.saveDraft();
-        else if(!this.editMsgId) this.fieldBeforeEdit = this.getCurrentInputAsDraft();
+        if(this.isFieldDraft()) {
+          // * an edit that comes back finds the field empty: the chat's draft has not been put there
+          if(!editDraft) this.saveDraft();
+        } else if(!this.editMsgId) this.fieldBeforeEdit = this.getCurrentInputAsDraft();
         this.setTopInfo({
           type: 'edit',
           callerFunc: f,
           title: i18n('AccDescrEditing'),
           subtitle: replyFragment,
           input,
-          richMessage,
+          editDraft,
+          richMessage: editDraft ? editDraft.rich_message : richMessage,
           message
         });
         let restoreInputLock: (() => void) | undefined;
@@ -7086,6 +7112,7 @@ export default class ChatInput {
         this.dictation?.cancel();
         this.editMsgId = mid;
         this.editMessage = message;
+        editDraft = undefined;
         this.updateKeyboardPlaceholder();
         input = undefined;
         richMessage = undefined;
@@ -7580,6 +7607,7 @@ export default class ChatInput {
         this.clearInput(false, false);
         this.fieldRefill = this.captureFieldRefill();
       } else {
+        if(!hasNoDraft(this.chat)) editDrafts.delete(getChatTargetKey(this.chat));
         this.clearInput();
         if(fieldBeforeEdit) void this.setDraft(replyAfterEdit ? {...fieldBeforeEdit, reply_to: undefined} : fieldBeforeEdit, false, true);
       }
@@ -7738,6 +7766,7 @@ export default class ChatInput {
     subtitle,
     setColorPeerId,
     input,
+    editDraft,
     richMessage,
     message,
     quote
@@ -7745,6 +7774,7 @@ export default class ChatInput {
     type: ChatInputHelperType,
     callerFunc: NonNullable<ChatInput['helperFunc']>,
     input?: Parameters<InputFieldAnimated['setValueSilently']>[0],
+    editDraft?: MyDraftMessage,
     richMessage?: RichMessage,
     message?: any
   } & Pick<Parameters<typeof wrapReply>[0], 'title' | 'subtitle' | 'setColorPeerId' | 'quote'>) {
@@ -7821,7 +7851,9 @@ export default class ChatInput {
 
     if(input !== undefined || richMessage) {
       if(isEditing) this.richMessageInput?.requireRich(!!richMessage);
-      this.setInputValue(input || '', true, true, undefined, richMessage);
+      // Caption edits get their media from the original message, which suppresses link previews.
+      const previewDraft = !message?.media || message.media._ === 'messageMediaWebPage' ? editDraft : undefined;
+      this.setInputValue(input || '', true, !editDraft, previewDraft, richMessage);
     }
 
     setTimeout(() => {

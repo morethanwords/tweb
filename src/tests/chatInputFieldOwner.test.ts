@@ -14,12 +14,16 @@ import createChatInputEditor from '@components/chat/inputEditor';
 import reloadChatInputEditor from '@components/chat/inputEditor/reload';
 import InputField from '@components/inputField';
 import type {DraftMessage} from '@layer';
+import rootScope from '@lib/rootScope';
 import getEmojiEntityFromEmoji from '@lib/richTextProcessor/getEmojiEntityFromEmoji';
+import parseEntities from '@lib/richTextProcessor/parseEntities';
 import {drawnByHand} from '@/tests/helpers/animationFrames';
 import {draftMessage} from '@/tests/helpers/drafts';
 import {makeDraftSyncManager} from '@/tests/helpers/draftSync';
 
 vi.mock('@components/wrappers/messageForReply', () => ({default: async() => document.createDocumentFragment()}));
+vi.mock('@components/wrappers/reply', () => ({default: () => ({container: document.createElement('div')})}));
+vi.mock('@components/peerColors', () => ({setPeerColorToElement: vi.fn()}));
 
 const SAVE_DELAY = 2500;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -799,11 +803,11 @@ describe('what was typed before an edit', () => {
     host.chat.getMessage = (mid: number) => ({_: 'message', pFlags: {}, mid, message: SENT});
     host.getPlaceholderParams = async() => ({key: 'Message'});
     // * the plate itself is not the test's: only what it does to the helper and the field
-    host.setTopInfo = ({type, callerFunc, input}: any) => {
+    host.setTopInfo = ({type, callerFunc, input, editDraft, richMessage}: any) => {
       host.clearHelper(type, true);
       host.helperType = type;
       host.helperFunc = callerFunc;
-      if(input !== undefined) host.setInputValue(input, true, true);
+      if(input !== undefined) host.setInputValue(input, true, !editDraft, editDraft, richMessage);
     };
     return async() => {
       await host.initMessageEditing(5);
@@ -811,6 +815,72 @@ describe('what was typed before an edit', () => {
       expect(editor.getRichValue().value).toBe(SENT);
     };
   }
+
+  test.each(['editable', 'photo caption', 'deleted', 'another account'])('returning to a topic with an unfinished edit (%s)', async(state) => {
+    const switchAccount = () => rootScope.dispatchEventSingle('account_switched', {from: 1, to: 2});
+    onTestFinished(switchAccount);
+    const composer = setup((threadId) => ({peerId: A, threadId}));
+    const {host, editor, open, go, layOut, saves} = composer;
+    const edit = editing(composer);
+    const isCaption = state === 'photo caption';
+    if(isCaption) {
+      const {getMessage} = host.chat;
+      host.chat.getMessage = (mid: number) => ({...getMessage(mid), media: {_: 'messageMediaPhoto'}});
+      host.chat.canSend = async() => true;
+      host.managers.appWebPagesManager = {getWebPage: vi.fn(async() => undefined), getWebPagePreview: vi.fn(async() => undefined)};
+      delete host.setTopInfo;
+      host.replyElements = {content: document.createElement('div'), iconBtn: document.createElement('button')};
+      host.createButtonIcon = () => document.createElement('button');
+      host.notifyChatInputHeight = host.t = noop;
+      const onMessageInput = host.onMessageInput.getMockImplementation();
+      host.onMessageInput.mockImplementation(() => {
+        const {value} = editor.getRichValue();
+        host.processWebPage(value, parseEntities(value));
+        onMessageInput();
+      });
+    }
+    await open(B);
+    await edit();
+    const text = isCaption ? 'تعديل الرسالة https://telegram.org' : 'تعديل الرسالة';
+    const bold = {_: 'messageEntityBold', offset: 0, length: 5} as const;
+    editor.setTextWithEntities(text, [bold]);
+    host.onMessageInput();
+
+    go(C);
+    host.clearHelper();
+    await layOut();
+    await settle();
+    expect(editor.getRichValue().value).toBe('');
+    if(state === 'editable') {
+      host.chat.isPreview = true;
+      await open(B);
+      expect(host.editMsgId).toBeUndefined();
+      await open(C);
+      host.chat.isPreview = false;
+    }
+    if(state === 'deleted') host.chat.getMessage = noop;
+    if(state === 'another account') switchAccount();
+    await open(B);
+    if(state === 'editable' || isCaption) {
+      expect(host.editMsgId).toBe(5);
+      expect(editor.getRichValue()).toMatchObject({value: text, entities: [bold]});
+      if(isCaption) {
+        expect(host.managers.appWebPagesManager.getWebPage).not.toHaveBeenCalled();
+        expect(host.managers.appWebPagesManager.getWebPagePreview).not.toHaveBeenCalled();
+      }
+    } else {
+      expect(host.editMsgId).toBeUndefined();
+      expect(editor.getRichValue().value).toBe(B_DRAFT);
+    }
+
+    host.clearHelper();
+    await settle();
+    expect(editor.getRichValue().value).toBe(B_DRAFT);
+    await open(C);
+    await open(B);
+    expect(host.editMsgId).toBeUndefined();
+    expect(saves()).toEqual([]);
+  });
 
   // * the draft last saved is the chat's
   const giveSaved = ({host, syncDraft}: ReturnType<typeof setup>) => host.managers.appDraftsManager.getDraft
