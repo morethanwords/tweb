@@ -1308,6 +1308,16 @@ export class BubbleTransition {
       moved.push(element);
     });
 
+    if(moved.length) {
+      // Firefox may anchor the scroll to a row still on its way and take the end of its `translate` (not of a `transform`)
+      // for a shift of the layout: it scrolled the list back by the whole way
+      const {style} = this.container;
+      this.writes.push(() => {
+        style.overflowAnchor = 'none';
+        cleanups.push(() => style.overflowAnchor = '');
+      });
+    }
+
     const hold = measureOutgoingMessageGradientHold(moved);
     if(hold) {
       this.writes.push(() => {

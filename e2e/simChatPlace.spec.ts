@@ -38,6 +38,26 @@ test('a phone turned on its side and back shows the messages it showed', async({
   await expect.poll(() => topMessage(page), 'upright again').toEqual(before);
 });
 
+test('a reaction on the last message leaves the chat at its end', async({simWorld}) => {
+  const world = await simWorld({
+    users: {me: {}, ann: {}},
+    messages: Array.from({length: 50}, (_, i) => ({from: 'ann', to: 'me', text: `${i + 1} ${i % 6 ? 'yes' : LONG}`, ago: 7200 - i}))
+  });
+  world.dc.server.world.read(world.ids.me, world.key('ann'), world.lastId('me', 'ann'));
+  const page = await openIn(world, 'Ann');
+  const toEnd = () => page.evaluate(() => {
+    const {container} = (window as any).appImManager.chat.bubbles.scrollable;
+    return Math.round(container.scrollHeight - container.scrollTop - container.clientHeight);
+  });
+  await page.waitForTimeout(1500);
+  expect(await toEnd()).toBeLessThanOrEqual(1);
+  world.as('ann', 'messages.sendReaction', {peer: 'me', msg_id: world.lastId('ann', 'me'), reaction: [{_: 'reactionEmoji', emoticon: '👍'}]});
+  await expect(page.locator('.chat.active .bubble .reaction')).toHaveCount(1);
+  // Firefox took the list back once the messages had glided up
+  await page.waitForTimeout(1500);
+  expect(await toEnd()).toBeLessThanOrEqual(1);
+});
+
 test('a single unread message taller than the screen is opened at its start', async({simWorld}) => {
   const world = await simWorld({
     users: {me: {}, ann: {}, bob: {}},
