@@ -37,6 +37,7 @@ import {PAYMENT_REJECTED, PaymentConfirmation, UserConfirmationResult} from '@co
 import {createPosterFromMedia} from '@helpers/createPoster';
 import type {MediaSize} from '@helpers/mediaSize';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import type VoiceLiveText from '@components/chat/dictation/liveText';
@@ -839,9 +840,15 @@ export default class ChatRecording {
         return;
       }
 
-      cancelEvent(e);
-      this.showDiscardVoicePopup();
+      this.askInsteadOfPress(e);
     }, {capture: true, passive: false}) as any;
+  }
+
+  /** The press goes nowhere, its click included: a voice message's Play and a link act on the click alone */
+  private askInsteadOfPress(e: MouseEvent) {
+    cancelEvent(e);
+    cancelClickOrNextIfNotClick(e);
+    this.showDiscardVoicePopup();
   }
 
   /**
@@ -1497,8 +1504,7 @@ export default class ChatRecording {
         !findUpClassName(e.target, CLASS_NAME) &&
         !findUpClassName(e.target, 'video-recording-stage')
       ) {
-        cancelEvent(e);
-        this.showDiscardVoicePopup();
+        this.askInsteadOfPress(e);
       }
     }, {capture: true, passive: false}) as any;
 

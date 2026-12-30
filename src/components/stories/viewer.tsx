@@ -1131,6 +1131,17 @@ const Stories = (props: {
   const [mediaAreas, setMediaAreas] = createSignal<JSX.Element>();
   const [stackedAvatars, setStackedAvatars] = createSignal<StackedAvatars>();
   const [tooltipCloseCallback, setTooltipCloseCallback] = createSignal<VoidFunction>();
+  /** The press that closes the tip still does its own: a tip about a button must not swallow the press on that button */
+  const showPassingTooltip = (options: Parameters<typeof showTooltip>[0]) => {
+    const doc = options.element.ownerDocument;
+    const {close} = showTooltip({
+      ...options,
+      useOverlay: false,
+      onClose: () => doc.removeEventListener('click', close, true)
+    });
+    doc.addEventListener('click', close, {capture: true, once: true});
+    setTooltipCloseCallback(() => close);
+  };
   const [translatedStories, setTranslatedStories] = createSignal(new Set<number>(), {equals: false});
   const isCaptionTranslated = (storyId: number) => translatedStories().has(storyId);
   const toggleCaptionTranslation = (storyId: number, translated: boolean) => {
@@ -1635,11 +1646,10 @@ const Stories = (props: {
         const playingMemo = createMemo((prev) => prev || (isActive() && !!stories.startTime));
         createEffect(() => {
           if(playingMemo()) {
-            const {close} = showTooltip({
+            showPassingTooltip({
               ...muteTooltipOptions,
               textElement: i18n('Story.SoundTooltip')
             });
-            setTooltipCloseCallback(() => close);
           }
         });
 
@@ -2703,18 +2713,13 @@ const Stories = (props: {
       }
 
       setAppSettings('seenTooltips', 'storyReactions', true);
-      const doc = button.ownerDocument;
-      const {close} = showTooltip({
+      showPassingTooltip({
         element: button,
         container: div,
         vertical: 'top',
         textElement: i18n(IS_TOUCH_SUPPORTED ? 'Story.ReactionsHint.LongTap' : 'Story.ReactionsHint.RightClick'),
-        paddingX: 13,
-        useOverlay: false,
-        onClose: () => doc.removeEventListener('click', close, true)
+        paddingX: 13
       });
-      doc.addEventListener('click', close, {capture: true, once: true});
-      setTooltipCloseCallback(() => close);
     }, 1000);
     onCleanup(() => clearTimeout(timeout));
   });

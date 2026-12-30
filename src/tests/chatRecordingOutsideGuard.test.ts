@@ -83,6 +83,26 @@ describe('a press outside the composer while a voice message is recorded', () =>
     expect(discard).toHaveBeenCalledTimes(1);
   });
 
+  test('elsewhere on what acts on the click alone (a voice message\'s Play, a link): the click goes nowhere either, the next press does', () => {
+    const {recording, discard, press} = startRecording();
+    const play = document.createElement('button');
+    const onPlay = vi.fn();
+    play.addEventListener('click', onPlay);
+    document.body.append(play);
+    const click = () => play.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+
+    press(play);
+    expect(click()).toBe(false);
+    expect(onPlay).not.toHaveBeenCalled();
+    expect(discard).toHaveBeenCalledTimes(1);
+
+    recording.active = false;
+    recording.removeOutsideGuard();
+    press(play);
+    expect(click()).toBe(true);
+    expect(onPlay).toHaveBeenCalledTimes(1);
+  });
+
   test('in the composer: nothing asked', () => {
     const {discard, press, input} = startRecording();
     expect(press(input.inputContainer)).toBe(true);
