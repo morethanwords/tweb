@@ -12710,6 +12710,15 @@ export class AppMessagesManager extends AppManager {
     const mids = update.messages.map((id) => this.appMessagesIdsManager.generateMessageId(id, channelId));
     const peerId = channelId ? channelId.toPeerId(true) : this.findPeerIdByMids(mids);
     if(!peerId) {
+      if(update.local) return;
+      // A reply read elsewhere still has `mentioned` when fetched, but no longer has `media_unread`.
+      callbackify(this.reloadMessages(GLOBAL_HISTORY_PEER_ID, mids), (messages) => {
+        for(const message of messages) {
+          if(message?.peerId && message.pFlags.mentioned && !message.pFlags.out) {
+            this.fixDialogUnreadMentionsIfNoMessage({peerId: message.peerId});
+          }
+        }
+      });
       return;
     }
     const mediaRead: number[] = [];
