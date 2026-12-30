@@ -40,6 +40,9 @@ import {getServerTime} from '@stores/serverTime';
 
 function getPinnedMediaKey(media: MessageMedia): LangPackKey | undefined {
   if(media._ === 'messageMediaPhoto') return 'ActionPinnedPhoto';
+  if(media._ === 'messageMediaContact') return 'ActionPinnedContact';
+  if(media._ === 'messageMediaGeo' || media._ === 'messageMediaVenue') return 'ActionPinnedGeo';
+  if(media._ === 'messageMediaGeoLive') return 'ActionPinnedGeoLive';
   if(media._ !== 'messageMediaDocument' || media.ttl_seconds) return;
 
   const type = media.document?._ === 'document' ? media.document.type : undefined;

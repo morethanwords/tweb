@@ -129,11 +129,18 @@ describe('service message texts', () => {
       expect(plain).not.toContain('1234');
     });
 
-    it('links to a photo without repeating its caption', async() => {
-      const message = pin('Meet at the main entrance on Tuesday', {media: {_: 'messageMediaPhoto', pFlags: {}}});
+    const geo = {_: 'geoPoint', lat: 51, long: 1, access_hash: 1} as const;
+    it.each([
+      [{_: 'messageMediaPhoto', pFlags: {}}, 'a photo'],
+      [{_: 'messageMediaContact', phone_number: '123', first_name: 'Bob', last_name: '', vcard: '', user_id: 3}, 'a contact'],
+      [{_: 'messageMediaGeo', geo}, 'a map'],
+      [{_: 'messageMediaVenue', geo, title: 'Cafe', address: 'Park', provider: '', venue_id: '', venue_type: ''}, 'a map'],
+      [{_: 'messageMediaGeoLive', geo, period: 900}, 'a live location']
+    ] as const)('links to %s without quoting its contents', async(media, label) => {
+      const message = pin(media._ === 'messageMediaPhoto' ? 'Meet at the main entrance on Tuesday' : '', {media});
       const element = await service.wrapMessageActionTextNew({message});
-      expect(element.querySelector('[data-saved-from="2_8"]')?.textContent).toBe('a photo');
-      expect(await service.wrapMessageActionTextNew({message, plain: true})).toBe('Alice pinned a photo');
+      expect(element.querySelector('[data-saved-from="2_8"]')?.textContent).toBe(label);
+      expect(await service.wrapMessageActionTextNew({message, plain: true})).toBe(`Alice pinned ${label}`);
     });
 
     it.each([
