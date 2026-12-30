@@ -35,6 +35,28 @@ describe('paintQrCode', () => {
     expect(result.canvas.parentElement).toBe(host);
   });
 
+  it('leaves a reader room for more damage than the logo does', async() => {
+    vi.stubGlobal('fetch', vi.fn(async() => ({ok: true, text: async() => '<svg style="fill:#000;"></svg>'})));
+    const makeCode = vi.fn();
+    await paintQrCode({
+      data: 'test',
+      size: 128,
+      host: document.createElement('div'),
+      background: '#fff',
+      foreground: '#000',
+      logoColor: '#abcdef',
+      QRCodeStylingCtor: class extends QRCodeStylingStub {
+        constructor(options: object) {
+          super();
+          makeCode(options);
+        }
+      }
+    });
+
+    // * the share of what the level restores
+    expect(makeCode.mock.lastCall![0].imageOptions.imageSize).toBeLessThan(.5);
+  });
+
   it('draws again after the logo did not load once', async() => {
     const fetchLogo = vi.fn(async(): Promise<{ok: boolean, text: () => Promise<string>}> => {
       throw new TypeError('Failed to fetch');

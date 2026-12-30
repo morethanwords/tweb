@@ -45,6 +45,12 @@ function getLogoUrl(logoColor: string): Promise<string> {
   return url;
 }
 
+/** The share of the code its logo hides */
+export const QR_LOGO_SHARE = 0.07;
+// * What a reader can restore at this level (tdesktop's and iOS's), as qr-code-styling counts it. At level L it is all
+// * hidden by the logo: a third of the invite links and nearly all call links were unreadable.
+const LEVEL_Q_RESTORES = 0.25;
+
 export async function paintQrCode(options: PaintQrOptions) {
   const {data, size, host, background, foreground, logoColor, pixelRatio = window.devicePixelRatio} = options;
 
@@ -60,9 +66,9 @@ export async function paintQrCode(options: PaintQrOptions) {
     image: logoUrl,
     dotsOptions: {color: foreground, type: 'rounded'},
     cornersSquareOptions: {type: 'extra-rounded', color: foreground},
-    imageOptions: {imageSize: 1, margin: 0},
+    imageOptions: {imageSize: QR_LOGO_SHARE / LEVEL_Q_RESTORES, margin: 0},
     backgroundOptions: {color: background},
-    qrOptions: {errorCorrectionLevel: 'L'}
+    qrOptions: {errorCorrectionLevel: 'Q'}
   });
 
   qrCode.append(host);

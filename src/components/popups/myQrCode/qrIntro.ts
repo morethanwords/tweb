@@ -2,6 +2,7 @@ import hermite from '@helpers/number/hermite';
 import {easeOutCubicApply} from '@helpers/easing/easeOutCubic';
 import clamp from '@helpers/number/clamp';
 import {nodeFrame} from '@helpers/schedulers';
+import {QR_LOGO_SHARE} from '@helpers/qrCode/paintQrCode';
 import {hash} from '@components/popups/myQrCode/fieldNodes';
 import {QrModules} from '@components/popups/myQrCode/qr';
 import {revealSpring} from '@components/popups/myQrCode/reveal';
@@ -10,8 +11,6 @@ const INTRO_MS = 920, INTRO_HALF = 0.1, SPRING_DONE_S = 0.467;
 const DOT_SPAN = 0.434, INTRO_FADE = 0.1;
 const DOT_STEPS = 8;
 const FINDER_FROM = 0.6;
-// Keep the logo coverage in sync with qr-code-styling's 7% allowance for error correction L.
-const LOGO_SHARE = 0.07;
 
 const springProgress = (t: number) => Math.min(1, revealSpring(t) * 1.02);
 
@@ -43,7 +42,7 @@ function easeInOut(u: number) {
 }
 
 function logoModules(count: number) {
-  let side = Math.max(1, Math.floor(Math.sqrt(Math.floor(LOGO_SHARE * count * count))));
+  let side = Math.max(1, Math.floor(Math.sqrt(Math.floor(QR_LOGO_SHARE * count * count))));
   side = Math.min(side, count - 14);
   return side % 2 ? side : side - 1;
 }
