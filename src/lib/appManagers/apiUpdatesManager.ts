@@ -27,7 +27,8 @@ import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId'
 import type {FulfilledReservedStars} from '@lib/rootScope';
 
 type UpdatesState = {
-  pendingPtsUpdates: (Update & {pts: number, pts_count: number})[],
+  /** a channel's read marker has no count */
+  pendingPtsUpdates: (Update & {pts: number, pts_count?: number})[],
   pendingSeqUpdates?: {[seq: number]: {seq: number, date?: number, updates: any[]}},
   syncPending: {
     seqAwaiting?: number,
@@ -189,8 +190,9 @@ class ApiUpdatesManager {
       return !!passed.length;
     }
 
+    // one of no count goes after the message of its pts: the unread count it brings has that message in it
     curState.pendingPtsUpdates.sort((a, b) => {
-      return a.pts - b.pts;
+      return a.pts - b.pts || +!a.pts_count - +!b.pts_count;
     });
 
     let curPts = curState.pts;
@@ -207,7 +209,7 @@ class ApiUpdatesManager {
 
       // a step already counted (its pts and count) come again (sent twice, or as a short and a full update) is counted
       // once, or it stood in for an update before it, which then never came. Applied all the same
-      if(!countedCounts.has(update.pts_count)) {
+      if(update.pts_count && !countedCounts.has(update.pts_count)) {
         curPts += update.pts_count;
         countedCounts.add(update.pts_count);
       }
@@ -527,7 +529,8 @@ class ApiUpdatesManager {
     const channelState = this.getChannelState(channelId);
     const wasSyncing = channelState.syncLoading;
     if(!wasSyncing) {
-      channelState.pendingPtsUpdates = [];
+      // * the difference brings all of these except a read made on another device: it keeps waiting (tdlib's on_read_channel_inbox)
+      channelState.pendingPtsUpdates = channelState.pendingPtsUpdates.filter((update) => update._ === 'updateReadChannelInbox');
     }
 
     const log = this.log.bindPrefix('getChannelDifference-' + channelId);
@@ -662,20 +665,32 @@ class ApiUpdatesManager {
 
   /** As ones coming now: those the difference brought are duplicates by their pts, a gap asks for another difference (tdlib's postponed_pts_updates_) */
   private applyPostponedUpdates(state: UpdatesState, channelId?: ChatId) {
+    // * a read the difference was asked for but did not reach keeps waiting: asking again at once could go on without end
+    const isUnreachedRead = (update: Update) => update._ === 'updateReadChannelInbox' && update.pts > state.pts!;
     // * local updates taken meanwhile wait among the pending ones
-    const updates = [...state.pendingPtsUpdates, ...(state.postponedUpdates || [])];
-    state.pendingPtsUpdates = [];
+    const updates = [...state.pendingPtsUpdates.filter((update) => !isUnreachedRead(update)), ...(state.postponedUpdates || [])];
+    state.pendingPtsUpdates = state.pendingPtsUpdates.filter(isUnreachedRead);
     state.postponedUpdates = undefined;
 
     // * a channel whose difference was too long is loaded anew, with a state of its own
     if(!channelId || this.channelStates[channelId] === state) {
       updates.forEach((update) => {
         // * the count left is that of its own pts (tdesktop's applyInboxReadUpdate)
-        if(update._ === 'updateReadChannelInbox' && state.pts !== undefined && update.pts < state.pts) {
+        const isPassedRead = update._ === 'updateReadChannelInbox' && state.pts !== undefined && update.pts < state.pts;
+        if(isPassedRead) {
           delete (update as Partial<typeof update>).still_unread_count;
         }
 
         this.processUpdate(update);
+
+        // * only the messages in memory came off the count: the server knows what is left (tdlib's repair_channel_server_unread_count)
+        if(isPassedRead) {
+          const peerId = update.channel_id.toPeerId(true);
+          const dialog = this.appMessagesManager.getDialogOnly(peerId);
+          if(dialog && dialog.read_inbox_max_id < dialog.top_message) {
+            this.appMessagesManager.reloadConversation(peerId);
+          }
+        }
       });
     }
   }
@@ -849,16 +864,16 @@ class ApiUpdatesManager {
       return false;
     } else if(curState.syncLoading) {
       log('ignoring syncLoading');
+    }
 
-      // * a channel read further here meanwhile is not read back by what waits, which still tells of a gap by its pts
-      if(update._ === 'updateReadChannelInbox') {
-        curState.postponedUpdates?.forEach((postponed) => {
-          if(postponed._ === update._ && getServerMessageId(postponed.max_id) < getServerMessageId(update.max_id)) {
-            postponed.max_id = update.max_id;
-            delete (postponed as Partial<typeof postponed>).still_unread_count;
-          }
-        });
-      }
+    // * a channel read further here meanwhile is not read back by what waits, which still tells of a gap by its pts
+    if(update._ === 'updateReadChannelInbox' && options.local) {
+      [...curState.pendingPtsUpdates, ...(curState.postponedUpdates || [])].forEach((waiting) => {
+        if(waiting._ === update._ && getServerMessageId(waiting.max_id) < getServerMessageId(update.max_id)) {
+          waiting.max_id = update.max_id;
+          delete (waiting as Partial<typeof waiting>).still_unread_count;
+        }
+      });
     }
 
     if(update._ === 'updateChannelTooLong') {
