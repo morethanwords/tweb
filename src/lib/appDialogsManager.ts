@@ -2637,6 +2637,7 @@ export class AppDialogsManager {
         parts = await renderDialogSubtitleParts({
           peerId,
           isSaved,
+          isSearch,
           lastMessage,
           draftMessage,
           noForwardIcon,

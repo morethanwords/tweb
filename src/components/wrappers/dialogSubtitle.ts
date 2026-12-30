@@ -1,5 +1,6 @@
 import type {MyDraftMessage} from '@appManagers/appDraftsManager';
 import type {MyMessage} from '@appManagers/appMessagesManager';
+import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import type {Middleware} from '@helpers/middleware';
 import Icon from '@components/icon';
 import type {
@@ -21,6 +22,7 @@ type PeerTitleRenderer = typeof import(
 export default async function renderDialogSubtitleParts(options: {
   peerId: PeerId,
   isSaved: boolean,
+  isSearch?: boolean,
   lastMessage?: MyMessage,
   draftMessage?: MyDraftMessage,
   noForwardIcon?: boolean,
@@ -45,10 +47,13 @@ export default async function renderDialogSubtitleParts(options: {
     middleware,
     textColor
   } = options;
+  const myId = rootScope.myId;
   const wrapMessageForReply = options.messageRenderer ||
     (await import('@components/wrappers/messageForReply')).default;
   const willPrepend: (Promise<HTMLElement> | HTMLElement)[] = [];
+  const businessBotId = lastMessage?._ === 'message' && lastMessage.via_business_bot_id;
   let icon: Icon | undefined;
+  let showSavedSender = false;
 
   if(draftMessage) {
   } else if(
@@ -57,7 +62,10 @@ export default async function renderDialogSubtitleParts(options: {
     !isSaved &&
     !noForwardIcon
   ) {
-    icon = 'forward_filled';
+    // * Saved Messages name whose message it is instead of the arrow, one's own keeps the arrow (as iOS);
+    // * a row of the search in it has that name for its title
+    showSavedSender = !options.isSearch && !businessBotId && peerId === myId && lastMessage.fromId !== myId;
+    if(!showSavedSender) icon = 'forward_filled';
   } else if(
     lastMessage?._ === 'message' &&
     lastMessage.reply_to?._ === 'messageReplyStoryHeader'
@@ -79,7 +87,6 @@ export default async function renderDialogSubtitleParts(options: {
   const names: (Promise<HTMLElement> | HTMLElement)[] = [];
   const withChatName = !!options.prependPeerId;
   let draftLabel: HTMLElement | undefined;
-  const businessBotId = lastMessage?._ === 'message' && lastMessage.via_business_bot_id;
 
   if(draftMessage) {
     const span = document.createElement('span');
@@ -90,13 +97,13 @@ export default async function renderDialogSubtitleParts(options: {
     draftLabel = span;
   } else if(
     lastMessage?._ === 'message' &&
-    (businessBotId || (peerId.isAnyChat() && peerId !== lastMessage.fromId))
+    (businessBotId || showSavedSender || (peerId.isAnyChat() && peerId !== lastMessage.fromId))
   ) {
     const span = document.createElement('span');
     span.classList.add('primary-text');
     const senderPeerId = businessBotId ? (businessBotId as UserId).toPeerId(false) : lastMessage.fromId;
 
-    if(senderPeerId === rootScope.myId) {
+    if(senderPeerId === myId) {
       span.append(i18n('FromYou'));
       names.push(span);
     } else {
@@ -108,7 +115,8 @@ export default async function renderDialogSubtitleParts(options: {
       .then((wrapPeerTitle) => {
         return middleware(wrapPeerTitle({
           peerId: senderPeerId,
-          onlyFirstName: true
+          fromName: showSavedSender ? getFwdFromName(lastMessage.fwd_from!) : undefined,
+          onlyFirstName: !senderPeerId?.isAnyChat()
         }));
       })
       .then((element) => {

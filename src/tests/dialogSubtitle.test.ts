@@ -23,10 +23,23 @@ vi.mock('@lib/langPack', () => ({
   i18n: (key: string) => document.createTextNode(key)
 }));
 
+vi.mock('@lib/rootScope', () => ({default: {myId: 99}}));
+vi.mock('@lib/getProxiedManagers', () => ({}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {
+  getUser: (id: UserId) => id === 3 ? {first_name: 'Anna', last_name: 'Smith', pFlags: {}} : undefined,
+  getChat: (id: ChatId) => id === 3 ? {_: 'channel', title: 'Local News', pFlags: {}} : undefined
+}}));
+
 import type {PeerTitleOptions} from '@components/peerTitle';
 import {getMiddleware} from '@helpers/middleware';
-import renderDialogSubtitleParts
-from '@components/wrappers/dialogSubtitle';
+import renderDialogSubtitleParts from '@components/wrappers/dialogSubtitle';
+import getPeerTitleText from '@components/wrappers/getPeerTitleText';
+
+async function renderPeerTitle({peerId, fromName, onlyFirstName}: PeerTitleOptions) {
+  const title = document.createElement('span');
+  title.textContent = fromName ?? await getPeerTitleText({peerId: peerId!, onlyFirstName});
+  return title;
+}
 
 describe('renderDialogSubtitleParts', () => {
   beforeEach(() => {
@@ -255,12 +268,35 @@ describe('renderDialogSubtitleParts', () => {
     expect(!!parts[0].querySelector('[data-icon="forward_filled"]')).toBe(show);
   });
 
-  it('keeps the colon on a sender with no chat name in front', async() => {
-    const peerTitleRenderer = vi.fn(async() => {
-      const title = document.createElement('span');
-      title.textContent = 'Sender';
-      return title;
+  const anna = {_: 'peerUser', user_id: 3} as const;
+  const news = {_: 'peerChannel', channel_id: 3} as const;
+  const me = {_: 'peerUser', user_id: 99} as const;
+  it.each([
+    ['a person', {from_id: anna}, 3, 'Anna: '],
+    ['a channel', {from_id: news}, -3, 'Local News: '],
+    ['a hidden account', {from_name: 'Hidden Name'}, 0, 'Hidden Name: '],
+    ['oneself', {from_id: me}, 99, ''],
+    ['a person, found by the search', {from_id: anna}, 3, '', true]
+  ] as const)('the Saved Messages row names whose message was forwarded there: %s', async(_, from, fromId, prefix, isSearch?: boolean) => {
+    const parts = await renderDialogSubtitleParts({
+      peerId: 99,
+      isSaved: false,
+      isSearch,
+      lastMessage: {
+        _: 'message', id: 2, peer_id: me, peerId: 99, pFlags: {out: true}, date: 2, message: 'body', fromId,
+        fwdFromId: 'from_id' in from ? fromId : 0,
+        fwd_from: {_: 'messageFwdHeader', pFlags: {}, date: 1, ...from}
+      },
+      middleware: (value) => value,
+      peerTitleRenderer: renderPeerTitle,
+      textColor: 'secondary-text-color'
     });
+
+    expect(parts.map((part) => part.textContent)).toEqual([prefix, 'body']);
+    expect(!!parts[0].querySelector('[data-icon="forward_filled"]')).toBe(!prefix);
+  });
+
+  it('keeps the full channel title and colon when a channel writes in a group', async() => {
     const message = {
       _: 'message',
       pFlags: {},
@@ -276,12 +312,12 @@ describe('renderDialogSubtitleParts', () => {
       isSaved: false,
       lastMessage: message,
       middleware: (value) => value,
-      peerTitleRenderer,
+      peerTitleRenderer: renderPeerTitle,
       textColor: 'secondary-text-color'
     });
 
     expect(parts.map((part) => part.textContent))
-    .toEqual(['Sender: ', 'body']);
+    .toEqual(['Local News: ', 'body']);
   });
 
   it('names the business bot that wrote in a private chat', async() => {
