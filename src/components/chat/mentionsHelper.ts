@@ -52,17 +52,19 @@ export default class MentionsHelper extends AutocompletePeerHelper {
 
       peerIds = peerIds.filter((peerId) => peerId !== rootScope.myId);
 
+      const queryUsername = trimmed.slice(1).toLowerCase();
       const p = peerIds.map(async(peerId) => {
         const user = await managers.appUsersManager.getUser(peerId);
-        const usernames = getPeerActiveUsernames(user);
+        const username = getPeerActiveUsernames(user)[0];
+        if(!global && username?.toLowerCase() === queryUsername) return;
 
         return {
           peerId,
-          description: usernames[0] ? '@' + usernames[0] : undefined
+          description: username ? '@' + username : undefined
         };
       });
 
-      const out = (await Promise.all(p)).filter(Boolean);
+      const out = (await Promise.all(p)).filter((row) => !!row);
       if(!middleware()) return;
       this.render(out, middleware);
     });

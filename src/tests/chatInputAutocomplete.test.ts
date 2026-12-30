@@ -1,11 +1,13 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import {AppProfileManager} from '@appManagers/appProfileManager';
 import ChatInput from '@components/chat/input';
 import {ChatType} from '@components/chat/chatType';
 import AutocompleteHelperController from '@components/chat/autocompleteHelperController';
 import EmojiHelper from '@components/chat/emojiHelper';
 import StickersHelper from '@components/chat/stickersHelper';
+import MentionsHelper from '@components/chat/mentionsHelper';
 import type {RichMessageInputController} from '@components/richMessageInput';
 import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -17,6 +19,8 @@ import pressKey from '@/tests/helpers/pressKey';
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 vi.mock('@helpers/preloadAnimatedEmojiSticker', () => ({default: () => {}}));
 vi.mock('@components/wrappers/sticker', () => ({default: async() => ({})}));
+vi.mock('@components/avatarNew', () => ({avatarNew: () => ({node: document.createElement('div')})}));
+vi.mock('@components/peerTitle', () => ({default: class {element = document.createElement('span')}}));
 
 useChatInputEditorHarness();
 
@@ -67,6 +71,32 @@ function composer() {
   };
   return {host, panel, editor, input, send, type, helper};
 }
+
+test('Enter sends after the last mention suggestion matches the full username', async() => {
+  setAppSettingsSilent('sendShortcut', 'enter');
+  const {host, panel, input, type, send} = composer();
+  const member = {_: 'user', id: 501, username: 'Lena_User', pFlags: {}};
+  host.chat.peerId = (5 as ChatId).toPeerId(true);
+  const appUsersManager = Object.assign(host.managers.appUsersManager, {
+    getUser: () => member,
+    getUserSearchText: () => member.username
+  });
+  host.managers.appProfileManager = Object.assign(new AppProfileManager(), {
+    appUsersManager,
+    appChatsManager: {isChannel: () => false},
+    getChatFull: async() => ({participants: {participants: [{user_id: member.id}]}})
+  });
+  host.managers.appPeersManager = {getPeer: async() => member};
+  const mentions = host.mentionsHelper = new MentionsHelper(panel, host.autocompleteHelperController, host, host.managers);
+  const render = vi.spyOn(mentions, 'render');
+
+  await type('Сегодня ведёт @lena');
+  await vi.waitFor(() => expect(panel.querySelector('.mentions-helper .active')).toBeTruthy());
+  await type('Сегодня ведёт @lena_user');
+  await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2));
+  pressKey(input, 'Enter', {keyCode: 13});
+  expect(send).toHaveBeenCalledOnce();
+});
 
 test.each([
   ['🔥🔥', 'click'],
