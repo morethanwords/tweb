@@ -38,7 +38,7 @@ vi.mock('@components/chat/diceStake', () => ({default: offerDiceStake}));
 
 describe('chat go-down', () => {
   describe('chat go-down follow stack', () => {
-    const PEER_ID = 10;
+    const PEER_ID = (100 as ChatId).toPeerId(true);
 
     function makeBubble(mid: number, top?: number) {
       const bubble = makeMessageBubble(PEER_ID, mid);
@@ -68,7 +68,8 @@ describe('chat go-down', () => {
 
       const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
         chat: {
-          getMessage: (fullMid: FullMid) => ({_: 'message', mid: splitFullMid(fullMid).mid}),
+          peerId: PEER_ID,
+          getMessage: (fullMid: FullMid) => ({_: 'message', ...splitFullMid(fullMid)}),
           setMessageId
         },
         middlewareHelper: getMiddleware(),
@@ -84,10 +85,18 @@ describe('chat go-down', () => {
     const below = () => windowSize.height - 10;
     const above = () => -100;
 
+    test('goes back to a reply from before the group became a supergroup', async() => {
+      const peerId = (50 as ChatId).toPeerId(true);
+      const {harness, setMessageId} = makeHarness({followed: [], rendered: {}, onScreen: [19, 20]});
+      harness.followStack.push(makeFullMid(peerId, 50));
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 50, lastMsgPeerId: peerId});
+    });
+
     test('a reply still below is gone back to', async() => {
       const {harness, setMessageId} = makeHarness({followed: [50], rendered: {50: below()}, onScreen: [48, 49]});
       await harness.onGoDownClick();
-      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 50});
+      expect(setMessageId).toHaveBeenCalledWith(expect.objectContaining({lastMsgId: 50}));
     });
 
     test('a reply scrolled past: the press goes down to the end', async() => {
@@ -101,13 +110,13 @@ describe('chat go-down', () => {
     test('of two replies the one still below is gone back to', async() => {
       const {harness, setMessageId} = makeHarness({followed: [50, 70], rendered: {50: above(), 70: below()}, onScreen: [68, 69]});
       await harness.onGoDownClick();
-      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 70});
+      expect(setMessageId).toHaveBeenCalledWith(expect.objectContaining({lastMsgId: 70}));
     });
 
     test('a reply not rendered, newer than the screen (the list jumped to stands above it), is gone back to', async() => {
       const {harness, setMessageId} = makeHarness({followed: [50], rendered: {}, onScreen: [19, 20]});
       await harness.onGoDownClick();
-      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 50});
+      expect(setMessageId).toHaveBeenCalledWith(expect.objectContaining({lastMsgId: 50}));
     });
 
     test('a reply not rendered, older than the screen (sliced away above), is not gone back up to', async() => {
@@ -123,7 +132,7 @@ describe('chat go-down', () => {
         onScreen: [20, {mid: EPHEMERAL_MESSAGE_ID_OFFSET + 1, position: 20}, {mid: -1}]
       });
       await harness.onGoDownClick();
-      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 50});
+      expect(setMessageId).toHaveBeenCalledWith(expect.objectContaining({lastMsgId: 50}));
     });
 
     test('a screen of ephemeral messages only, past a reply sliced away above: down is the end', async() => {

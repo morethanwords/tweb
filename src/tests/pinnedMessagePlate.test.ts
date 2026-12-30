@@ -109,7 +109,7 @@ test('a plate hidden while an edit is being drawn stays hidden', async() => {
 describe('the list of pinned messages', () => {
   let pins: number[];
 
-  async function openList(lastMid = 100, initialPins = [MID]) {
+  async function openList(lastMid = 100, initialPins = [MID], messagePeerId = PEER_ID) {
     pins = initialPins;
     const setMessageId = vi.fn();
     const bubble = document.createElement('div');
@@ -119,7 +119,7 @@ describe('the list of pinned messages', () => {
       type: ChatType.Chat,
       isPinnedMessagesNeeded: () => true,
       setMessageId,
-      getMessage: (mid: number) => ({_: 'message', peerId: PEER_ID, mid, pFlags: {}, message: ''}),
+      getMessage: (mid: number) => ({_: 'message', peerId: messagePeerId, mid, pFlags: {}, message: ''}),
       bubbles: {
         scrollable: {loadedAll: {bottom: true}, isScrolledToEnd: true, container: document.createElement('div')},
         getBubbleByPoint: () => bubble,
@@ -158,6 +158,13 @@ describe('the list of pinned messages', () => {
     plate.click();
     expect(setMessageId.mock.calls.map(([options]) => options.lastMsgId)).toEqual([MID, MID - 1]);
     await vi.waitFor(() => expect(shownMid()).toBe(MID));
+  });
+
+  test('clicking a pin from before migration goes to the message in the old group', async() => {
+    const setMessageId = await openList(100, [MID], OLD_GROUP_PEER_ID);
+    document.body.append(controller.container);
+    controller.container.querySelector<HTMLElement>('.pinned-message-wrapper')!.click();
+    expect(setMessageId).toHaveBeenCalledWith({lastMsgId: MID, lastMsgPeerId: OLD_GROUP_PEER_ID});
   });
 
   test.each([

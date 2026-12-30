@@ -2,6 +2,8 @@
 import '@/tests/mocks/appImManagerUi';
 
 import {AppImManager} from '@lib/appImManager';
+import apiManagerProxy from '@lib/apiManagerProxy';
+import {makeChannelIds} from '@/tests/helpers/channelIds';
 import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
 import {ChatType} from '@components/chat/chatType';
@@ -38,6 +40,49 @@ function makeHost(under: Place) {
   };
   return {host, root};
 }
+
+describe('a message in a group that became a supergroup', () => {
+  const {channelId, idsManager, mid} = makeChannelIds(FORUM.toChatId());
+  const group = (50 as ChatId).toPeerId(true);
+  const oldChat = {
+    _: 'chat', id: group.toChatId(), pFlags: {deactivated: true},
+    migrated_to: {_: 'inputChannel', channel_id: channelId, access_hash: '1'}
+  };
+
+  beforeEach(() => {
+    vi.mocked(apiManagerProxy.getChat).mockImplementation((id) => (id === oldChat.id ?
+      oldChat : {_: 'channel', id: channelId, pFlags: {megagroup: true}}) as any);
+  });
+  afterEach(() => {
+    vi.mocked(apiManagerProxy.getChat).mockReset();
+  });
+
+  test.each([
+    ['setInnerPeer', {peerId: group, lastMsgId: 37}, group],
+    ['setPeer', {peerId: group, lastMsgId: 37}, group],
+    ['setInnerPeer', {peerId: FORUM, lastMsgId: 37, lastMsgPeerId: group}, group],
+    ['setInnerPeer', {peerId: group, lastMsgId: mid(37)}, FORUM]
+  ] as const)('%s opens the supergroup at the original message %o', async(method, target, owner) => {
+    const {host, root} = makeHost({});
+    host.chats.pop();
+    host.getPeerMigratedTo = prototype.getPeerMigratedTo;
+    await prototype[method].call(host, {...target});
+    const [opened] = root.setPeer.mock.lastCall!;
+    expect(opened.peerId).toBe(FORUM);
+    expect(opened.lastMsgPeerId ?? opened.peerId).toBe(owner);
+    expect(opened.lastMsgId).toBe(target.lastMsgId);
+  });
+
+  test('a link to the old group keeps the original message', async() => {
+    const setInnerPeer = vi.fn();
+    const managers = {
+      appMessagesIdsManager: idsManager,
+      appChatsManager: {getChat: apiManagerProxy.getChat}
+    };
+    await prototype.op.call({managers, setInnerPeer}, {peer: oldChat, lastMsgId: 37});
+    expect(setInnerPeer).toHaveBeenCalledWith(expect.objectContaining({peerId: FORUM, lastMsgPeerId: group, lastMsgId: 37}));
+  });
+});
 
 describe('a chat picked in the list while pinned messages are open over another', () => {
   const open = (host: any, place: Place & {lastMsgId?: number}) =>

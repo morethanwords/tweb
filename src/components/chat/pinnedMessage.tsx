@@ -559,7 +559,7 @@ export default function createChatPinnedMessage(
       return;
     }
 
-    chat.setMessageId({lastMsgId: mid});
+    chat.setMessageId({lastMsgId: mid, lastMsgPeerId: message.peerId});
     (chat.setPeerPromise || Promise.resolve()).then(() => {
       handleFollowingPinnedMessage();
       // wrap to the newest pin from the last one. `pinnedMaxMid` is still 0 when

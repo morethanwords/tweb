@@ -4975,9 +4975,8 @@ export default class ChatBubbles {
 
     this.followStack.sort((a, b) => splitFullMid(b).mid - splitFullMid(a).mid);
 
-    const fullMid = this.followStack.pop()!;
-    const {mid} = splitFullMid(fullMid);
-    this.chat.setMessageId({lastMsgId: mid});
+    const {peerId, mid} = splitFullMid(this.followStack.pop()!);
+    this.chat.setMessageId({lastMsgId: mid, lastMsgPeerId: peerId});
   }
 
   private getViewportBottomPosition() {
@@ -12747,7 +12746,7 @@ export default class ChatBubbles {
     }
 
     if(this.chat.type === ChatType.Pinned) {
-      savedFrom = makeFullMid(this.chat.peerId, message.mid);
+      savedFrom = makeFullMid(message);
     }
 
     const isThreadStarter = messageWithReplies && messageWithReplies.mid === this.chat.threadId;

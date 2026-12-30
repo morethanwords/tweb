@@ -158,6 +158,7 @@ import onMediaLoad from '@helpers/onMediaLoad';
 import throttle from '@helpers/schedulers/throttle';
 import appDownloadManager from '@lib/appDownloadManager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
+import isLegacyMessageId from '@appManagers/utils/messageId/isLegacyMessageId';
 import {isTempId} from '@appManagers/utils/messages/isTempId';
 import {findUpAvatar} from '@components/avatarNew';
 import safePlay from '@helpers/dom/safePlay';
@@ -274,6 +275,13 @@ export type ChatSetInnerPeerOptions = Modify<ChatSetPeerOptions, {
   peerId: PeerId,
   type?: ChatType
 }>;
+
+function migrateChatTarget(options: Partial<ChatSetPeerOptions>, from: PeerId, to?: PeerId) {
+  if(!to) return from;
+  // The supergroup shows both histories, but a pre-migration message still belongs to the basic group.
+  if(options.lastMsgId && isLegacyMessageId(options.lastMsgId)) options.lastMsgPeerId ??= from;
+  return to;
+}
 
 type ChatPlace = {
   options: TypedChatTarget & Pick<ChatSetPeerOptions, 'behindList' | 'afterLock'>,
@@ -2364,7 +2372,7 @@ export class AppImManager extends EventListenerBase<{
     if(migratedTo) {
       const channelId = (migratedTo as InputChannel.inputChannel).channel_id;
       options.peer = await managers.appChatsManager.getChat(channelId);
-      peerId = channelId.toPeerId(true);
+      peerId = migrateChatTarget(options, peerId, channelId.toPeerId(true));
     }
 
     let {commentId, threadId, lastMsgId} = options;
@@ -4214,7 +4222,8 @@ export class AppImManager extends EventListenerBase<{
     // a chat closed because it was deleted is nobody's going elsewhere
     const askedFor = options.isDeleting ? this.peersAskedFor : ++this.peersAskedFor;
     options.peerId ??= NULL_PEER_ID;
-    options.peerId = await this.getPeerMigratedTo(options.peerId, managers) || options.peerId;
+    const migratedTo = await this.getPeerMigratedTo(options.peerId, managers);
+    options.peerId = migrateChatTarget(options, options.peerId, migratedTo);
 
     const {peerId} = options;
     // Entering a chat on its own (not from News, nor by a link in one of its own messages) ends the visit a
@@ -4376,7 +4385,8 @@ export class AppImManager extends EventListenerBase<{
 
     const managers = bindManagersToSession(this.managers);
     const askedFor = ++this.peersAskedFor;
-    peerId = options.peerId = await this.getPeerMigratedTo(peerId, managers) || peerId;
+    const migratedTo = await this.getPeerMigratedTo(peerId, managers);
+    peerId = options.peerId = migrateChatTarget(options, peerId, migratedTo);
     // before the new chat is made: given up after that, it would stay the current one, empty and unseen
     if(options.stack) {
       await this.loadMinPeer(managers, peerId, options.stack);
