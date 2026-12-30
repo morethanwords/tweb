@@ -332,7 +332,7 @@ export const StorageQuota = (props: Props) => {
     cachedVideoStreamChunksSizeActions.mutate(0);
 
     const [, widgetsCleared, transcriptionsCleared] = await Promise.all([
-      apiManagerProxy.clearCacheStoragesByNames(watchedCachedStorageNames),
+      apiManagerProxy.clearCacheStoragesByNames([...watchedCachedStorageNames, 'cachedChatBackgrounds']),
       managers.appWidgetsManager.clearWidgetStorage(),
       managers.appMessagesManager.clearLocalTranscriptions(),
       clearTinyAsrModels().catch(() => {})
