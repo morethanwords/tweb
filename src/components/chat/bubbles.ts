@@ -12961,12 +12961,17 @@ export default class ChatBubbles {
       const sentMessage = context.isOutgoing ? this.getSentWhileDrawn(message) : undefined;
       const {mid, pFlags} = sentMessage ?? message;
       const isSending = context.isOutgoing && !sentMessage;
-      if(!isEphemeral && (pFlags.unread || isSending)) this.unreadOut.add(mid!);
+      const readOutboxMaxId = this.chat.type === ChatType.Discussion && this.chat.isUnjoinedDiscussion ?
+        this.chat.historyStorage?.readOutboxMaxId : undefined;
+      const unread = readOutboxMaxId !== undefined && getMessageThreadId(message) === this.chat.threadId ?
+        isUnreadByReadCursor(readOutboxMaxId, mid!) :
+        pFlags.unread;
+      if(!isEphemeral && (unread || isSending)) this.unreadOut.add(mid!);
       let status: Parameters<ChatBubbles['setBubbleSendingStatus']>[1];
       if(message.error) status = 'error';
       else if(isSending) status = 'sending';
       else if(isEphemeral) status = 'sent';
-      else status = pFlags.unread || (pFlags as Message.message['pFlags']).is_scheduled ? 'sent' : 'read';
+      else status = unread || (pFlags as Message.message['pFlags']).is_scheduled ? 'sent' : 'read';
 
       if(isOut || (status !== 'sent' && status !== 'read')) {
         this.setBubbleSendingStatus(bubble, status, !sentMessage);

@@ -3,9 +3,14 @@ import {constructListeningChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOU
 import '@helpers/peerIdPolyfill';
 import {createStore} from 'solid-js/store';
 import {getMiddleware} from '@helpers/middleware';
+import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {ChatType} from '@components/chat/chatType';
+import {getSendingStatusIconState} from '@components/sendingStatusIcon';
+import {_useHistoryStorage} from '@stores/historyStorages';
 import type {Message} from '@layer';
+
+vi.mock('@hooks/usePeerTranslation', () => ({default: (): undefined => undefined}));
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 const peerId = (15005 as ChatId).toPeerId(true);
@@ -43,6 +48,80 @@ test('the divider follows the first comment and the deletion of the last one', a
   expect(divider.textContent).toBe('No comments here yet...');
   setHistory('count', null);
   expect(divider.textContent).toBe('Discussion started');
+});
+
+test.each([0, 500])('a new post after %i ms neither delays the view count nor drops views of posts scrolled past', (delay) => {
+  const {bubbles} = constructListeningChatBubbles(ChatBubbles, {
+    type: ChatType.Chat, peerId, isBroadcast: true, isPreview: false, isCovered: false,
+    log: makeChatLogMock(), container: document.createElement('div'), selection: {isSelecting: false}
+  });
+  const incrementMessageViews = vi.fn();
+  bubbles.managers = {appMessagesManager: {incrementMessageViews}};
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+  onTestFinished(() => {
+    vi.useRealTimers();
+    bubbles.destroy();
+  });
+
+  const show = (id: number) => {
+    const bubble = makeMessageBubble(peerId, id);
+    bubbles.bubbles[makeFullMid(peerId, id)] = bubble;
+    bubbles.viewsObserverCallback({target: bubble, isIntersecting: true});
+    return bubble;
+  };
+
+  show(38);
+  vi.advanceTimersByTime(250);
+  bubbles.cleanup();
+
+  const first = show(37);
+  vi.advanceTimersByTime(delay);
+  show(35);
+  bubbles.deleteViewportSlice({invisibleTop: [], invisibleBottom: [{element: first}]}, true);
+
+  vi.advanceTimersByTime(999 - delay);
+  expect(incrementMessageViews).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(incrementMessageViews).toHaveBeenCalledExactlyOnceWith(peerId, [37, 35]);
+});
+
+test('a non-member reopening comments sees a single check until the reply is read', async() => {
+  registerHotReloadGuard({});
+  const Chat = (await import('@components/chat/chat')).default;
+  const threadId = mid - 2;
+  const key = `replies_${peerId}_${threadId}` as const;
+  const [, setHistory] = _useHistoryStorage(key);
+  setHistory('readOutboxMaxId', mid - 1);
+  const chat = Object.assign(Object.create(Chat.prototype), {
+    type: ChatType.Discussion, peerId, threadId, isMegagroup: true,
+    peer: {_: 'channel', pFlags: {megagroup: true, left: true}},
+    managers: {appMessagesManager: {toggleHistoryKeySubscription: vi.fn()}},
+    appImManager: {}
+  });
+  const bubbles = chat.bubbles = makeRenderMessageHarness(ChatBubbles, chat, {
+    bubbles: {}, canForward: () => true, onSolidMessageBodyLayout: () => {}
+  });
+  const helper = getMiddleware();
+  chat.changeHistoryStorageKey(key);
+  onTestFinished(() => {
+    helper.destroy();
+    chat.changeHistoryStorageKey();
+  });
+
+  const render = async(id: number) => {
+    const message: Message.message = {
+      ...base, _: 'message', id, mid: id, message: 'Reply', pFlags: {out: true},
+      reply_to: {_: 'messageReplyHeader', reply_to_msg_id: threadId, pFlags: {}}
+    };
+    const bubble = bubbles.bubbles[makeFullMid(peerId, id)] = makeMessageBubble(peerId, id);
+    await bubbles.renderMessage({bubble, message, middleware: helper.get()});
+    return bubble.querySelector<HTMLElement>('.time-inner .time-sending-status')!;
+  };
+  expect(getSendingStatusIconState(await render(mid - 1))).toBe('read');
+  const last = await render(mid);
+  expect(getSendingStatusIconState(last)).toBe('sent');
+  setHistory('readOutboxMaxId', mid);
+  expect(getSendingStatusIconState(last)).toBe('read');
 });
 
 test.each([

@@ -1082,6 +1082,10 @@ export default class Chat extends EventListenerBase<{
     return !!(this.isForum && this.threadId);
   }
 
+  public get isUnjoinedDiscussion() {
+    return !!this.threadId && !this.isForum && this.peer?._ === 'channel' && !!this.peer.pFlags.left;
+  }
+
   private toggleBubblelessClasses() {
     this.container.classList.toggle('is-bubbleless', !!this.isBubbleless);
   }
@@ -1452,6 +1456,10 @@ export default class Chat extends EventListenerBase<{
 
       // * comments change it with no dialog to tell of it
       createEffect(on(() => this.historyStorage?.unreadCount, () => this.input?.setUnreadCount(), {defer: true}));
+      // Without a group dialog, the thread's cursor updates without a dialog_unread event.
+      if(this.historyStorage?.type === 'replies' && this.isUnjoinedDiscussion) {
+        createEffect(on(() => this.historyStorage?.readOutboxMaxId, () => this.bubbles.updateUnreadByDialog(), {defer: true}));
+      }
 
       return dispose;
     });
