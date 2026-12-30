@@ -1435,8 +1435,8 @@ export default class ChatBubbles {
         }
       }
 
-      if(this.unreadOut.has(tempId)) {
-        this.unreadOut.delete(tempId);
+      // * a text sent while the file was being uploaded goes first: once it is read, updateUnreadByDialog has taken the file out by its temporary id
+      if(this.unreadOut.delete(tempId) || (_bubble && mid > (this.chat.getHistoryStorage()?.readOutboxMaxId ?? 0))) {
         this.unreadOut.add(mid);
       }
 

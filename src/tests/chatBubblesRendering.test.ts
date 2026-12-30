@@ -630,6 +630,38 @@ describe('bubble groups order', () => {
   });
 
   describe('a send the server confirms', () => {
+    test.each([
+      ['a file the text sent during its upload was read before', 103, 'sent'],
+      ['a text read before its confirmation came', 101, 'read']
+    ])('%s: %d comes %s', async(_, mid, status) => {
+      const chat: any = {
+        type: ChatType.Chat,
+        peerId: PEER_ID,
+        messagesStorageKey: '10_history',
+        getHistoryStorage: () => ({readOutboxMaxId: 102}),
+        container: document.createElement('div'),
+        log: logger('test', LogTypes.None)
+      };
+      const events = vi.mocked(rootScope.addEventListener).mockClear();
+      const bubbles: any = constructChatBubbles(ChatBubbles, chat);
+      const listeners = Object.fromEntries(events.mock.calls);
+      const tempId = 100.0001;
+      const tempMessage = sending('', tempId, T);
+      const message = confirmed(tempMessage, mid, T + 125);
+      const bubble = makeMessageBubble(PEER_ID, tempId);
+      bubble.classList.add('is-outgoing', 'is-out');
+      bubble.append(Object.assign(document.createElement('span'), {className: 'time'}));
+      document.body.append(bubble);
+      bubbles.bubbles[makeFullMid(tempMessage)] = bubble;
+      bubbles.unreadOut.add(tempId);
+
+      bubbles.updateUnreadByDialog();
+      listeners.message_sent({storageKey: chat.messagesStorageKey, tempId, tempMessage, mid, message});
+      await new Promise(requestAnimationFrame);
+
+      expect(getSendingStatusIconState(bubble.querySelector('.time-sending-status')!)).toBe(status);
+    });
+
     test('keeps an incoming message that arrives late above the sends that came after it', () => {
       const chat = makeChat();
       const x = incoming('x', 100, T);
