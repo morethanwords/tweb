@@ -60,8 +60,13 @@ $row-border-radius: $border-radius-medium;
     align-items: center;
     padding-inline-start: 1rem !important;
 
+    // with the inline-start padding of the grid, the start padding of `.row-with-padding` below
     &.row-with-padding {
       grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+
+      @include respond-to(handhelds) {
+        grid-template-columns: 3rem minmax(0, 1fr) auto;
+      }
     }
 
     &.no-subtitle {

@@ -4137,6 +4137,9 @@
   position: absolute;
   top: 50%;
   left: 50%;
+  // from the middle there is half a chat to the edge, and a card left to fit itself takes no more
+  width: max-content;
+  max-width: 100%;
   transform: translate(-50%, -50%);
 
   @include animation-level(1) {

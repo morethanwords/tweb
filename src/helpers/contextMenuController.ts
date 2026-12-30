@@ -1,6 +1,8 @@
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import mediaSizes from '@helpers/mediaSizes';
 import OverlayClickHandler from '@helpers/overlayClickHandler';
+import appNavigationController from '@components/appNavigationController';
+import {IS_MOBILE_SAFARI} from '@environment/userAgent';
 import shouldApplyNight from '@helpers/dom/shouldApplyNight';
 import pause from '@helpers/schedulers/pause';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -120,6 +122,9 @@ class ContextMenuController extends OverlayClickHandler {
 
   constructor() {
     super('menu', true);
+
+    // * on an iPhone a menu is not in the history (`OverlayClickHandler`): Back takes the chat from under it, the menu goes too
+    if(IS_MOBILE_SAFARI) appNavigationController.onBack = () => this.close();
     // Menus are transient and positioned against the outgoing viewport. Close
     // them before its document is adopted, including equal-size window moves.
     onAppWindowChange(() => this.close());

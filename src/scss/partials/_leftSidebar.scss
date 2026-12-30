@@ -759,23 +759,6 @@
       top: -2px;
       font-size: 12px;
     }
-
-    .btn-menu {
-      min-width: 200px;
-      max-height: calc(var(--100vh-inset) - 3.75rem);
-
-      &-item {
-        --padding-right: .375rem;
-
-        .is-mobile & {
-          --padding-right: .75rem;
-
-          .btn-menu-item-text {
-            margin-inline-end: .75rem;
-          }
-        }
-      }
-    }
   }
 
   .btn-menu-account-item {

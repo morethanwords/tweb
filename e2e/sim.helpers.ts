@@ -1,4 +1,4 @@
-import {test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page} from '@playwright/test';
+import {devices, test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page} from '@playwright/test';
 import escapeRegExp from '../src/helpers/string/escapeRegExp';
 import {SimDc} from '../src/tests/sim/mtproto/dc.ts';
 import {inputPeerOf} from '../src/tests/sim/testing.ts';
@@ -29,15 +29,26 @@ export class SimWorld {
   }
 
   /** The app in a browser of its own, signed in as one of the people; with nobody it opens on the sign-in page */
-  public async open(name?: string, options: {params?: `?${string}`, viewport?: {width: number, height: number}, device?: BrowserContextOptions} = {}): Promise<Page> {
-    const viewport = options.viewport ?? options.device?.viewport ?? {width: 1100, height: 760};
-    const context = await this.browser.newContext({...options.device, viewport, locale: 'en-US', ...(this.video && {recordVideo: {dir: this.video, size: viewport}})});
+  public async open(name?: string, options: {params?: `?${string}`, viewport?: {width: number, height: number}, device?: BrowserContextOptions, phone?: boolean} = {}): Promise<Page> {
+    const viewport = options.viewport ?? (options.phone ? {width: 360, height: 740} : options.device?.viewport ?? {width: 1100, height: 760});
+    const iPhone = options.phone && this.browser.browserType().name() === 'webkit';
+    const {userAgent, hasTouch, isMobile} = devices[iPhone ? 'iPhone 14' : 'Pixel 7'];
+    const device = options.phone ? {userAgent, hasTouch, isMobile} : options.device;
+    const context = await this.browser.newContext({...device, viewport, locale: 'en-US', ...(this.video && {recordVideo: {dir: this.video, size: viewport}})});
     this.contexts.push(context);
     if(name) {
       await context.addInitScript((saved) => {
         if(localStorage.getItem('account1')) return;
         for(const key in saved) localStorage.setItem(key, saved[key]);
       }, this.dc.signIn(this.ids[name]));
+    }
+
+    // the build of WebKit tested here names the machine it runs on
+    if(iPhone) {
+      await context.addInitScript(() => {
+        Object.defineProperty(navigator, 'platform', {get: () => 'iPhone'});
+        Object.defineProperty(navigator, 'maxTouchPoints', {get: () => 5});
+      });
     }
 
     const page = await context.newPage();

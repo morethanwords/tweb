@@ -3,7 +3,7 @@ import filterAsync from '@helpers/array/filterAsync';
 import contextMenuController from '@helpers/contextMenuController';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware, Middleware} from '@helpers/middleware';
-import positionMenu from '@helpers/positionMenu';
+import positionMenu, {limitMenuHeight} from '@helpers/positionMenu';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import {attachClickEvent, isKeyboardClick} from '@helpers/dom/clickEvent';
 import {logger} from '@lib/logger';
@@ -219,6 +219,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
         return;
       }
       onElementReady?.(_element);
+      if(!position) limitMenuHeight(_element);
 
       // Resolve lazily at open time so a context menu opened while the client is popped out lands in
       // the Document PiP window's body (the active overlay realm), not the background tab.

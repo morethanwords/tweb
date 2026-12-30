@@ -325,8 +325,8 @@ export default async function wrapDocument({
 
   nameDiv.append(middleEllipsisEl);
 
-  if(showSender) {
-    nameDiv.append(wrapSentTime(message));
+  if(showSender || withTime) {
+    if(showSender) nameDiv.append(wrapSentTime(message));
     // The date shares this line and the Files tab can be loaded while hidden.
     middleware.onClean(middleEllipsisEl.observeWidth());
   } else {

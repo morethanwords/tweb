@@ -230,7 +230,8 @@ export default function positionMenu(e: MouseEvent | Touch | TouchEvent, elem: H
   const getScrollWidthFromElement = (Array.from(elem.children) as HTMLElement[]).find((element) => element.classList.contains('btn-menu-items') || (element.classList.contains('btn-menu-item') && !element.classList.contains('hide'))) || elem;
 
   let {scrollWidth: menuWidth} = getScrollWidthFromElement;
-  const {scrollHeight: menuHeight} = elem;
+  // A menu held by `limitMenuHeight` takes less room than its content, which `scrollHeight` still counts in full.
+  const menuHeight = elem.style.maxHeight ? elem.offsetHeight : elem.scrollHeight;
   const rect = getAppWindow().document.body.getBoundingClientRect();
   const windowWidth = rect.width;
   const windowHeight = rect.height;

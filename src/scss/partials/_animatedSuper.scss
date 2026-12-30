@@ -42,13 +42,12 @@
   direction: ltr;
 
   &-dynamic-width {
-    width: 100vw;
     // as wide as its text until measured, not as an ancestor's `--width` (the topics column has one), which a property of a
-    // common name would inherit
-    max-width: var(--animated-counter-width, max-content);
+    // common name would inherit. Not a `max-width` under a wide `width`: Safari sizes the badge around it by the latter
+    width: var(--animated-counter-width, max-content);
 
     @include animation-level(1) {
-      transition: max-width var(--pm-transition);
+      transition: width var(--pm-transition);
     }
   }
 

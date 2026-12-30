@@ -92,6 +92,8 @@
 
     .chatlist {
       padding: 0;
+      // the section's own shows through: a square one stood out of its rounded corners
+      background-color: transparent;
     }
   }
 }

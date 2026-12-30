@@ -58,6 +58,8 @@ export class AppNavigationController {
   private modificationBusy: boolean;
   private modificationResolve: (() => void) | undefined;
   public onHashChange: (hash: string) => void;
+  /** Back was pressed, whatever it is going to close */
+  public onBack?: () => void;
   public leaving: boolean;
 
   constructor() {
@@ -204,6 +206,8 @@ export class AppNavigationController {
         return;
       }
     }
+
+    this.onBack?.();
 
     if(!USE_NAVIGATION_API && id !== this.id && KEEPS_BACK) {
       this.pushState();

@@ -39,7 +39,7 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import isChannelPostDiscussion from '@appManagers/utils/messages/isChannelPostDiscussion';
 import {AppManagers} from '@lib/managers';
-import positionMenu, {MenuPositionPadding, positionFloatingMenu} from '@helpers/positionMenu';
+import positionMenu, {DEFAULT_MENU_WINDOW_MARGIN, limitMenuHeight, MenuPositionPadding, positionFloatingMenu} from '@helpers/positionMenu';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import mediaSizes from '@helpers/mediaSizes';
 import clamp from '@helpers/number/clamp';
@@ -694,10 +694,14 @@ export default class ChatContextMenu {
 
       element = initResult.element;
       const {cleanup, destroy, menuPadding, reactionsMenu, reactionsMenuPosition} = initResult;
-      const reactionsCallbacks = reactionsMenu && reactionsMenuPosition && ChatContextMenu.appendReactionsMenu({element, reactionsMenu, reactionsMenuPosition});
+      const room = getAppWindow().innerHeight - (menuPadding?.top ?? 0) - DEFAULT_MENU_WINDOW_MARGIN * 2;
+      const isTall = element.offsetHeight > room;
+      const reactionsCallbacks = reactionsMenu && reactionsMenuPosition && ChatContextMenu.appendReactionsMenu({element, reactionsMenu, reactionsMenuPosition, wrapItems: isTall || undefined});
+      // a phone on its side: the items scroll, the reactions stay over them
+      if(isTall) limitMenuHeight(element.querySelector<HTMLElement>('.btn-menu-items') ?? element, room);
 
       const side: 'left' | 'right' = !bubble || bubble.classList.contains('is-in') ? 'left' : 'right';
-      const strip = mediaSizes.isMobile && reactionsMenuPosition === 'horizontal' ? reactionsMenu?.widthContainer : undefined;
+      const strip = (mediaSizes.isMobile || IS_TOUCH_SUPPORTED) && reactionsMenuPosition === 'horizontal' ? reactionsMenu?.widthContainer : undefined;
       const width = strip && element.offsetWidth;
       // Reserve seven reactions and More (8 × 36px + 2px padding) on a cache miss so the open menu stays put.
       const stripWidth = strip?.classList.contains('is-visible') ? strip.offsetWidth : 290;
@@ -3091,10 +3095,11 @@ export default class ChatContextMenu {
     return menuPadding;
   }
 
-  public static appendReactionsMenu({element, reactionsMenu, reactionsMenuPosition}: {
+  public static appendReactionsMenu({element, reactionsMenu, reactionsMenuPosition, wrapItems = !IS_MOBILE}: {
     element: HTMLElement,
     reactionsMenu: ChatReactionsMenu,
-    reactionsMenuPosition: 'horizontal' | 'vertical'
+    reactionsMenuPosition: 'horizontal' | 'vertical',
+    wrapItems?: boolean
   }) {
     let isReactionsMenuVisible = false;
     if(reactionsMenu) {
@@ -3117,7 +3122,7 @@ export default class ChatContextMenu {
 
     if(reactionsMenu) {
       const container = reactionsMenu.widthContainer;
-      if(!IS_MOBILE) {
+      if(wrapItems) {
         const i = document.createElement('div');
         i.classList.add('btn-menu-items', 'btn-menu-transition');
         i.append(...Array.from(element.childNodes));

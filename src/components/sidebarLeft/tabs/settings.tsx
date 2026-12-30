@@ -212,7 +212,8 @@ const Settings = () => {
     searchLayer.remove();
   });
 
-  attachClickEvent(searchBtn, openSearch, {listenerSetter: tab.listenerSetter});
+  // a touch device presses on mousedown, whose own focus would go to the button after the field has taken it
+  attachClickEvent(searchBtn, openSearch, {listenerSetter: tab.listenerSetter, cancelMouseDown: true});
 
   const subTabConfigs: SubTabConfig[] = [
     makeSubTabConfig('bell_filled', 'AccountSettings.Notifications', hotReloadGuard.tabs.AppNotificationsTab, tab),

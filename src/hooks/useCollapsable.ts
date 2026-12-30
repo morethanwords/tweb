@@ -150,6 +150,11 @@ export function useCollapsable(props: {
     const swipeHandler = new SwipeHandler({
       element: props.listenWheelOn,
       onSwipe: (xDiff, yDiff, e) => {
+        // sideways: a swipe through the photos or the folders
+        if(Math.abs(xDiff) >= Math.abs(yDiff)) {
+          return;
+        }
+
         const delta = -yDiff;
         onMove(delta, e as any as TouchEvent);
       },

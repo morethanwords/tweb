@@ -260,6 +260,11 @@
       --icon-margin: .75rem;
       height: calc(48px + 1.5rem);
 
+      // the card has no margin of its own there: the same room as a song leaves
+      @include respond-to(handhelds) {
+        --padding: .5rem;
+      }
+
       &-ico, 
       &-download {
         border-radius: 5px !important;

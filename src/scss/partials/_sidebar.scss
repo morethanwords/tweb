@@ -15,10 +15,6 @@
       transition: background-color var(--transition-standard-in);
     }
 
-    .btn-menu {
-      overflow-y: overlay;
-    }
-
     @include respond-to(handhelds) {
       padding-inline: .5rem;
     }

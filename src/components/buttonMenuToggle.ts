@@ -7,10 +7,13 @@ import ButtonMenu, {ButtonMenuItemOptionsVerifiable} from '@components/buttonMen
 import filterAsync from '@helpers/array/filterAsync';
 import {doubleRaf} from '@helpers/schedulers';
 import callbackify from '@helpers/callbackify';
+import {getAppWindow} from '@helpers/appWindow';
 import {
+  DEFAULT_MENU_WINDOW_MARGIN,
   fitFloatingMenuToWindow,
   getMenuMountTarget,
   FloatingMenuDirection,
+  limitMenuHeight,
   MenuPositionPadding,
   positionFloatingMenu,
   positionMenuTrigger
@@ -227,6 +230,16 @@ export default function ButtonMenuToggle({
       await onOpen?.(e, _element);
       if(_tempId !== tempId) return;
 
+      const padding = positionPadding ?? {top: 8, bottom: 8};
+      if(autoPosition && !floatingDirection) {
+        // Measured before the menu is put in, while the layout is still clean.
+        const {top, bottom} = button.getBoundingClientRect();
+        const room = direction.startsWith('top') ?
+          top - (padding.bottom ?? 0) :
+          getAppWindow().innerHeight - bottom - (padding.top ?? 0);
+        limitMenuHeight(_element, room - DEFAULT_MENU_WINDOW_MARGIN);
+      }
+
       const mountTarget = appendTo ?? getMenuMountTarget(button);
       mountTarget.append(_element);
       if(autoPosition) {
@@ -243,7 +256,7 @@ export default function ButtonMenuToggle({
             button,
             _element,
             direction,
-            positionPadding ?? {top: 8, bottom: 8}
+            padding
           );
         }
       }

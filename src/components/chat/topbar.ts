@@ -490,7 +490,7 @@ export default class ChatTopbar {
       icon: 'search',
       text: 'Search',
       onClick: () => {
-        this.chat.initSearch();
+        this.chat.initSearch({focus: true});
       },
       verify: () => mediaSizes.isMobile
     }, {

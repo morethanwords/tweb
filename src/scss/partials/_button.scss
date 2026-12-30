@@ -176,6 +176,19 @@ $btn-menu-z-index: 4;
       --menu-offset: calc((var(--height) + 1rem) * -1);
     }
 
+    &.has-items-wrapper {
+      padding: 0;
+      background-color: unset;
+
+      .btn-menu-items {
+        padding: .5rem 0;
+      }
+
+      .btn-menu-reactions-container {
+        --menu-offset: calc((var(--height) + .5rem) * -1);
+      }
+    }
+
     .btn-menu-item {
       --padding-left: 1rem;
       --padding-right: 2.5rem;
