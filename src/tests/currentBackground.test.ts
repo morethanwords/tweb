@@ -2,6 +2,8 @@
 import '@/tests/mocks/appImManagerUi';
 import {AppImManager} from '@lib/appImManager';
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
+import rootScope from '@lib/rootScope';
+import makeColorWallPaper from '@helpers/makeColorWallPaper';
 import themeController from '@helpers/themeController';
 import {SETTINGS_INIT} from '@config/state';
 import copy from '@helpers/object/copy';
@@ -82,4 +84,35 @@ test('a wallpaper in the cache is put on as it is', async() => {
 
   expectPutOn(getBackground, host, 1, true, undefined);
   expect(getWallPaperSlug(theme)).toBe('custom-wallpaper');
+});
+
+test('changing the global background keeps the open chat’s own wallpaper', {timeout: 60_000}, async() => {
+  const {default: Chat} = await vi.importActual<typeof import('@components/chat/chat')>('@components/chat/chat');
+  const {default: appChatBackground} = await vi.importActual<typeof import('@components/chat/bubbles/chatBackground')>('@components/chat/bubbles/chatBackground');
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({fillRect() {}} as any);
+  const broadcast = vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
+  const managers = rootScope.managers;
+  onTestFinished(() => {rootScope.managers = managers;});
+  rootScope.managers = {appStateManager: {setByKey: vi.fn(async() => {})}, apiManager: {setThemeParams: vi.fn()}} as any;
+  setAppSettingsSilent({...copy(SETTINGS_INIT), theme: 'day'});
+  themeController.setTheme();
+  const highlight = 'hsla(1, 2%, 3%, .4)';
+  await themeController.setWallpaperForCurrentTheme(makeColorWallPaper(0xff0000), highlight);
+
+  appChatBackground.attach(document.createElement('div'));
+  const chat = Object.create(Chat.prototype) as InstanceType<typeof Chat>;
+  chat.appImManager = Object.assign(Object.create(AppImManager.prototype), {chats: [chat], log: vi.fn(), appChatBackground});
+  const color = () => Array.from(chat.gradientRenderer!.getAverageColor());
+  chat.currentWallPaper = makeColorWallPaper(0x00ff00);
+  await chat.publishBackground();
+  expect(color()).toEqual([0, 255, 0, 255]);
+
+  await themeController.setWallpaperForCurrentTheme(makeColorWallPaper(0x0000ff), highlight);
+  await chat.appImManager.applyCurrentTheme({broadcastEvent: true});
+  expect(broadcast).toHaveBeenCalledWith('background_change');
+  expect(color()).toEqual([0, 255, 0, 255]);
+
+  chat.currentWallPaper = undefined;
+  await chat.publishBackground();
+  expect(color()).toEqual([0, 0, 255, 255]);
 });

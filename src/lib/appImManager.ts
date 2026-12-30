@@ -605,9 +605,7 @@ export class AppImManager extends EventListenerBase<{
     }, {once: true});
 
     rootScope.addEventListener('theme_changed', () => {
-      // When the active chat pins its own per-chat theme/wallpaper it re-publishes its own
-      // day/night variant via Chat._handleBackgrounds. `applyCurrentTheme` re-applies the *global*
-      // background, which would race and clobber the per-chat one — so defer to the chat here.
+      // Chat._handleBackgrounds already publishes the day/night variant, so skip the global wallpaper cache lookup.
       if(this.chat?.ownsBackground) return;
       this.applyCurrentTheme({
         broadcastEvent: true,
@@ -3081,7 +3079,7 @@ export class AppImManager extends EventListenerBase<{
     this.log('setBackground', broadcastEvent, skipAnimation);
     const transition = skipAnimation ? 'instant' : 'fade';
     const {chat} = this;
-    const promise = chat?.hasBubblelessPage ?
+    const promise = chat?.ownsBackground ?
       chat.publishBackground(transition) :
       this.appChatBackground.setBackground({transition});
     return promise.then(() => {
