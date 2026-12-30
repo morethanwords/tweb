@@ -580,6 +580,49 @@ describe('a message that comes while the open chat, scrolled to its end, is read
   });
 });
 
+describe('a page of the history that goes in below the first unread message', () => {
+  async function load(isHistoryPage: boolean) {
+    let distanceToEnd = 0;
+    const container = document.createElement('div'), chatContainer = document.createElement('div');
+    const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+      log: makeChatLogMock(),
+      chat: {type: ChatType.Chat, peerId: 10, container: chatContainer, getMessage: (mid: number) => ({_: 'message', pFlags: {}, peerId: 10, mid})},
+      container,
+      chatInner: document.createElement('div'),
+      changedMids: new Map(),
+      ephemeralHistoryLoaded: true,
+      batchProcessor: {},
+      scrolledDown: false,
+      scrollable: {loadedAll: {top: true, bottom: false}, getDistanceToEnd: () => distanceToEnd},
+      getMiddleware: () => () => true,
+      getMessageAsItIsNow: (message: any) => message,
+      setLoaded: async(side: 'top' | 'bottom', value: boolean) => {
+        harness.scrollable.loadedAll[side] = value;
+      },
+      safeRenderMessage: async() => {
+        // * a scroll that ends while the page is on its way into the list
+        harness.updateScrolledDown();
+        await pause(0);
+        distanceToEnd = 600;
+      },
+      checkIfEmptyPlaceholderNeeded: (): void => undefined
+    });
+    await harness.performHistoryResult({history: [2], isEnd: {top: true, bottom: true}}, false, isHistoryPage);
+    return {harness, isButtonShown: chatContainer.classList.contains('is-go-down-visible')};
+  }
+
+  test('leaves the chat above its end, whatever was measured while the page was on its way', async() => {
+    const {harness, isButtonShown} = await load(true);
+    expect(harness.scrolledDown).toBe(false);
+    expect(isButtonShown).toBe(true);
+  });
+
+  test('is told from a new message, which the chat at its end goes on to follow', async() => {
+    const {harness} = await load(false);
+    expect(harness.scrolledDown).toBe(true);
+  });
+});
+
 describe('chat unread delimiter', () => {
   const peerId = -10 as PeerId;
   const readMaxId = MESSAGE_ID_OFFSET + 4;

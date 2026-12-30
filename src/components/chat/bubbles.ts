@@ -13587,6 +13587,11 @@ export default class ChatBubbles {
       this.messagesQueueOnRenderAdditional?.();
     }
 
+    // * the chat counts as loaded to its end before the page is in: the end of what was there passed for the chat's, and what goes in below is no scroll
+    if(isHistoryPage && this.scrolledDown && !this.chat.setPeerPromise) {
+      this.updateScrolledDown();
+    }
+
     log?.('performHistoryResult end');
   }
 
