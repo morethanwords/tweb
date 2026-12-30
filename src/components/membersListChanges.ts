@@ -1,6 +1,6 @@
 import type {ChannelParticipant, ChatParticipants, Update} from '@layer';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
-import {isBannedParticipant, isMemberParticipant} from '@appManagers/utils/chats/isBannedParticipant';
+import {isMemberParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 
 /**
  * What a list of a supergroup's members does with a change of one participant: the row drawn for them goes, and is
@@ -19,7 +19,7 @@ export function getChannelMembersListChange(
   const cameIn = !prevParticipant || (typeof(prevParticipant) === 'object' && !isMemberParticipant(prevParticipant));
   return {
     peerId,
-    remove: wasDrawn || !!isBannedParticipant(newParticipant),
+    remove: wasDrawn || (!!newParticipant && !isMemberParticipant(newParticipant)),
     draw: isMemberParticipant(newParticipant) && (cameIn || wasDrawn) ? newParticipant : undefined
   };
 }

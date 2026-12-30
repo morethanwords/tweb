@@ -212,13 +212,14 @@ export default async function showDeleteDialogPopup(
           text: 'DeleteChat.DeleteGroupForAll'
         }];
       } else {
+        const isBasicGroup = peerType === 'group';
         title = 'LeaveMegaMenu';
-        description = 'AreYouSureDeleteAndExitName';
+        description = isBasicGroup ? 'AreYouSureDeleteAndExitName' : 'MegaLeaveAlertWithName';
         descriptionArgs = [peerTitleElement];
         buttons = [{
-          langKey: 'DeleteChatUser',
+          langKey: isBasicGroup ? 'DeleteChatUser' : 'LeaveMegaMenu',
           isDanger: true,
-          callback: (e, checkboxes) => callbackLeave(e, checkboxes, true)
+          callback: (e, checkboxes) => callbackLeave(e, checkboxes, isBasicGroup)
         }];
       }
 

@@ -2310,13 +2310,10 @@ export default class AppSearchSuper {
     let promise: Promise<void>;
 
     const renderParticipants = async(participants: (ChatParticipant | ChannelParticipant | Chat)[]) => {
-      if(this.loadMutex) {
+      if(this.loadMutex && !this.membersMiddlewareHelper) {
         await this.loadMutex;
-
-        if(!middleware()) {
-          return;
-        }
       }
+      if(!middleware()) return;
 
       if(!this.membersList || !this.membersParticipantMap || !this.membersMiddlewareHelper) {
         const membersParticipantMap = this.membersParticipantMap = new Map();
@@ -2474,19 +2471,17 @@ export default class AppSearchSuper {
       const membersList = this.membersList;
       const membersParticipantMap = this.membersParticipantMap;
       const chat = chatId ? apiManagerProxy.getChat(chatId) : undefined;
-      type MemberPeerEntry = {
-        peerId: PeerId,
-        rank: SortedUserListRank | undefined,
-        participant: typeof participants[0]
-      };
-      const peerIds: MemberPeerEntry[] = participants.map((participant) => {
+      // The worker mirrors users before their membership updates. Waiting for it here lets a later
+      // departure in the same difference overtake the insertion of the row.
+      for(const participant of participants) {
         const peerId = userId ? (participant as Chat.chat).id.toPeerId(true) : getParticipantPeerId(participant as ChannelParticipant);
-        if(chatId ? peerId.isAnyChat() : peerId.isUser()) {
-          return;
-        }
+        if(chatId ? peerId.isAnyChat() : peerId.isUser()) continue;
 
         let rank: SortedUserListRank | undefined;
         if(chatId) {
+          const user = apiManagerProxy.getUser(peerId.toUserId());
+          if(!user || user.pFlags.deleted) continue;
+
           const _participant = participant as ChannelParticipant;
           const role = getMemberTagRole(_participant);
           const editable = !!chat && canEditMemberTag(chat, peerId, rootScope.myId, _participant);
@@ -2496,29 +2491,6 @@ export default class AppSearchSuper {
           }
         }
 
-        return {
-          peerId,
-          rank,
-          participant
-        };
-      }).filter((item): item is MemberPeerEntry => Boolean(item));
-
-      const filtered = await filterAsync(peerIds, async({peerId}) => {
-        const peer: User | Chat = await this.managers.appPeersManager.getPeer(peerId);
-        if(!middleware()) {
-          return false;
-        }
-
-        if(!peer || (peer as User.user).pFlags.deleted) {
-          return false;
-        }
-
-        return true;
-      });
-
-      for(const item of filtered) {
-        if(!item) continue;
-        const {peerId, rank, participant} = item;
         if(rank) {
           membersList.ranks.set(peerId, rank);
         } else {

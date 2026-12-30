@@ -8,7 +8,7 @@
 import deepEqual from '@helpers/object/deepEqual';
 import isObject from '@helpers/object/isObject';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
-import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, ChannelsToggleForum, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputCheckPasswordSRP, InputFile, InputPeer, InputUser, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
+import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, ChannelsToggleForum, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputCheckPasswordSRP, InputFile, InputPeer, InputUser, Message, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
 import {AppManager} from '@appManagers/manager';
 import hasRights, {hasEnoughBoosts, isSendRight} from '@appManagers/utils/chats/hasRights';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
@@ -60,6 +60,8 @@ export type ChatRights = keyof ChatBannedRights['pFlags'] | keyof ChatAdminRight
 const TEST_SPONSORED = false;
 const MOVE_HOLD_TIME = 15e3;
 const JUST_SEEN_TIME = 10e3;
+// Default chatSizeMax in tdesktop's mtproto_config.h.
+const SMALL_MEGAGROUP_SIZE = 200;
 
 const isInNewsFeed = (chat?: Chat) => chat?._ === 'channel' && !!chat.pFlags.broadcast && (!chat.pFlags.left || !!chat.pFlags.in_news);
 
@@ -278,6 +280,9 @@ export class AppChatsManager extends AppManager {
 
     (chat as Chat.chat).pFlags ??= {};
 
+    const updatedCount = this.savingUpdates && chat._ === 'channel' && chat.pFlags.megagroup && !chat.pFlags.min ?
+      chat.participants_count : undefined;
+
     // * a closed channel stays `min` when a forward is all that named it (`forbidChannel`): not saved, it would be asked for without end
     if(chat._ === 'channel' && chat.pFlags.min && oldChat !== undefined) {
       if(oldChat._ !== 'channel') return;
@@ -369,6 +374,14 @@ export class AppChatsManager extends AppManager {
       safeReplaceObject(oldChat, chat);
       this.mirrorChat(oldChat);
       if(!unchanged) this.rootScope.dispatchEvent('chat_update', chat.id);
+
+      // The count in updates already includes all their joins and departures, even across a difference.
+      if(updatedCount !== undefined && updatedCount > SMALL_MEGAGROUP_SIZE) {
+        this.appProfileManager.modifyCachedFullChat<ChatFull.channelFull>(chat.id, (full) => {
+          if(full.participants_count === updatedCount) return false;
+          full.participants_count = updatedCount;
+        });
+      }
 
       storiesCallback?.();
 
@@ -797,10 +810,7 @@ export class AppChatsManager extends AppManager {
         });
       });
 
-      participantUpdates.forEach((update) => {
-        this.apiUpdatesManager.processLocalUpdate(update);
-      });
-
+      this.applyParticipantUpdates(messagesInvitedUsers.updates, participantUpdates);
       this.onChatUpdatedForce(id, messagesInvitedUsers.updates);
       return messagesInvitedUsers.missing_invitees;
     });
@@ -1290,8 +1300,7 @@ export class AppChatsManager extends AppManager {
         participant: newParticipant
       });
     }
-    this.apiUpdatesManager.processLocalUpdate(update);
-
+    this.applyParticipantUpdates(updates, [update]);
     this.onChatUpdatedForce(id, updates);
     return returnParticipant ? newParticipant : id;
   }
@@ -1434,6 +1443,24 @@ export class AppChatsManager extends AppManager {
     });
   }
 
+  private applyParticipantUpdates(updates: Updates, participants: Update.updateChannelParticipant[]) {
+    // The service message in this very response knows neither the new admin rights nor the ban.
+    // Checking the sender instead would also drop changes made on another device.
+    for(const update of getUpdatesList(updates)) {
+      if(update._ !== 'updateNewChannelMessage' || update.message._ !== 'messageService') continue;
+      const {action} = update.message;
+      if(action._ !== 'messageActionChatAddUser' && action._ !== 'messageActionChatDeleteUser') continue;
+
+      // editAdmin also invites a non-member. getParticipantOrMissing gave the editor a placeholder.
+      if(action._ === 'messageActionChatAddUser' && participants[0]?.new_participant?._ === 'channelParticipantAdmin') {
+        delete participants[0].prev_participant;
+      }
+      Object.assign(update, {participantsApplied: true});
+    }
+
+    participants.forEach((update) => this.apiUpdatesManager.processLocalUpdate(update));
+  }
+
   private generateUpdateChannelParticipant({
     chatId: id,
     prevParticipant: prevParticipant,
@@ -1510,8 +1537,7 @@ export class AppChatsManager extends AppManager {
       newParticipant
     });
 
-    this.apiUpdatesManager.processLocalUpdate(update);
-
+    this.applyParticipantUpdates(updates, [update]);
     this.onChatUpdated(id, updates);
   }
 
@@ -2056,6 +2082,63 @@ export class AppChatsManager extends AppManager {
     this.appProfileManager.invalidateChannelParticipants(update.channel_id);
     this.rootScope.dispatchEvent('chat_participant', update);
   };
+
+  /**
+   * What somebody else does with the members of a supergroup comes to a person as a service message only
+   * (`updateChannelParticipant` is for bots): the members kept here follow it, as in tdesktop's applyServiceChanges
+   */
+  public applyMembersMessage({peerId, fromId, action}: Message.messageService) {
+    if(!peerId || !peerId.isAnyChat() || !this.isMegagroup(peerId.toChatId())) {
+      return;
+    }
+
+    const chatId = peerId.toChatId();
+    let joined: UserId[] = [], left: UserId | undefined;
+    switch(action._) {
+      case 'messageActionChatAddUser':
+      case 'messageActionChatAddUsers':
+      case 'messageActionChatJoined':
+      case 'messageActionChatJoinedYou':
+        joined = action.users ?? [];
+        break;
+      case 'messageActionChatJoinedByLink':
+      case 'messageActionChatJoinedByRequest':
+      case 'messageActionChatJoinedViaCommunity':
+        if(fromId?.isUser()) joined = [fromId.toUserId()];
+        break;
+      case 'messageActionChatDeleteUser':
+      case 'messageActionChatLeave':
+        left = action.user_id;
+        break;
+    }
+
+    if(!joined.length && !left) {
+      return;
+    }
+
+    // * in a big group somebody comes and goes all the time: its full info is not asked for at every one of them
+    const count = (this.appProfileManager.getCachedFullChat(chatId) as ChatFull.channelFull | undefined)?.participants_count;
+    if(count !== undefined && count <= SMALL_MEGAGROUP_SIZE) {
+      this.appProfileManager.invalidateChannelParticipants(chatId);
+    } else {
+      this.appProfileManager.clearChannelParticipantsCache(chatId);
+    }
+
+    const date = tsNow(true);
+    for(const userId of joined) {
+      this.rootScope.dispatchEvent('chat_participant', this.generateUpdateChannelParticipant({
+        chatId,
+        newParticipant: {_: 'channelParticipant', user_id: userId, date}
+      }));
+    }
+
+    if(left) {
+      this.rootScope.dispatchEvent('chat_participant', this.generateUpdateChannelParticipant({
+        chatId,
+        newParticipant: {_: 'channelParticipantLeft', peer: this.appPeersManager.getOutputPeer(left.toPeerId(false))}
+      }));
+    }
+  }
 
   private onUpdateChatDefaultBannedRights = (update: Update.updateChatDefaultBannedRights) => {
     const chatId = this.appPeersManager.getPeerId(update.peer).toChatId();

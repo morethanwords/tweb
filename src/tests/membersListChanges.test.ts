@@ -62,6 +62,7 @@ describe('a supergroup\'s list of members', () => {
   });
 
   it('counts out a member not drawn yet who was removed', () => {
+    expect(getChannelMembersListChange(update(undefined, left), drawn())).toEqual({peerId: PEER_ID, remove: true, draw: undefined});
     expect(getChannelMembersListChange(update(member, removed), drawn())).toEqual({peerId: PEER_ID, remove: true, draw: undefined});
   });
 });

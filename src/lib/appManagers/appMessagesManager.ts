@@ -11148,7 +11148,8 @@ export class AppMessagesManager extends AppManager {
     const chatId = peerId.toChatId();
     const chat = this.appChatsManager.getChat(chatId);
     const date = (chat as Chat.channel)?.date;
-    if(!date || !this.appChatsManager.isInChat(chatId) || !(chat as Chat.channel).pFlags.broadcast) {
+    // * its creator never joined it (as Android's checkChatInviter)
+    if(!date || !this.appChatsManager.isInChat(chatId) || !(chat as Chat.channel).pFlags.broadcast || (chat as Chat.channel).pFlags.creator) {
       return;
     }
 
@@ -11922,6 +11923,7 @@ export class AppMessagesManager extends AppManager {
 
       if(!isLocalThreadUpdate) {
         this.dispatchTonConnectRequest(message);
+        if(!('participantsApplied' in update)) this.appChatsManager.applyMembersMessage(message);
       }
 
       if(action._ === 'messageActionTopicEdit' && !isLocalThreadUpdate && threadId && !this.applyForumTopicEdit(peerId, threadId, action)) {

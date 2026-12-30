@@ -2576,6 +2576,7 @@ const lang = {
   'MonoforumLeaveAlertWithName': 'Are you sure you want to leave **%1$s**?',
   'ChannelLeaveAlertWithName': 'Are you sure you want to leave **%1$s**?',
   'LeaveMegaMenu': 'Leave group',
+  'MegaLeaveAlertWithName': 'Are you sure you want to leave **%1$s**?',
   'DeleteChatUser': 'Delete chat',
   'PleaseEnterCurrentPassword': 'Enter your password',
   'PleaseEnterFirstPassword': 'Enter a password',

@@ -9,7 +9,7 @@ import {Message} from '@layer';
 const {channelId, peerId, idsManager, mid} = makeChannelIds();
 const JOINED_AT = 35;
 
-function setup(serverTimeOffset = 0) {
+function setup(serverTimeOffset = 0, creator?: true) {
   const mirror = vi.fn();
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: mirror} as any);
 
@@ -27,7 +27,7 @@ function setup(serverTimeOffset = 0) {
       getOutputPeer: (peerId: PeerId) => ({_: 'peerChannel', channel_id: peerId.toChatId()})
     },
     appChatsManager: {
-      getChat: () => ({_: 'channel', id: channelId, date: JOINED_AT, pFlags: {broadcast: true}}),
+      getChat: () => ({_: 'channel', id: channelId, date: JOINED_AT, pFlags: {broadcast: true, creator}}),
       isInChat: () => true
     },
     rootScope: {dispatchEvent: vi.fn()},
@@ -69,6 +69,15 @@ function setup(serverTimeOffset = 0) {
 }
 
 describe('"You joined this channel"', () => {
+  test('is not said to the one who created it', () => {
+    const {historyStorage, merge} = setup(0, true);
+
+    merge([5, 4, 3, 2]);
+
+    expect(historyStorage.channelJoinedMid).toBeUndefined();
+    expect([...historyStorage.history.first]).toEqual([mid(5), mid(4), mid(3), mid(2)]);
+  });
+
   test('stands where the account joined, in a page of the history loaded from the server', () => {
     const {manager, mirror, historyStorage, merge} = setup();
 

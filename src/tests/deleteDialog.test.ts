@@ -36,3 +36,29 @@ test.each([
   options.buttons![0].callback!({} as MouseEvent, canRevoke ? new Set(['DeleteMessagesOptionAlso']) : undefined);
   expect(flushHistory).toHaveBeenCalledWith({peerId, justClear: false, revoke: canRevoke || undefined});
 });
+
+test.each([
+  ['a supergroup is just left', 'megagroup', 'MegaLeaveAlertWithName', 'LeaveMegaMenu'],
+  ['a basic group goes with its history', 'group', 'AreYouSureDeleteAndExitName', 'DeleteChatUser']
+] as const)('a member leaves: %s', async(_, peerType, description, button) => {
+  const leave = vi.fn().mockResolvedValue(undefined);
+  const flushHistory = vi.fn();
+  const onSelect = vi.fn();
+  Object.assign(mocks.managers, {
+    appPeersManager: {isSavedDialog: () => false},
+    appChatsManager: {hasRights: async() => false, leave},
+    appMessagesManager: {flushHistory}
+  });
+
+  await showDeleteDialogPopup(-42, peerType, onSelect);
+  const options = mocks.showPopup.mock.lastCall![1];
+  expect(options.titleLangKey).toBe('LeaveMegaMenu');
+  expect(options.descriptionLangKey).toBe(description);
+  expect(options.buttons!.map(({langKey}) => langKey)).toEqual([button]);
+
+  options.buttons![0].callback!({} as MouseEvent);
+  await onSelect.mock.calls[0][0];
+  expect(leave).toHaveBeenCalledExactlyOnceWith(42);
+  if(peerType === 'group') expect(flushHistory).toHaveBeenCalledExactlyOnceWith({peerId: -42});
+  else expect(flushHistory).not.toHaveBeenCalled();
+});
