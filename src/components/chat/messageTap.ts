@@ -41,7 +41,13 @@ export default function attachMessageTap(options: {
   listenerSetter.addCleanup(clear);
   listenerSetter.add(element)('touchmove', clear, {passive: true});
   listenerSetter.add(element)('touchcancel', clear);
-  listenerSetter.add(element)('contextmenu', clear);
+  listenerSetter.add(element)('contextmenu', (event) => {
+    clear();
+    if(!pressByMouse || event.button !== 2) return;
+    options.onTap(event);
+    // ChatSelection listens on the same container and would take this right click for a long press.
+    if(event.defaultPrevented) event.stopImmediatePropagation();
+  });
   listenerSetter.add(element)('pointerdown', (event) => {
     if(!event.isPrimary) return;
     pressByMouse = event.pointerType === 'mouse';

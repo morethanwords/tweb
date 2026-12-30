@@ -61,6 +61,19 @@ function setup() {
   return {bubble, menu, open, toggle};
 }
 
+test('a mouse right-click on a touch screen opens the message menu without selecting the message', () => {
+  apple = false;
+  const {bubble, open, toggle} = setup();
+  const target = bubble.querySelector('.message')!;
+  target.dispatchEvent(new PointerEvent('pointerdown', {...init, pointerType: 'mouse', isPrimary: true, button: 2}));
+  target.dispatchEvent(new MouseEvent('mousedown', {...init, button: 2}));
+  const event = new MouseEvent('contextmenu', {...init, button: 2});
+  target.dispatchEvent(event);
+  expect(open).toHaveBeenCalledExactlyOnceWith(event);
+  expect(toggle).not.toHaveBeenCalled();
+  expect(event.defaultPrevented).toBe(true);
+});
+
 async function expectCopied(menu: ReturnType<typeof setup>['menu'], text: string, copied: string) {
   await vi.advanceTimersByTimeAsync(0);
   const copy = menu['buttons'].find((button) => button.text === text);
