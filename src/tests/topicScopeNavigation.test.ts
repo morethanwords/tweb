@@ -25,7 +25,7 @@ function makeHost(under: Place) {
   const root = makeChat(ChatType.Chat, under);
   const inner = makeChat(ChatType.Pinned, under);
   const host = {
-    managers: {},
+    managers: {appMessagesManager: {markDialogUnread: vi.fn(async() => {})}},
     peersAskedFor: 0,
     chats: [root, inner],
     get chat() {

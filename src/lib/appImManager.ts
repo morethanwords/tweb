@@ -4309,16 +4309,23 @@ export class AppImManager extends EventListenerBase<{
       }
     }
 
-    // a chat whose opening did not finish still has the last one's parts: `Chat.setPeer` opens it anew
-    // * shown again as it was left, unless a message of it is asked for
-    if(isSamePeer && !options.lastMsgId && chat.peerChanged !== false && mediaSizes.activeScreen <= ScreenSize.medium && document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME)) {
-      if('newsVisit' in options) chat.newsVisit = options.newsVisit;
-      this.selectTab(APP_TABS.CHAT, animate);
-      return false;
-    }
+    // A chat whose opening did not finish still has the last one's parts: Chat.setPeer opens it anew.
+    const showAgain = isSamePeer && !options.lastMsgId && chat.peerChanged !== false &&
+      mediaSizes.activeScreen <= ScreenSize.medium && document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME);
 
-    if(peerId || clears || mediaSizes.activeScreen !== ScreenSize.mobile) {
-      const result = await chat.setPeer(options as any as Parameters<Chat['setPeer']>[0]);
+    if(showAgain || peerId || clears || mediaSizes.activeScreen !== ScreenSize.mobile) {
+      const result = showAgain ? null : await chat.setPeer(options as any as Parameters<Chat['setPeer']>[0]);
+
+      // Both showing the chat behind the list and scrolling to a mounted bubble skip the unread mark reset in ChatBubbles.
+      if(result === null && peerId && options.type === ChatType.Chat && !options.lastMsgId && !options.threadId && !options.afterLock) {
+        managers.appMessagesManager.markDialogUnread({peerId, monoforumThreadId: options.monoforumThreadId, read: true, markOnly: true}).catch(noop);
+      }
+
+      if(showAgain) {
+        if('newsVisit' in options) chat.newsVisit = options.newsVisit;
+        this.selectTab(APP_TABS.CHAT, animate);
+        return false;
+      }
 
       const promise = result?.cached ? result.promise : Promise.resolve();
       if(peerId) {

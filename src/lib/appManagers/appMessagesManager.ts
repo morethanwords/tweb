@@ -9525,6 +9525,7 @@ export class AppMessagesManager extends AppManager {
       this.monoforumDialogsStorage.getDialogByParent(peerId, monoforumThreadId) :
       this.getDialogOnly(peerId);
 
+    if(markOnly && read && !dialog?.pFlags.unread_mark) return;
     if(!dialog) return Promise.reject();
 
     if(

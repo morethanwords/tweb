@@ -6,6 +6,9 @@ import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
 import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import {ChatType} from '@components/chat/chatType';
 import '@helpers/peerIdPolyfill';
+import {useOfflineTestClient} from '@/tests/api/harness';
+import {makeUser} from '@/tests/helpers/contactsManager';
+import {makeDialog} from '@/tests/helpers/dialogsStorage';
 
 const prototype = AppImManager.prototype as any;
 const USER_PEER_ID = (42 as UserId).toPeerId(false);
@@ -21,7 +24,7 @@ function makeHost(openPeerId: PeerId, openThreadId?: number) {
   };
 
   return {
-    managers: {appDraftsManager: {setDraft: vi.fn()}},
+    managers: {appDraftsManager: {setDraft: vi.fn()}, appMessagesManager: {markDialogUnread: vi.fn(async() => {})}},
     chat,
     chats: [chat],
     peersAskedFor: 0,
@@ -121,4 +124,35 @@ test.each([
   Object.assign(host.chat, {peerChanged});
   await setPeerUnderChatList(host, {peerId: USER_PEER_ID, type: ChatType.Chat});
   expect(host.chat.setPeer).toHaveBeenCalledTimes(times);
+});
+
+describe('a chat marked unread while still open', () => {
+  const getClient = useOfflineTestClient();
+
+  test.each(['beside', 'behind'])('picking it again %s the list clears only the mark', async(where) => {
+    const {apiManager, managers} = getClient();
+    const {appMessagesManager, appUsersManager, dialogsStorage} = managers;
+    const peerId = where === 'beside' ? USER_PEER_ID : OTHER_USER_PEER_ID;
+    appUsersManager.saveApiUsers([makeUser(peerId.toUserId(), 'Chat')]);
+    dialogsStorage.saveDialog({dialog: makeDialog(peerId, {top_message: 11, read_inbox_max_id: 11, folder_id: 0})});
+    const invoke = vi.spyOn(apiManager, 'invokeApi').mockResolvedValue(true);
+    onTestFinished(() => invoke.mockRestore());
+    await appMessagesManager.markDialogUnread({peerId});
+    expect(dialogsStorage.getFolder(0).unreadPeerIds.has(peerId)).toBe(true);
+    invoke.mockClear();
+
+    const host = makeHost(peerId);
+    Object.assign(host, {managers});
+    // A scroll to an already mounted message returns null from ChatBubbles.setPeer.
+    const setPeer = vi.fn(async() => null);
+    Object.assign(host.chat, {peerChanged: true, setPeer});
+    const options = {peerId, type: ChatType.Chat};
+    const pickChat = () => where === 'behind' ? setPeerUnderChatList(host, options) : prototype.setPeer.call(host, options);
+    await pickChat();
+
+    expect(setPeer).toHaveBeenCalledTimes(where === 'behind' ? 0 : 1);
+    expect(dialogsStorage.getFolder(0).unreadPeerIds.has(peerId)).toBe(false);
+    await pickChat();
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('messages.markDialogUnread', expect.objectContaining({unread: undefined}));
+  });
 });
