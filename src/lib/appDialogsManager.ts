@@ -2428,7 +2428,7 @@ export class AppDialogsManager {
     // * the row shows the album's caption, which is not always the last message's
     const captioned = message?.grouped_id ? getGroupedText(apiManagerProxy.getMessagesByGroupedId(message.grouped_id)) : undefined;
 
-    return [
+    const parts = [
       options.peerId,
       options.isSaved,
       options.highlightWord,
@@ -2460,7 +2460,17 @@ export class AppDialogsManager {
       messageMedia?.pFlags?.spoiler,
       (messageMedia as MessageMedia.messageMediaPhoto)?.ttl_seconds,
       message?.message
-    ].join('\x01');
+    ];
+
+    if(
+      !draftMessage && lastMessage?._ === 'messageService' &&
+      lastMessage.action._ === 'messageActionPinMessage' && lastMessage.reply_to_mid
+    ) {
+      const pinned = apiManagerProxy.getMessageByPeer(lastMessage.peerId ?? options.peerId, lastMessage.reply_to_mid);
+      if(pinned?._ === 'message') parts.push(pinned.peerId, pinned.mid, pinned.edit_date, pinned.message);
+    }
+
+    return parts.join('\x01');
   }
 
   private async setLastMessage({

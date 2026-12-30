@@ -86,8 +86,26 @@ function setup(stored: Message.message) {
     processLocalUpdate.mockImplementation((update) => (manager as any).onUpdateMessageReactions(update));
     return () => storage.get(mid)!.reactions;
   };
-  return {edit, drawnAsEdit, reactionsUpdated, reactionsShown};
+  return {edit, drawnAsEdit, reactionsUpdated, reactionsShown, manager, mid, dispatchEvent};
 }
+
+test('an edit refreshes the dialog only when its last pin quotes that message', () => {
+  const {edit, manager, mid, dispatchEvent} = setup(post({message: 'Room 305'}));
+  const topMessage = {
+    _: 'messageService', id: 31, mid: mid + 1, peerId, peer_id: {_: 'peerChannel', channel_id: channelId},
+    date: 1010, pFlags: {}, action: {_: 'messageActionPinMessage'}, reply_to_mid: mid - 1
+  } as const;
+  manager.getHistoryMessagesStorage(peerId).set(topMessage.mid, topMessage);
+  const dialog = {peerId, top_message: topMessage.mid, topMessage};
+  vi.mocked(manager.getDialogOnly).mockReturnValue(dialog as any);
+
+  edit(post({message: 'Room 507', edit_date: 1100}));
+  expect(dispatchedEvents(dispatchEvent, 'dialogs_multiupdate')).toHaveLength(0);
+
+  manager.getHistoryMessagesStorage(peerId).set(topMessage.mid, {...topMessage, reply_to_mid: mid});
+  edit(post({message: 'Room 508', edit_date: 1200}));
+  expect(dispatchedEvents(dispatchEvent, 'dialogs_multiupdate')).toEqual([new Map([[peerId, {dialog}]])]);
+});
 
 test('new text that comes with new reactions is drawn', () => {
   const {edit, drawnAsEdit, reactionsUpdated} = setup(post());

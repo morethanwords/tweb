@@ -27,10 +27,11 @@ import DotRenderer from '@components/dotRenderer';
 import Icon from '@components/icon';
 import isSuspiciousUrl from '@helpers/string/isSuspiciousUrl';
 import isWhitelistedUrl, {isMaskedUrlTrusted} from '@lib/richTextProcessor/isWhitelistedUrl';
-import {createRoot, createSignal, createEffect, onCleanup} from 'solid-js';
+import {createRoot, createRenderEffect, onCleanup, untrack} from 'solid-js';
 import formatFormattedDate from '@helpers/date/formatFormattedDate';
 import formatRelativeTime from '@helpers/date/formatRelativeTime';
-import tsNow from '@helpers/tsNow';
+import {MAX_TIMEOUT} from '@lib/constants';
+import {getServerTime} from '@stores/serverTime';
 import filterDisabledEntities, {markMessageLinkEntity} from '@lib/richTextProcessor/filterDisabledEntities';
 import {RICH_TEXT_BUTTON_SELECTOR, setRichTextButton} from '@lib/richTextProcessor/richTextButtons';
 import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
@@ -856,38 +857,38 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
             textNode.data = text;
           };
           if(entity.pFlags.relative) {
-            const updateRelativeText = (now: number) => {
-              const result = formatRelativeTime(entity.date, now);
+            const intl = new I18n.IntlElement({element: dateElement});
+            const updateRelativeText = () => {
+              const result = formatRelativeTime(entity.date, getServerTime());
               updateText(I18n.format(result.key, true, result.args));
               return result.updateInterval;
             };
+            // A language refresh must not restart the countdown or subscribe the caller to the clock.
+            intl.update = () => untrack(updateRelativeText);
 
-            // drawn at once: an effect made while another one runs comes after it, when the fragment is normalized and an empty text node gone
-            updateRelativeText(tsNow(true));
-            if(options.middleware) {
-              const dispose = createRoot((dispose) => {
-                const [now, setNow] = createSignal(tsNow(true));
-                let timerId: ReturnType<typeof setTimeout>;
-
-                const scheduleUpdate = (ms: number) => {
-                  clearTimeout(timerId);
-                  timerId = setTimeout(() => {
-                    setNow(tsNow(true));
-                  }, ms);
-                };
-
-                createEffect(() => {
-                  scheduleUpdate(updateRelativeText(now()));
+            const {middleware} = options;
+            if(middleware) {
+              createRoot((dispose) => {
+                // A queued effect would run after fragment.normalize() has removed the empty text node.
+                createRenderEffect(() => {
+                  let timerId: ReturnType<typeof setTimeout>;
+                  const tick = () => {
+                    timerId = setTimeout(tick, Math.min(updateRelativeText(), MAX_TIMEOUT));
+                  };
+                  tick();
+                  onCleanup(() => clearTimeout(timerId));
                 });
-
-                onCleanup(() => clearTimeout(timerId));
-                return dispose;
+                middleware.onClean(dispose);
               });
-
-              options.middleware.onClean(dispose!);
+            } else {
+              intl.update();
             }
           } else {
-            updateText(formatFormattedDate(entity.date, entity.pFlags));
+            const intl = entity.pFlags.short_time || entity.pFlags.long_time ?
+              new I18n.IntlDateElement({element: dateElement, options: {}}) :
+              new I18n.IntlElement({element: dateElement});
+            intl.update = () => updateText(formatFormattedDate(entity.date, entity.pFlags));
+            intl.update();
           }
         }
 

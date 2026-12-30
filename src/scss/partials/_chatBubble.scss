@@ -1996,28 +1996,23 @@
     }
   }
 
-  .title-flex {
-    display: flex;
-    max-width: inherit;
-    overflow: inherit;
-    overflow-clip-margin: inherit;
-
-    > .bubble-name-first {
-      flex: 0 1 auto;
-      min-width: 0;
-      white-space: nowrap;
-      overflow: clip;
-      overflow-clip-margin: $link-plate-bleed;
-      text-overflow: ellipsis;
-    }
-
-    // the line is laid out in the interface's direction whatever its texts' are: `.name` around it is `dir=auto`, which an
-    // Arabic tag after a Latin name would turn right to left
+  // The name and message use dir="auto". A tag must not flip the sender's row, and reactions
+  // must leave room for the time at the same end where .time-inner is drawn.
+  .title-flex,
+  .name-with-via,
+  .message .reactions-like-block {
     direction: ltr;
 
     .is-rtl & {
       direction: rtl;
     }
+  }
+
+  .title-flex {
+    display: flex;
+    max-width: inherit;
+    overflow: inherit;
+    overflow-clip-margin: inherit;
 
     // the free room between the name and what follows is a flexible gap of the line itself: a margin on the name (`dir=auto`)
     // would land on the other side in RTL and push the name from the line's start
@@ -2037,6 +2032,42 @@
       > .bubble-name-first + .bubble-name-boosts {
         margin-inline-start: auto;
       }
+    }
+  }
+
+  .title-flex > .bubble-name-first,
+  .name-with-via > .peer-title,
+  .name-with-via > .is-via {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: clip;
+    overflow-clip-margin: $link-plate-bleed;
+    text-overflow: ellipsis;
+  }
+
+  .name-with-via {
+    display: flex;
+    align-items: baseline;
+    column-gap: .25rem;
+
+    // Keep the rank after the bot without its flexible spacer taking half the room for the name.
+    .title-flex {
+      display: contents;
+
+      &::before {
+        flex: none;
+        margin-inline-start: auto;
+      }
+    }
+
+    .peer-title.name-first-line {
+      flex: 1 1 0;
+      max-width: max-content;
+    }
+
+    > .is-via {
+      color: var(--message-primary-color);
     }
   }
 

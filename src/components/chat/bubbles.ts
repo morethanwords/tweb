@@ -1606,8 +1606,12 @@ export default class ChatBubbles {
       });
     };
 
-    this.listenerSetter.add(rootScope)('message_edit', ({storageKey, message}) => {
+    this.listenerSetter.add(rootScope)('message_edit', ({storageKey, peerId, mid, message}) => {
       if(storageKey !== this.chat.messagesStorageKey) return;
+      if(this.needUpdate.length) {
+        const groupedId = (message as Message.message).grouped_id;
+        this.updateMessageReply({peerId, mids: groupedId ? apiManagerProxy.getMidsByGroupedId(groupedId) : [mid]});
+      }
       onMessageEdit(message);
     });
 
@@ -1844,7 +1848,7 @@ export default class ChatBubbles {
         newStickyDate?.classList.add('is-sticky');
         this.previousStickyDate = newStickyDate;
       }
-    });
+    }, {rootMargin: this.stickyDateRootMargin});
 
     if(!DO_NOT_SLICE_VIEWPORT_ON_SCROLL) {
       this.sliceViewportDebounced = afterQuietPeriod(() => this.sliceViewport(), 3000);
@@ -2753,18 +2757,23 @@ export default class ChatBubbles {
     !DO_NOT_UPDATE_MESSAGE_VIEWS && this.listenerSetter.add(rootScope)('messages_views', (arr) => {
       if(this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Welcome) return;
 
-      for(const {peerId, views, mid} of arr) {
+      for(const {peerId, views, forwards, mid} of arr) {
         if(this.peerId !== peerId && !GLOBAL_MIDS) continue;
 
         const bubble = this.getBubble(peerId, mid);
+        if(!bubble) continue;
         const str = formatNumber(views, 1);
-        const postViewsElements = bubble ? Array.from(bubble.querySelectorAll<HTMLElement>('.post-views')) : [];
-        if(!postViewsElements.some((postViews) => postViews.textContent !== str)) continue;
+        const postViewsElements = Array.from(bubble.querySelectorAll<HTMLElement>('.post-views'));
+        if(!postViewsElements.length) continue;
+        const counterChanged = postViewsElements.some((postViews) => postViews.textContent !== str);
 
         // Resolve the views elements inside the batch because an edit earlier in that batch can rebuild the time.
-        this.modifyBubble(() => {
-          bubble.querySelectorAll<HTMLElement>('.post-views').forEach((postViews) => postViews.textContent = str);
-        }, bubble, 'meta');
+        const update = () => {
+          bubble.querySelector<MessageRender.TimeInner>('.time-inner')?.updateViewsTooltip?.(views, forwards);
+          if(counterChanged) bubble.querySelectorAll<HTMLElement>('.post-views').forEach((postViews) => postViews.textContent = str);
+        };
+        if(counterChanged || this.batchingTransitions?.has(bubble)) this.modifyBubble(update, bubble, 'meta');
+        else update();
       }
     });
 
@@ -2988,7 +2997,7 @@ export default class ChatBubbles {
       return getWidgetHeightAtLeast(media, this.getMessageWidgetKey(message, accountNumber), layout);
     } : undefined;
     const withAlbum = (getHeight: GetHeight): GetHeight => (message, inAlbum) => {
-      const groupedId = (message as Message.message).grouped_id;
+      const groupedId = (message as Message.message)?.grouped_id;
       const album = inAlbum && groupedId ? apiManagerProxy.getMessagesByGroupedId(groupedId) : undefined;
       return getHeight(album?.length ? getAlbumBubbleMessage(album) : message, inAlbum);
     };
@@ -3048,7 +3057,9 @@ export default class ChatBubbles {
           const message = messages[index];
           const groupedId = (message as Message.message)?.grouped_id;
           const mid = groupedId ? apiManagerProxy.getMidsByGroupedId(groupedId)[0] ?? message.mid : message?.mid;
-          if(mid !== undefined && mid > firstScreen.readMaxId && (isDrawnAsService(message) || !this.chat.isOutMessage(message))) {
+          if(mid === undefined || mid <= firstScreen.readMaxId || isNeverDrawn(message)) continue;
+          const out = isDrawnAsService(message) ? message.pFlags.out : this.chat.isOutMessage(message);
+          if(!out) {
             return {index, place: {top: top + margin}};
           }
         }
@@ -3188,9 +3199,8 @@ export default class ChatBubbles {
   public getScrollPosition(): ChatSavedPosition | undefined {
     const {scrollable} = this;
     if(
-      (scrollable.getDistanceToEnd() <= 16 && scrollable.loadedAll.bottom) ||
-      !this.getRenderedLength() ||
-      !this.isReadingAboveEnd()
+      (scrollable.loadedAll.bottom && (scrollable.getDistanceToEnd() <= 16 || !this.isReadingAboveEnd())) ||
+      !this.getRenderedLength()
     ) {
       return;
     }
@@ -6510,11 +6520,15 @@ export default class ChatBubbles {
     }
   };
 
-  public updateStickyIntersectorRootMargin = () => {
+  private get stickyDateRootMargin() {
     const top = this.chat.chatPaddingTop[0]();
     const bottom = this.chat.chatPaddingBottom[0]();
-    this.stickyIntersector?.setRootMargin(`-${top}px 0px -${bottom}px 0px`);
-    this.separatorIntersectorRoot?.setTopOffset(top);
+    return `-${top}px 0px -${bottom}px 0px`;
+  }
+
+  public updateStickyIntersectorRootMargin = () => {
+    this.stickyIntersector?.setRootMargin(this.stickyDateRootMargin);
+    this.separatorIntersectorRoot?.setTopOffset(this.chat.chatPaddingTop[0]());
     this.loadingSkeleton?.updateLayout();
   };
 
@@ -9578,6 +9592,14 @@ export default class ChatBubbles {
               showGiftLinkPopup(action.slug);
             }
           }), bubbleContainer, middleware);
+        } else if(action._ === 'messageActionDiscussionStarted') {
+          this.wrapSomeSolid(() => {
+            const divider = new I18n.IntlElement();
+            createEffect(() => divider.compareAndUpdate({
+              key: this.chat.historyStorage?.count === 0 ? 'NoComments' : langPack[action._]
+            }));
+            return divider.element;
+          }, s, middleware);
         } else if(action._ === 'messageActionChannelMigrateFrom') {
           const peerTitle = new PeerTitle();
           promise = peerTitle.update({peerId: action.chat_id.toPeerId(true), wrapOptions});
@@ -12455,6 +12477,9 @@ export default class ChatBubbles {
         titleVia = wrapLeftToRight('@' + (await this.managers.appPeersManager.getPeerUsername(message.viaBotId)));
         titleVia.classList.add('peer-title');
         titleVia.setAttribute(TEXT_LINK_ATTRIBUTE, '');
+        if(!this.chat.isPreview && this.chat.type !== ChatType.Scheduled && !this.chat.noInput) {
+          ensureButtonSemantics(titleVia);
+        }
       }
 
       let isForward = !!(storyFromPeerId || fwdFromId || fwdFrom) && !showNameForVerificationCodes;
@@ -12474,16 +12499,20 @@ export default class ChatBubbles {
       }
 
       let replyContainer: HTMLElement | undefined, textReplyHolder: HTMLElement | undefined;
+      const replyHeader = replyTo?._ === 'messageReplyHeader' ? replyTo : undefined;
+      const threadId = replyHeader && this.chat.isAllMessagesForum && this.chat.type !== ChatType.Logs ?
+        getMessageThreadId(message, {isForum: true}) :
+        this.chat.threadId;
       if(
         isMessage &&
         (
-          replyTo?._ === 'messageReplyStoryHeader' || (
-            message.reply_to_mid &&
-            message.reply_to_mid !== this.chat.threadId &&
-            message.reply_to_mid !== replyTo?.reply_to_top_id
-          ) || replyTo?.reply_from
+          replyTo?._ === 'messageReplyStoryHeader' || replyHeader?.reply_from ||
+          (message.reply_to_mid && (
+            replyHeader?.pFlags.quote ||
+            message.reply_to_mid !== threadId && message.reply_to_mid !== replyHeader?.reply_to_top_id
+          ))
         ) &&
-        (!this.chat.isAllMessagesForum && !this.chat.isBotforum || this.chat.type === ChatType.Logs || (replyTo as MessageReplyHeader.messageReplyHeader).reply_to_top_id)
+        (!this.chat.isBotforum || this.chat.type === ChatType.Logs || replyHeader?.reply_to_top_id)
       ) {
         replyContainer = await MessageRender.setReply({
           chat: this.chat,
@@ -12512,14 +12541,18 @@ export default class ChatBubbles {
       }
 
       if(isForward) {
-        const isRegularSaved = this.peerId === rootScope.myId && (!this.chat.threadId || !isForwardOfForward(message));
+        const isSaved = this.peerId === rootScope.myId;
+        const isRegularSaved = isSaved && (!this.chat.threadId || !isForwardOfForward(message));
         if(!isRegularSaved && !isForwardFromChannel) {
           bubble.classList.add('forwarded');
         }
 
         if((message as Message.message).savedFrom) {
           savedFrom = (message as Message.message).savedFrom!;
-          title.dataset.savedFrom = savedFrom;
+          const channelPost = fwdFrom?.from_id?._ === 'peerChannel' && fwdFrom.channel_post;
+          title.dataset.savedFrom = isSaved && !storyFromPeerId && fwdFromId && channelPost ?
+            makeFullMid(fwdFromId, channelPost) :
+            savedFrom;
         }
 
         nameDiv = document.createElement('div');
@@ -12598,7 +12631,7 @@ export default class ChatBubbles {
             nameDiv.prepend(line);
           }
         }
-      } else if(!message.viaBotId) {
+      } else if(!message.viaBotId || (!isOut && this.chat.isLikeGroup && !context.isStandaloneMedia)) {
         if(shouldRenderSenderNameWithEphemeralBadge(
           !!needName,
           context.isStandaloneMedia && !isBubblelessIncoming,
@@ -12619,6 +12652,11 @@ export default class ChatBubbles {
             }
 
             nameDiv.dataset.peerId = '' + peerIdForColor;
+          }
+
+          if(message.viaBotId) {
+            nameDiv.classList.add('name-with-via');
+            for(const child of nameDiv.children) child.classList.add('name-first-line');
           }
         } else {
           bubble.classList.add('hide-name');
@@ -13303,6 +13341,7 @@ export default class ChatBubbles {
 
     const container = document.createElement('div');
     container.classList.add('title-flex');
+    if(title.classList.contains('name-first-line')) container.classList.add('name-first-line');
     title.replaceWith(container);
     let boostsElement: HTMLElement | undefined;
     if(boosts) {
@@ -13381,6 +13420,12 @@ export default class ChatBubbles {
     log('save');
     const scrollSaver = this.createScrollSaver(reverse);
     scrollSaver.save();
+
+    // An older page in the same topic removes the separator above the text. Only the bottom keeps its distance from the line being read.
+    const anchor = reverse && !sliceTop ? scrollSaver.getAnchor()?.element : undefined;
+    if(anchor?.classList.contains('has-chat-thread-separator')) {
+      scrollSaver.saveElement(anchor, 'bottom');
+    }
 
     if((sliceTop || sliceBottom) && this.getRenderedLength() && !this.chat.setPeerPromise) {
       const viewportSlice = this.getViewportSlice(true);
@@ -15325,9 +15370,28 @@ export default class ChatBubbles {
   }
 
   private findFirstUnreadFullMid(readMaxId: number) {
-    return this.getRenderedHistory('asc', true).find((fullMid) => {
+    const rendered = this.getRenderedHistory('asc', true);
+    if(!rendered.length) return;
+
+    // Desktop's listMessagesBar waits for the read boundary even when a jump shows later unread posts first.
+    const oldest = splitFullMid(rendered[0]).mid;
+    if(oldest > readMaxId + 1 && !this.scrollable.loadedAll.top) {
+      const found = this.chat.historyStorage?.history?.findSlice(oldest);
+      if(!found) return;
+      const {slice, index} = found;
+      if(slice[slice.length - 1] > readMaxId + 1 && !slice.isEnd(SliceEnd.Top)) return;
+      for(let i = index + 1; slice[i] > readMaxId; ++i) {
+        const message = this.chat.getMessage(slice[i]);
+        if(!message || !isNeverDrawn(message)) return;
+      }
+    }
+
+    return rendered.find((fullMid) => {
+      const {peerId, mid} = splitFullMid(fullMid);
+      if(mid <= readMaxId) return false;
       const bubble = this.getBubble(fullMid);
-      return splitFullMid(fullMid).mid > readMaxId && bubble && !bubble.classList.contains('is-out');
+      return bubble && !bubble.classList.contains('is-out') &&
+        (!bubble.classList.contains('service') || !this.chat.getMessageByPeer(peerId, mid)?.pFlags.out);
     });
   }
 

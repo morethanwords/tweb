@@ -3,6 +3,7 @@ import '@/tests/mocks/richTextDom';
 import {describe, expect, test, vi} from 'vitest';
 import {MessageEntity} from '@layer';
 import {getMiddleware} from '@helpers/middleware';
+import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
 import wrapRichText, {makeQuoteCollapsable} from '@lib/richTextProcessor/wrapRichText';
 import {emitResize} from '@/tests/mocks/resizeObserver';
 import deferred from '@/tests/helpers/deferred';
@@ -26,6 +27,20 @@ function wrapTag(text: string, type: 'messageEntityHashtag' | 'messageEntityCash
 }
 
 describe('wrapRichText tags', () => {
+  test('keeps the incoming hashtag and leaves the order number alone', () => {
+    const text = 'Заказ #123 принят. #配送';
+    const {totalEntities} = wrapMessageEntities(text, [{_: 'messageEntityHashtag', offset: text.indexOf('#配送'), length: 3}]);
+    const fragment = wrapRichText(text, {entities: totalEntities});
+    expect([...fragment.querySelectorAll('a.anchor-hashtag')].map((link) => link.textContent)).toEqual(['#配送']);
+  });
+
+  test('only links the time within punctuation and within the video duration', () => {
+    const text = '[1:30] Разбор\nФинал в 2:10. (3:01)';
+    const fragment = wrapRichText(text, {maxMediaTimestamp: 180});
+    const links = fragment.querySelectorAll<HTMLAnchorElement>('a.timestamp');
+    expect([...links].map((link) => [link.textContent, link.dataset.timestamp])).toEqual([['1:30', '90'], ['2:10', '130']]);
+  });
+
   test('wraps chat-specific hashtags', () => {
     const anchor = wrapTag('#news@telegram', 'messageEntityHashtag');
 

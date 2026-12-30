@@ -122,6 +122,7 @@ import callbackify from '@helpers/callbackify';
 import ChatBotCommands from '@components/chat/botCommands';
 import copy from '@helpers/object/copy';
 import getEmojiEntityFromEmoji from '@lib/richTextProcessor/getEmojiEntityFromEmoji';
+import {matchUrlProtocolText} from '@lib/richTextProcessor/matchUrlProtocol';
 import mergeEntities from '@lib/richTextProcessor/mergeEntities';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 import getEmojisInText from '@lib/richTextProcessor/getEmojisInText';
@@ -329,7 +330,8 @@ const getLinks = (text: string, entities: MessageEntity[] = []) => entities
 .map((entity) => {
   const isTextUrl = entity._ === 'messageEntityTextUrl';
   const url = isTextUrl ? entity.url : text.slice(entity.offset, entity.offset + entity.length);
-  return {url, isLookedUp: isTextUrl || url.includes('http://') || url.includes('https://')};
+  const withoutProtocol = !isTextUrl && !matchUrlProtocolText(url);
+  return {url, withoutProtocol, isLookedUp: isTextUrl || withoutProtocol || /^https?:\/\//i.test(url)};
 });
 
 /** Of Saved Messages shown as chats, the only one with a field: its draft is Saved Messages' own, as on Android (`computeDraftThreadId`) */
@@ -4958,10 +4960,13 @@ export default class ChatInput {
     // * message's text
     const previewedUrl = webPageUrl && messageUrls.includes(webPageUrl) ? webPageUrl : messageUrls[0];
     const oldWebPage = !previewedUrl || links.some(({url}) => url === previewedUrl) ? webPageUrl : undefined;
-    const typedUrl = links.find(({isLookedUp}) => isLookedUp)?.url;
+    const candidates = links.filter(({isLookedUp}) => isLookedUp);
+    // As on Android and iOS, let getWebPagePreview choose the first link with a page, in text order.
+    const previewText = candidates[0]?.withoutProtocol ? candidates.map(({url}) => url).join(' ') : undefined;
+    const typedUrl = previewText || candidates[0]?.url;
     const foundUrl = oldWebPage || typedUrl;
     // * a draft is there only as it is put into the field, and what is typed next is compared by its link.
-    // * The server previews a link without a protocol by itself: closing its preview is remembered all the same
+    // * The server may preview by itself a link not looked up here: closing its preview is remembered all the same
     // * The page may be of a link that is not the first: it goes with that one
     const isOldWebPageLink = oldWebPage && (this.editMessage || links.some(({url}) => url === oldWebPage));
     const url = (isOldWebPageLink && oldWebPage) || typedUrl || links[0].url;
@@ -4993,7 +4998,9 @@ export default class ChatInput {
     }
 
     const promise = this.getWebPagePromise = Promise.all([
-      this.managers.appWebPagesManager.getWebPage(foundUrl),
+      previewText && !oldWebPage ?
+        this.managers.appWebPagesManager.getWebPagePreview(previewText).then((media) => media?.webpage, () => undefined) :
+        this.managers.appWebPagesManager.getWebPage(foundUrl),
       this.chat.canSend('embed_links')
     ]).then(([webPage, canEmbedLinks]) => {
       if(this.getWebPagePromise !== promise || this.lastUrl !== url) return;

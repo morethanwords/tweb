@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {mobileEnv} from '@/tests/mocks/userAgent';
 import '@helpers/peerIdPolyfill';
 
 const mocks = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ from '@components/wrappers/dialogSubtitle';
 
 describe('renderDialogSubtitleParts', () => {
   beforeEach(() => {
+    mobileEnv.isMobile = false;
     vi.clearAllMocks();
     mocks.wrapMessageForReply.mockImplementation(async({message}) => {
       const fragment = document.createDocumentFragment();
@@ -132,6 +134,27 @@ describe('renderDialogSubtitleParts', () => {
     .toBe('Draft: draft body');
   });
 
+  it.each([false, true])('marks a reply-only draft in the chat list (mobile: %s)', async(mobile) => {
+    mobileEnv.isMobile = mobile;
+    const parts = await renderDialogSubtitleParts({
+      peerId: 2 as PeerId,
+      isSaved: false,
+      draftMessage: {
+        _: 'draftMessage',
+        pFlags: {},
+        date: 1,
+        message: '',
+        reply_to: {_: 'inputReplyToMessage', reply_to_msg_id: 42}
+      },
+      middleware: (value) => value,
+      textColor: 'secondary-text-color'
+    });
+
+    const label = parts[0].querySelector('.danger');
+    expect(label?.textContent).toBe('Draft');
+    expect(label?.firstElementChild).toBeNull();
+  });
+
   it('prepends an aggregate peer through the shared subtitle renderer', async() => {
     const peerTitleRenderer = vi.fn(async() => {
       const title = document.createElement('span');
@@ -203,6 +226,33 @@ describe('renderDialogSubtitleParts', () => {
     expect(parts.map((part) => part.classList.contains(
       'dialog-subtitle-span-last'
     ))).toEqual([false, false, false, false, true]);
+  });
+
+  it.each([
+    {imported: undefined, isSaved: false, noForwardIcon: false, show: true},
+    {imported: true, isSaved: false, noForwardIcon: false, show: false},
+    {imported: undefined, isSaved: true, noForwardIcon: false, show: false},
+    {imported: undefined, isSaved: false, noForwardIcon: true, show: false}
+  ] as const)('shows a forward without a profile link only where expected %o', async({imported, isSaved, noForwardIcon, show}) => {
+    const parts = await renderDialogSubtitleParts({
+      peerId: 2 as PeerId,
+      isSaved,
+      noForwardIcon,
+      lastMessage: {
+        _: 'message',
+        id: 1,
+        peer_id: {_: 'peerUser', user_id: 2},
+        pFlags: {},
+        date: 2,
+        message: 'body',
+        fwdFromId: 0,
+        fwd_from: {_: 'messageFwdHeader', pFlags: {imported}, from_name: 'Alice', date: 1}
+      },
+      middleware: (value) => value,
+      textColor: 'secondary-text-color'
+    });
+
+    expect(!!parts[0].querySelector('[data-icon="forward_filled"]')).toBe(show);
   });
 
   it('keeps the colon on a sender with no chat name in front', async() => {

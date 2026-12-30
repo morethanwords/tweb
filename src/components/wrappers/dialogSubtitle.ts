@@ -53,7 +53,7 @@ export default async function renderDialogSubtitleParts(options: {
   if(draftMessage) {
   } else if(
     lastMessage?._ === 'message' &&
-    lastMessage.fwdFromId &&
+    (lastMessage.fwdFromId || (lastMessage.fwd_from?.from_name && !lastMessage.fwd_from.pFlags.imported)) &&
     !isSaved &&
     !noForwardIcon
   ) {
@@ -84,7 +84,9 @@ export default async function renderDialogSubtitleParts(options: {
   if(draftMessage) {
     const span = document.createElement('span');
     span.classList.add('danger');
-    span.append(i18n('Draft'), ': ');
+    const replyOnly = draftMessage.reply_to?._ === 'inputReplyToMessage' && !draftMessage.message && !draftMessage.rich_message;
+    span.append(i18n('Draft'));
+    if(!replyOnly) span.append(': ');
     draftLabel = span;
   } else if(
     lastMessage?._ === 'message' &&

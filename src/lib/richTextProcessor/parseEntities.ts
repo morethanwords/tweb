@@ -8,7 +8,7 @@
 import {EMAIL_REG_EXP, FULL_REG_EXP} from '.';
 import TLD from '@config/tld';
 import {MessageEntity} from '@layer';
-import checkBrackets from '@lib/richTextProcessor/checkBrackets';
+import {urlWithPath} from '@lib/richTextProcessor/matchUrl';
 import getEmojiUnified from '@lib/richTextProcessor/getEmojiUnified';
 
 export default function parseEntities(text: string) {
@@ -28,40 +28,15 @@ export default function parseEntities(text: string) {
         length: match[2].length + match[3].length
       });
     } else if(match[4]) {
-      if(EMAIL_REG_EXP.test(match[4])) {
+      match[0] = urlWithPath(match);
+      const isEmail = EMAIL_REG_EXP.test(match[0]);
+      const tld = match[6];
+      if(isEmail || !tld || match[5] || tld.startsWith('xn--') || TLD.includes(tld.toLowerCase())) {
         entities.push({
-          _: 'messageEntityEmail',
+          _: isEmail ? 'messageEntityEmail' : 'messageEntityUrl',
           offset: matchIndex,
-          length: match[4].length
+          length: match[0].length
         });
-      } else {
-        let url: string | undefined;
-        let protocol = match[5];
-        const tld = match[6];
-        if(tld) {
-          if(!protocol && (tld.substr(0, 4) === 'xn--' || TLD.indexOf(tld.toLowerCase()) !== -1)) {
-            protocol = 'http://';
-          }
-
-          if(protocol) {
-            const balanced = checkBrackets(match[4]);
-            if(balanced.length !== match[4].length) {
-              match[4] = balanced;
-            }
-
-            url = (match[5] ? '' : protocol) + match[4];
-          }
-        } else {
-          url = (match[5] ? '' : 'http://') + match[4];
-        }
-
-        if(url) {
-          entities.push({
-            _: 'messageEntityUrl',
-            offset: matchIndex,
-            length: match[4].length
-          });
-        }
       }
     } else if(match[7]) {
       entities.push({
@@ -81,9 +56,9 @@ export default function parseEntities(text: string) {
       }
     } else if(match[11]) {
       const isCashtag = match[11][0] === '$';
-      const cashtag = isCashtag ? match[11].split('@', 1)[0] : undefined;
+      const tag = match[11].split('@', 1)[0];
 
-      if(!cashtag || cashtag === cashtag.toUpperCase()) {
+      if(isCashtag ? tag === tag.toUpperCase() : /\p{L}/u.test(tag)) {
         entities.push({
           _: isCashtag ? 'messageEntityCashtag' : 'messageEntityHashtag',
           offset: matchIndex + (match[10] ? match[10].length : 0),
@@ -91,12 +66,12 @@ export default function parseEntities(text: string) {
         });
       }
     } else if(match[13]) {
-      entities.push({
-        _: 'messageEntityBotCommand',
-        offset: matchIndex + (match[11] ? match[11].length : 0) + (match[12] ? match[12].length : 0),
-        length: 1 + match[13].length + (match[14] ? 1 + match[14].length : 0),
-        unsafe: true
-      });
+      const offset = matchIndex + match[12].length;
+      const length = match[0].length - match[12].length;
+      // After matching /var in /var/log, the remaining /log also matches ^. Check both edges in the original text.
+      if(!/[\p{L}\p{N}_/]/u.test(text.charAt(offset - 1)) && text[offset + length] !== '/') {
+        entities.push({_: 'messageEntityBotCommand', offset, length, unsafe: true});
+      }
     } else if(match[16]) {
       const timestamp = match[16];
       const splitted: string[] = timestamp.split(':');

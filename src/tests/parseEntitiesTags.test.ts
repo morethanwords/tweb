@@ -1,6 +1,12 @@
 import {describe, expect, test} from 'vitest';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 
+test('only standalone bot commands in a message with file paths are actionable', () => {
+  const text = '/start /test/ and /var/log/nginx\n/help@my_bot 👉/info';
+  const commands = parseEntities(text).filter((entity) => entity._ === 'messageEntityBotCommand');
+  expect(commands.map(({offset, length}) => text.slice(offset, offset + length))).toEqual(['/start', '/help@my_bot', '/info']);
+});
+
 describe('parseEntities tags', () => {
   test('keeps a chat-specific hashtag in one entity', () => {
     const text = '#test@username';

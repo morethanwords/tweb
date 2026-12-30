@@ -3,6 +3,7 @@
 .Container {
   position: relative;
   align-self: center;
+  max-width: 100%;
 }
 
 $round-border-radius: 100px;
@@ -13,6 +14,7 @@ $round-border-radius: 100px;
   display: flex !important;
   align-items: center;
   gap: 0.125rem;
+  max-width: 100%;
 
   font-size: var(--messages-service-text-size);
   padding-block: .28125rem;
@@ -38,13 +40,20 @@ $round-border-radius: 100px;
 
     white-space: nowrap;
     width: min-content;
+    max-width: calc(100% - 1rem);
 
     pointer-events: none;
     opacity: 0;
 
-    :global(.is-scrolling) & {
+    :global(:where(.a11y)) & {
+      visibility: hidden;
+    }
+
+    :global(.is-scrolling) &,
+    :global(:where(.a11y)) &:focus-visible {
       pointer-events: initial;
       opacity: 1;
+      visibility: visible;
     }
 
     // Every separator of the chat has its floating one, all in one place on the screen: only invisible, they are in sight for the
@@ -56,7 +65,7 @@ $round-border-radius: 100px;
 
   &:not(.hidden) {
     @include animation-level-global(1) {
-      transition: opacity 0.4s;
+      transition: opacity 0.4s, visibility 0.4s;
     }
   }
 
@@ -67,6 +76,7 @@ $round-border-radius: 100px;
   }
 
   :global(.peer-title .topic-icon) {
+    flex-shrink: 0;
     margin-inline-end: 0.25rem;
   }
 }
@@ -110,5 +120,10 @@ $round-border-radius: 100px;
 }
 
 .PeerTitle {
+  flex-shrink: 1 !important; // a name in a bubble does not shrink, and would push the arrow out
   pointer-events: none;
+
+  &:not(:global(.with-icons)) {
+    @include text-overflow();
+  }
 }

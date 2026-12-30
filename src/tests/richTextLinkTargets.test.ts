@@ -56,6 +56,47 @@ const email = (text: string, address = text) => {
   return link!;
 };
 
+describe('links found in plain text', () => {
+  test.each(['anna+work@example.com', 'anna_smith@example.com', 'a.b-c+work@example.com'])('keeps the whole mailbox %s', (address) => {
+    const link = wrapRichText('Email: ' + address).querySelector('a');
+    expect([link?.textContent, link?.href]).toEqual([address, 'mailto:' + address]);
+  });
+
+  test.each([
+    'https://anna+work@example.com/path',
+    'https://duckduckgo.com?q=telegram',
+    'http://test.com#a',
+    'https://example.com:8080?x=1&y=2',
+    'https://example.com/' + 'a'.repeat(300) + '/file',
+    'https://example.com?q=' + 'a'.repeat(300) + '&page=2',
+    'https://example.com#' + 'a'.repeat(300)
+  ])('links the whole URL %s', (url) => {
+    const link = linkIn(wrapRichText('See (' + url + ').'));
+    expect([link.textContent, link.href]).toEqual([url, new URL(url).href]);
+  });
+
+  test('keeps balanced brackets in the address and punctuation around it in the text', () => {
+    const text = '«https://example.com?q=(abc)» (example.com#news!) example.com?q=1? [example.com?x[]=2]';
+    const links = wrapRichText(text).querySelectorAll('a');
+    expect(Array.from(links, (link) => link.textContent)).toEqual([
+      'https://example.com?q=(abc)', 'example.com#news', 'example.com?q=1', 'example.com?x[]=2'
+    ]);
+  });
+
+  test('leaves a question mark, an empty fragment and a separate hashtag outside the link', () => {
+    const text = 'example.com? example.com# (example.com?) (example.com#) example.com #news';
+    const links = wrapRichText(text).querySelectorAll('a');
+    expect(Array.from(links, (link) => link.textContent)).toEqual([
+      'example.com', 'example.com', 'example.com', 'example.com', 'example.com', '#news'
+    ]);
+  });
+
+  test('keeps a mailbox clickable as email next to punctuation', () => {
+    const links = wrapRichText('Email (anna+work@example.com?) ...anna.smith@example.com').querySelectorAll('a');
+    expect(Array.from(links, (link) => link.href)).toEqual(['mailto:anna+work@example.com', 'mailto:anna.smith@example.com']);
+  });
+});
+
 describe('a link whose text is not all drawn as itself', () => {
   test('a URL ending in a custom emoji asks, and says where it goes', () => {
     const link = drawLink({_: 'textAutoUrl', text: concat(plain('https://telegram.org'), emoji('.evil.example/login'))});

@@ -15,9 +15,8 @@ import {
   MARKDOWN_ADDRESS,
   MARKDOWN_LINK,
   MARKDOWN_OPENING,
-  URL_PROTOCOL_REG_EXP_PART,
-  URL_REG_EXP,
   isMarkdownOperator,
+  isMarkdownSite,
   markdownText
 } from '@lib/richTextProcessor';
 import {linkUrl} from '@components/chat/inputEditor/markdownPaste';
@@ -371,8 +370,6 @@ const LINK_HTML_ATTRIBUTES = {
   target: '_blank'
 };
 
-const STARTS_WITH_HOST = new RegExp(String.raw`^(?![^/?#]*@)` + URL_REG_EXP.slice(URL_PROTOCOL_REG_EXP_PART.length), 'i');
-
 export const ChatLink = Mark.create({
   name: 'link',
   priority: 1000,
@@ -411,7 +408,8 @@ export const ChatLink = Mark.create({
     return [markdownInputRule(this.type, ')', new RegExp(MARKDOWN_LINK + '$'), ({2: address, index}, typed) => {
       const before = typed.slice(0, index);
       if(/\s|>./.test(address) || ADDRESS_SO_FAR.test(before) || LINK_ADDRESS_SO_FAR.test(before) || endsInCode(before)) return;
-      const href = linkUrl(STARTS_WITH_HOST.test(address) ? 'https://' + address : address);
+      const target = address.replace(/^<(.+)>$/, '$1');
+      const href = isMarkdownSite(before, target) ? linkUrl('https://' + target) : !target.startsWith('www.') && linkUrl(target);
       return href ? {href} : undefined;
     })];
   }

@@ -3,9 +3,9 @@ import {MessageEntity} from '@layer';
 import {lowerBound} from '@helpers/array/lowerBound';
 import isEntityIntersecting from '@lib/richTextProcessor/isEntityIntersecting';
 
-/** A timestamp found in a quote stays a link (tdesktop lets them overlap, as it does a spoiler's). */
+/** Desktop also looks for links and timestamps inside ordinary and collapsed quotes. */
 function isInsideQuoteAllowed(currentType: MessageEntity['_'], newEntity: MessageEntity) {
-  return currentType === 'messageEntityBlockquote' && newEntity._ === 'messageEntityTimestamp';
+  return currentType === 'messageEntityBlockquote' && (newEntity._ === 'messageEntityTimestamp' || newEntity._ === 'messageEntityUrl');
 }
 
 function isQuoteException(newEntity: MessageEntity, singleType: MessageEntity['_'] | undefined) {

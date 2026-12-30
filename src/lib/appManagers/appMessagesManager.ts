@@ -982,6 +982,7 @@ export class AppMessagesManager extends AppManager {
       updateChannelReload: this.onUpdateChannelReload,
 
       updateChannelMessageViews: this.onUpdateChannelMessageViews,
+      updateChannelMessageForwards: this.onUpdateChannelMessageViews,
 
       updateServiceNotification: this.onUpdateServiceNotification,
 
@@ -6575,7 +6576,7 @@ export class AppMessagesManager extends AppManager {
           noIdsDialogs.set(dialog.peerId, {dialog: dialog as Dialog});
 
           this.log.error('noIdsDialogs', dialog, params);
-        } else if(dialog.top_message) {
+        } else if(isDialog(dialog) && dialog.top_message) {
           const topMessage = this.getMessageByPeer(dialog.peerId, dialog.top_message);
           if(topMessage) {
             this.setMessageUnreadByDialog(topMessage, dialog);
@@ -8281,15 +8282,21 @@ export class AppMessagesManager extends AppManager {
     message: MyMessage,
     dialog?: AnyDialog
   ) {
-    dialog ??= this.getDialogOnly(message.peerId!);
+    const peerId = message.peerId!;
+    if(!dialog || isDialog(dialog)) {
+      const topicId = this.getMessageForumThreadId(peerId, message);
+      if(topicId) dialog = this.getThreadCountsDialog(peerId, topicId);
+    }
+
+    dialog ??= this.getDialogOnly(peerId);
     if(!dialog || isSavedDialog(dialog)) {
       return;
     }
 
     if(dialog && message.mid) {
       // a thread of a channel's direct messages is read apart from its dialog
-      const monoforumThreadId = message.pFlags.out ? undefined : this.getMonoforumThreadId(message.peerId!, message.saved_peer_id);
-      const threadReadMaxId = monoforumThreadId && this.threadsStorage[message.peerId!]?.[monoforumThreadId]?.readMaxId;
+      const monoforumThreadId = message.pFlags.out ? undefined : this.getMonoforumThreadId(peerId, message.saved_peer_id);
+      const threadReadMaxId = monoforumThreadId && this.threadsStorage[peerId]?.[monoforumThreadId]?.readMaxId;
       if(threadReadMaxId && message.mid <= threadReadMaxId) {
         return;
       }
@@ -8298,6 +8305,9 @@ export class AppMessagesManager extends AppManager {
         'read_outbox_max_id' :
         'read_inbox_max_id']) {
         message.pFlags.unread = true;
+      } else if(isForumTopic(dialog)) {
+        // The top message is saved before its topic, initially with the forum's read position.
+        delete message.pFlags.unread;
       }
     }
   }
@@ -12428,7 +12438,12 @@ export class AppMessagesManager extends AppManager {
       return cache;
     };
 
-    if((isTopMessage || (message as Message.message).grouped_id) && dialog) {
+    const topMessage = dialog && dispatchEditEvent && !isTopMessage ?
+      this.getMessageFromStorage(storage, dialog.top_message) :
+      undefined;
+    const editsPin = topMessage?._ === 'messageService' &&
+      topMessage.action._ === 'messageActionPinMessage' && topMessage.reply_to_mid === mid;
+    if((isTopMessage || editsPin || (message as Message.message).grouped_id) && dialog) {
       getUpdateCache().dialog = dialog;
     }
 
@@ -12559,7 +12574,8 @@ export class AppMessagesManager extends AppManager {
       ++readCount;
 
       if(!message.pFlags.out && foundDialog && !isStale) {
-        if(stillUnreadCount === undefined) {
+        // Messages loaded before the topic can still carry the forum's unread flag.
+        if(stillUnreadCount === undefined && (!threadId || mid > foundDialog.read_inbox_max_id)) {
           newUnreadCount = --foundDialog.unread_count;
         }
       }
@@ -13426,18 +13442,25 @@ export class AppMessagesManager extends AppManager {
     });
   };
 
-  private onUpdateChannelMessageViews = (update: Update.updateChannelMessageViews) => {
-    const views = update.views;
+  private onUpdateChannelMessageViews = (update: Update.updateChannelMessageViews | Update.updateChannelMessageForwards) => {
     const peerId = update.channel_id.toPeerId(true);
     const mid = this.appMessagesIdsManager.generateMessageId(update.id, update.channel_id);
-    const message = this.getMessageByPeer(peerId, mid) as Message.message;
-    if(message?.views !== undefined && message.views < views) {
-      this.modifyMessage(message, (message) => {
-        message.views = views;
-      });
-      this.pushBatchUpdate('messages_views', this.batchUpdateViews, message.peerId + '_' + message.mid);
-    }
+    this.applyMessageViews(peerId, mid, update);
   };
+
+  private applyMessageViews(peerId: PeerId, mid: number, {views, forwards}: Pick<Message.message, 'views' | 'forwards'>) {
+    const message = this.getMessageByPeer(peerId, mid) as Message.message;
+    if(message?.views === undefined) return;
+    const moreViews = views !== undefined && views > message.views;
+    const moreForwards = forwards !== undefined && forwards > (message.forwards ?? 0);
+    if(!moreViews && !moreForwards) return;
+
+    this.modifyMessage(message, (message) => {
+      if(moreViews) message.views = views;
+      if(moreForwards) message.forwards = forwards;
+    });
+    this.pushBatchUpdate('messages_views', this.batchUpdateViews, makeFullMid(message));
+  }
 
   private onUpdateServiceNotification = (update: Update.updateServiceNotification) => {
     if(update.pFlags?.popup) {
@@ -14332,15 +14355,8 @@ export class AppMessagesManager extends AppManager {
       this.appPeersManager.saveApiPeers(views);
 
       for(let i = 0, length = mids.length; i < length; ++i) {
-        const count = views.views[i]?.views;
-        if(count !== undefined) {
-          this.apiUpdatesManager.processLocalUpdate({
-            _: 'updateChannelMessageViews',
-            channel_id: peerId.toChatId(),
-            id: mids[i],
-            views: count
-          });
-        }
+        const counts = views.views[i];
+        if(counts) this.applyMessageViews(peerId, mids[i], counts);
       }
     });
   }
@@ -16620,14 +16636,15 @@ export class AppMessagesManager extends AppManager {
   }
 
   private batchUpdateViews = (batch: Map<string, undefined>) => {
-    const toDispatch: {peerId: PeerId, mid: number, views: number}[] = [];
+    const toDispatch: BroadcastEvents['messages_views'] = [];
 
     const map = this.getMessagesFromMap(batch);
     for(const [message] of map) {
       toDispatch.push({
         peerId: message.peerId!,
         mid: message.mid!,
-        views: message.views!
+        views: message.views!,
+        forwards: message.forwards
       });
     }
 

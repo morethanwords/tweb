@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {MessagesForumTopics} from '@layer';
+import {makeDialog} from '@/tests/helpers/dialogsStorage';
 import {createOfflineTestClient} from './api/harness';
 import {ForumTestClient, loadWholeTopicList, makeForumTopicsFixture, registerForumChannel} from './helpers/forumTopicsFixture';
 
@@ -38,6 +39,77 @@ function setupForumChannel(channelId: number, title: string) {
   const encodedTopicId = sharedClient.managers.appMessagesIdsManager.generateMessageId(SERVER_TOPIC_ID, channelId);
   return {client: sharedClient, peerId: (-channelId) as PeerId, encodedTopicId};
 }
+
+describe('a topic read further than its forum', () => {
+  function setup(channelId: number, outgoing = false) {
+    const {client, peerId} = setupForumChannel(channelId, 'Forum');
+    const {appMessagesManager: messages, dialogsStorage: dialogs, appMessagesIdsManager} = client.managers;
+    const mid = (id: number) => appMessagesIdsManager.generateMessageId(id, channelId);
+    const fixture = makeForumTopicsFixture({channelId, totalTopics: 2, serverPage: 100, firstDate: 1700000000});
+    const page = fixture.makePage(0);
+    const threadId = mid(fixture.topicIdAt(0));
+    const otherId = mid(fixture.topicIdAt(1));
+    Object.assign(page.topics![0], {read_inbox_max_id: 4990, unread_count: 10});
+    Object.assign(page.topics![1], {
+      top_message: 4901, read_inbox_max_id: 4900, read_outbox_max_id: 4901, unread_count: outgoing ? 0 : 1
+    });
+    Object.assign(page.messages![1], {
+      id: 4901, pFlags: outgoing ? {out: true} : {}, from_id: {_: 'peerUser', user_id: outgoing ? 100001 : 1}
+    });
+    const replies = Array.from({length: 20}, (_, i) => ({
+      ...fixture.makeMessage(0), id: 5000 - i, pFlags: {}, from_id: {_: 'peerUser', user_id: 1}
+    }));
+    page.messages![0] = structuredClone(replies[0]);
+    dialogs['dialogs'][peerId] = makeDialog(0, {
+      peer: {_: 'peerChannel', channel_id: channelId}, peerId, top_message: mid(5000), pts: 1, folder_id: 0,
+      read_inbox_max_id: mid(4900), read_outbox_max_id: mid(4900), unread_count: outgoing ? 10 : 11
+    });
+    (client.apiManager as any).invokeApi = async(method: string, params: any, opts: any) => {
+      if(method === 'messages.getForumTopics') return page;
+      if(method === 'messages.getForumTopicsByID') return structuredClone({...page, topics: [page.topics![1]], messages: [page.messages![1]]});
+      if(method === 'messages.getReplies') return {
+        _: 'messages.channelMessages', pFlags: {}, count: 100, offset_id_offset: 0, pts: 1,
+        messages: replies, users: [], chats: [], topics: []
+      };
+      if(method === 'messages.readDiscussion') return true;
+      return baseInvoke(method as any, params, opts);
+    };
+    return {messages, dialogs, peerId, threadId, otherId, mid};
+  }
+
+  test.each([false, true])('reading two of ten leaves eight unread (history loaded before topics: %s)', async(historyFirst) => {
+    const {messages, dialogs, peerId, threadId, otherId, mid} = setup(historyFirst ? 700000321 : 700000322);
+    const loadHistory = () => messages.getHistory({peerId, threadId, offsetId: mid(4990), limit: 10, backLimit: 10});
+    if(historyFirst) await loadHistory();
+    await messages.getTopMessages({folderId: peerId, limit: 20});
+    if(!historyFirst) await loadHistory();
+    const topic = dialogs.getForumTopic(peerId, threadId)!;
+    expect(topic.unread_count).toBe(10);
+    if(!historyFirst) expect.soft(messages.getMessageByPeer(peerId, mid(4990))!.pFlags.unread).toBeUndefined();
+
+    await messages.readHistory({peerId, threadId, maxId: mid(4992)});
+
+    expect(topic.read_inbox_max_id).toBe(mid(4992));
+    expect(topic.unread_count).toBe(8);
+    expect(messages.getMessageByPeer(peerId, mid(4993))!.pFlags.unread).toBe(true);
+    expect(dialogs.getForumTopic(peerId, otherId)!.unread_count).toBe(1);
+  });
+
+  test.each(['list', 'by id'])('the last outgoing message is read up to the topic outbox cursor (%s)', async(source) => {
+    const {messages, dialogs, peerId, otherId, mid} = setup(source === 'list' ? 700000323 : 700000324, true);
+
+    if(source === 'list') await messages.getTopMessages({folderId: peerId, limit: 20});
+    else await dialogs.getForumTopicById(peerId, otherId);
+
+    const topic = dialogs.getForumTopic(peerId, otherId)!;
+    expect(topic.read_outbox_max_id).toBe(mid(4901));
+    const top = messages.getMessageByPeer(peerId, topic.top_message)!;
+    expect(top.pFlags.out).toBe(true);
+    expect(top.pFlags.unread).toBeUndefined();
+    // The deferred forum badge update needs the rest of the list while this test's API replies are in place.
+    expect((await dialogs.getForumUnreadCount(peerId))?.count).toBe(1);
+  });
+});
 
 describe('forum getForumTopicById only blacklists topics the server says are deleted', () => {
   test('a request ERROR does not poison deletedTopics (topic stays refetchable)', async() => {

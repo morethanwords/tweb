@@ -116,7 +116,7 @@ export type BroadcastEvents = {
   'message_sent': {storageKey: MessagesStorageKey, tempId: number, tempMessage: any, mid: number, message: MyMessage},
   'message_error': {storageKey: MessagesStorageKey, peerId: PeerId, tempId: number, error: ApiError},
   'message_transcribed': {peerId: PeerId, mid: number, text: string, pending?: boolean, scheduled?: boolean} & LocalTranscriptionProgress,
-  'messages_views': {peerId: PeerId, mid: number, views: number}[],
+  'messages_views': {peerId: PeerId, mid: number, views: number, forwards?: number}[],
   'messages_reactions': {message: Message.message | Message.messageService, changedResults: ReactionCount[], removedResults: ReactionCount[]}[],
   'messages_pending': void,
   'messages_read': void,

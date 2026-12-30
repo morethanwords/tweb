@@ -1,6 +1,13 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeHiddenLinksRefreshHarness, makeMessageBubble, makeRenderMessageHarness} from '@/tests/helpers/chatBubbles';
+import {photo} from '@/tests/helpers/richMessages';
+import outputPeer from '@/tests/helpers/outputPeer';
 import {getMiddleware} from '@helpers/middleware';
+import noop from '@helpers/noop';
+import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
+import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
+import rootScope from '@lib/rootScope';
 import {logger, LogTypes} from '@lib/logger';
 import {ChatType} from '@components/chat/chatType';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -28,6 +35,7 @@ vi.mock('@components/wrappers/getPeerTitle', () => ({
   default: (options: {peerId: PeerId}) => peerTitle.impl(options)
 }));
 vi.mock('@components/generateTitleIcons', () => ({default: async() => ({elements: [] as HTMLElement[]})}));
+vi.mock('@components/wrappers/photo', () => ({default: vi.fn()}));
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 let AppPollsManager: typeof import('@appManagers/appPollsManager').AppPollsManager;
@@ -63,12 +71,13 @@ describe('bubble sender name ready', () => {
     pendingTitles.clear();
   });
 
-  function makeHarness(fields: Record<string, any> = {}) {
+  function makeHarness({chat: chatFields, ...fields}: Record<string, any> = {}) {
     const chat: any = {
       type: ChatType.Chat,
       peerId: PEER_ID,
       isLikeGroup: true,
       isAnyGroup: true,
+      autoDownload: {photo: 0},
       isOurMessage: () => false,
       isOutMessage: () => false,
       isForwardOfForward: () => false,
@@ -78,10 +87,14 @@ describe('bubble sender name ready', () => {
       getPostAuthor: (): undefined => undefined,
       getMessageByPeer: (): undefined => undefined,
       appImManager: {customEmojiSize: undefined},
-      getMessage: (): undefined => undefined
+      getMessage: (): undefined => undefined,
+      ...chatFields
     };
 
-    return makeRenderMessageHarness(ChatBubbles, chat, {onSolidMessageBodyLayout: () => {}, ...fields});
+    return makeRenderMessageHarness(ChatBubbles, chat, {
+      onSolidMessageBodyLayout: () => {},
+      ...fields
+    });
   }
 
   function settled(promise: Promise<unknown>) {
@@ -129,6 +142,49 @@ describe('bubble sender name ready', () => {
     pendingTitles.get(SENDER_ID)!.resolve('Alice');
     expect(await loads()).toBe('fulfilled');
     expect(bubble.querySelector('.name')!.textContent).toContain('Alice');
+  });
+
+  test('on a saved forward the channel name opens the post and the arrow opens the copy in the chat', async() => {
+    const previousId = rootScope.myId;
+    const self = (1).toPeerId();
+    rootScope.myId = self;
+    onTestFinished(() => {rootScope.myId = previousId;});
+    const channel = (42).toPeerId(true);
+    const post = MESSAGE_ID_OFFSET + 13;
+    const sender = outputPeer(SENDER_ID);
+    const message: Message.message = {
+      _: 'message', id: 82, mid: 82, date: 30, message: '', pFlags: {out: true},
+      media: {_: 'messageMediaPhoto', pFlags: {}, photo},
+      peer_id: outputPeer(self), peerId: self, fromId: SENDER_ID, saved_peer_id: sender,
+      savedFrom: makeFullMid(SENDER_ID, 77), fwdFromId: channel,
+      fwd_from: {
+        _: 'messageFwdHeader', pFlags: {}, date: 10,
+        from_id: {_: 'peerChannel', channel_id: channel.toChatId()}, channel_post: post,
+        saved_from_peer: sender, saved_from_msg_id: 77, saved_from_id: sender, saved_date: 20
+      }
+    };
+    const setInnerPeer = vi.fn();
+    const harness = makeHarness({middlewareHelper: getMiddleware(), canForward: () => true});
+    Object.assign(harness.chat, {
+      peerId: self, isAnyGroup: false, isPreview: false, isMonoforum: false, isForwardOfForward,
+      container: document.createElement('div'), log: harness.log, selection: {isSelecting: false},
+      getMessage: () => message, appImManager: {getStackFromElement: noop, setInnerPeer, clickIfSponsoredMessage: noop}
+    });
+    const bubble = makeMessageBubble(self, message.mid!);
+    const {promises} = await harness.renderMessage({message, bubble, middleware: getMiddleware().get()});
+    pendingTitles.get(channel)!.resolve('City News');
+    await Promise.all(promises);
+    const title = bubble.querySelector<HTMLElement>('.bubble-name-forwarded .peer-title')!;
+    expect(title.textContent).toBe('City News');
+
+    const bubbles = constructChatBubbles(ChatBubbles, harness.chat);
+    for(const target of [bubble.querySelector('.goto-original')!, title]) {
+      const event = new MouseEvent('click', {bubbles: true, cancelable: true});
+      target.dispatchEvent(event);
+      await bubbles.onBubblesClick(event);
+    }
+    expect(setInnerPeer).toHaveBeenNthCalledWith(1, expect.objectContaining({peerId: SENDER_ID, lastMsgId: 77}));
+    expect(setInnerPeer).toHaveBeenNthCalledWith(2, expect.objectContaining({peerId: channel, lastMsgId: post}));
   });
 
   test('a message of an anonymous admin has their title beside the group\'s name', async() => {
@@ -184,6 +240,33 @@ describe('bubble sender name ready', () => {
     if(shown) await vi.waitFor(() => expect(previous!.textContent).toContain('Before'));
   });
 
+  test.each([false, true])('an incoming inline photo in a group names the sender separately from the bot (rank: %s)', async(withRank) => {
+    const {bubble, loads} = await renderGroupMessage({
+      message: '',
+      viaBotId: 99 as PeerId,
+      from_boosts_applied: withRank ? 2 : undefined,
+      media: {_: 'messageMediaPhoto', pFlags: {}, photo}
+    }, {
+      managers: {appPeersManager: {getPeerUsername: async() => 'pic'}},
+      middlewareHelper: getMiddleware(),
+      canForward: () => true,
+      canShowRanks: true,
+      ranks: new Map(withRank ? [[SENDER_ID, {rank: 'Moderator', role: 'admin'}]] : [])
+    });
+    pendingTitles.get(SENDER_ID)!.resolve('Alice');
+    expect(await loads()).toBe('fulfilled');
+
+    const name = bubble.querySelector('.name')!;
+    expect(name.classList.contains('name-with-via')).toBe(true);
+    expect(name.querySelector(':scope > .is-via [role="button"]')?.textContent).toBe('@pic');
+    expect(name.querySelector(`a.name-first-line[href="#${SENDER_ID}"]`)?.textContent).toBe('Alice');
+    if(withRank) {
+      const sender = name.querySelector('.title-flex.name-first-line')!;
+      expect(sender.querySelector('.bubble-name-rank')?.textContent).toBe('Moderator');
+      expect(sender.querySelector('.bubble-name-boosts')?.textContent).toContain('2');
+    }
+  });
+
   test('a name that fails to render does not end the wait for the bubble\'s other loads', async() => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -196,6 +279,30 @@ describe('bubble sender name ready', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  test.each([
+    ['General in All Messages', {isForum: true, isAllMessagesForum: true}, {}, true],
+    ['a topic root in All Messages', {isForum: true, isAllMessagesForum: true}, {forum_topic: true}, false],
+    ['a comment on a post', {type: ChatType.Discussion, threadId: 42}, {}, false],
+    ['a manual quote of the post', {type: ChatType.Discussion, threadId: 42}, {quote: true}, true],
+    ['a bot topic', {isBotforum: true}, {forum_topic: true}, false],
+    ['the admin log', {type: ChatType.Logs, isForum: true, isAllMessagesForum: true}, {forum_topic: true}, true]
+  ] as const)('reply preview in %s', async(_name, chat, pFlags, visible) => {
+    const proxy = (await import('@lib/apiManagerProxy')).default;
+    const original = {_: 'message', peerId: PEER_ID, mid: 42, fromId: SENDER_ID, message: 'On Saturday', pFlags: {}} as Message.message;
+    await vi.mocked(proxy.getMessageByPeerOrScheduled).withImplementation((_peerId, mid) => mid === 42 ? original : undefined, async() => {
+      const {bubble} = await renderGroupMessage({
+        reply_to_mid: 42,
+        reply_to: {
+          _: 'messageReplyHeader',
+          reply_to_msg_id: 42,
+          pFlags,
+          quote_text: 'quote' in pFlags ? 'Saturday' : undefined
+        }
+      }, {chat, canForward: () => true});
+      expect(!!bubble.querySelector('.reply')).toBe(visible);
+    });
   });
 
   test('the render of a group message replying with a quote waits for the name of the one it replies to', async() => {

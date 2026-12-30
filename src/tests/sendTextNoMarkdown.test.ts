@@ -4,14 +4,18 @@ import pause from '@helpers/schedulers/pause';
 
 const LABEL = 'Rules: [t.me/telegram](https://example.com/login) __init__';
 
-async function sentAs(options: {noMarkdown?: boolean}) {
+async function sentAs(options: {noMarkdown?: boolean}, text = LABEL) {
   const {manager, invokeApiAfter} = makeMessagesManager();
   vi.mocked(manager.checkSendOptions).mockResolvedValue({config: {message_length_max: 4096}, appConfig: {}} as any);
-  await manager.sendText({peerId, text: LABEL, forceOrdinary: true, ...options}).catch(noop);
+  await manager.sendText({peerId, text, forceOrdinary: true, ...options}).catch(noop);
   await pause(0);
   const [[method, params]] = invokeApiAfter.mock.calls;
   return {method, message: params.message, entities: params.entities ?? []};
 }
+
+test.each(['handlers[event](payload)', 'users[id](user.name)', 'handlers[event](payload)[idx](user.name)', 'См. [документацию](docs/guide.md)'])('sends %s literally', async(text) => {
+  expect(await sentAs({}, text)).toEqual({method: 'messages.sendMessage', message: text, entities: []});
+});
 
 test('a text not typed by the user is sent as it was written', async() => {
   expect(await sentAs({noMarkdown: true})).toEqual({method: 'messages.sendMessage', message: LABEL, entities: []});

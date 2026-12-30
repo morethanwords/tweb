@@ -351,6 +351,8 @@ export namespace MessageRender {
     return marker;
   };
 
+  export type TimeInner = HTMLDivElement & {updateViewsTooltip?: (views: number, forwards?: number) => void};
+
   export const setTime = (options: {
     chat: Chat,
     chatType: ChatType,
@@ -402,11 +404,6 @@ export namespace MessageRender {
         const postViewsSpan = makePostViews(message.views);
 
         const channelViews = Icon('channelviews_filled', 'time-icon', 'time-part', 'time-icon-views');
-
-        title += '\n' + I18n.format('ViewsTooltip', true, [numberThousandSplitter(message.views)]);
-        if(message.forwards) {
-          title += '\n' + I18n.format('SharesTooltip', true, [numberThousandSplitter(message.forwards)]);
-        }
 
         args.push(postViewsSpan, channelViews);
       }
@@ -478,9 +475,17 @@ export namespace MessageRender {
     timeSpan.classList.add('time');
     timeSpan.append(...args);
 
-    const inner = document.createElement('div');
+    const inner = document.createElement('div') as TimeInner;
     inner.classList.add('time-inner');
-    if(title) inner.title = title;
+    if(isMessage && message.views) {
+      let forwards = message.forwards;
+      inner.updateViewsTooltip = (views, count) => {
+        forwards = count ?? forwards;
+        const shares = forwards ? '\n' + I18n.format('SharesTooltip', true, [numberThousandSplitter(forwards)]) : '';
+        inner.title = title + '\n' + I18n.format('ViewsTooltip', true, [numberThousandSplitter(views)]) + shares;
+      };
+      inner.updateViewsTooltip(message.views);
+    } else if(title) inner.title = title;
 
     let clonedArgs = args;
     if(editedSpan) {

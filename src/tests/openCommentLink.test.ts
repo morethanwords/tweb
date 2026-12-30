@@ -73,30 +73,50 @@ describe('a comment link', () => {
 });
 
 describe('a message opened in a forum, whose topic is asked for first', () => {
+  const forum = {...channel, pFlags: {forum: true}};
+
   test.each([
-    ['opens in its topic', true, 1],
-    ['does not open over a chat chosen meanwhile', false, 0]
-  ])('%s', async(_name, isStillWanted, opened) => {
-    const forum = {...channel, pFlags: {forum: true}};
-    const host = {
+    ['opens the topic at its reading position', {lastMsgId: 7}, undefined],
+    ['opens a message in its topic', {lastMsgId: 9}, 9],
+    ['keeps the target of an explicit thread link', {threadId: 7, lastMsgId: 7}, 7],
+    ['keeps the comment as the target when the post is the topic root', {lastMsgId: 7, commentId: 9}, 9]
+  ])('%s', async(_name, link, target) => {
+    const host = makeForumHost();
+    await prototype.op.call(host, {peer: forum, ...link});
+    expect(host.setInnerPeer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      peerId: CHANNEL_PEER_ID, threadId: 7, lastMsgId: target
+    }));
+  });
+
+  test('does not open over a chat chosen meanwhile', async() => {
+    const host = makeForumHost();
+    await prototype.op.call(host, {peer: forum, lastMsgId: 9}, () => false);
+    expect(host.setInnerPeer).not.toHaveBeenCalled();
+  });
+
+  function makeForumHost() {
+    return {
       managers: {
         appChatsManager: {isForum: async() => true},
         appMessagesIdsManager: {generateMessageId: (id: number) => id},
         appMessagesManager: {
-          reloadMessage: async() => ({
+          getDiscussionMessage: async() => ({peerId: CHANNEL_PEER_ID, mid: 7}),
+          reloadMessage: async(_peerId: PeerId, mid: number) => mid === 7 ? {
+            _: 'messageService', peerId: CHANNEL_PEER_ID, mid, pFlags: {},
+            action: {_: 'messageActionTopicCreate', pFlags: {}, title: 'Questions', icon_color: 0}
+          } : {
             _: 'message', peerId: CHANNEL_PEER_ID, mid: 9, pFlags: {},
             reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: 7}
-          })
+          }
         },
         dialogsStorage: {getForumTopicOrReload: async() => ({})}
       },
       chat: {peerId: 0 as PeerId},
+      openComment: prototype.openComment,
       openThread: prototype.openThread,
       peersAskedFor: 0,
       askForPeer: prototype.askForPeer,
       setInnerPeer: vi.fn()
     };
-    await prototype.op.call(host, {peer: forum, lastMsgId: 9}, () => isStillWanted);
-    expect(host.setInnerPeer).toHaveBeenCalledTimes(opened);
-  });
+  }
 });

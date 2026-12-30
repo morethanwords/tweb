@@ -27,6 +27,8 @@ import bigInt from 'big-integer';
 import forEachReverse from '@helpers/array/forEachReverse';
 import fixEmoji, {cleanEmoji} from '@lib/richTextProcessor/fixEmoji';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
+import isChannelPostDiscussion from '@appManagers/utils/messages/isChannelPostDiscussion';
+import getPeerId from '@appManagers/utils/peers/getPeerId';
 import removeParticipantReactions from '@appManagers/utils/reactions/removeParticipantReactions';
 import overlayChosenReactions, {getChosenReactions} from '@appManagers/utils/reactions/overlayChosenReactions';
 import keepChosenReactions from '@appManagers/utils/reactions/keepChosenReactions';
@@ -393,18 +395,13 @@ export class AppReactionsManager extends AppManager {
     message?: Message.message | Message.messageService,
     unshiftQuickReaction?: boolean
   ): ReturnType<AppReactionsManager['getAvailableReactionsForPeer']> {
-    let peerId: PeerId;
-    if(!message?.peerId) {
-      peerId = NULL_PEER_ID;
-    } else if(message._ === 'messageService') {
-      peerId = message.peerId;
-    } else {
-      peerId = (
-        message.fwd_from?.channel_post &&
-        this.appPeersManager.isMegagroup(message.peerId) &&
-        message.fromId === message.fwdFromId &&
-        message.fromId
-      ) || message.peerId;
+    let peerId = message?.peerId || NULL_PEER_ID;
+    if(message?._ === 'message' && message.fwd_from && this.appPeersManager.isMegagroup(peerId)) {
+      if(isChannelPostDiscussion(message)) {
+        peerId = getPeerId(message.fwd_from.saved_from_peer!);
+      } else if(message.fwd_from.channel_post && message.fromId && message.fromId === message.fwdFromId) {
+        peerId = message.fromId;
+      }
     }
 
     if(peerId === this.appPeersManager.peerId) {

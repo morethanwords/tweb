@@ -106,6 +106,11 @@ test('a row of the Files tab shows the file a rich message has among its blocks,
 });
 
 describe('a row of the Links tab', () => {
+  test('a link found without markup keeps the query up to the closing bracket', async() => {
+    const row = await renderRow(makeMessage('See (https://example.com?q=(abc)).', []));
+    expect(row.href).toBe('https://example.com/?q=(abc)');
+  });
+
   test('asks for a preview the server did not mark safe', async() => {
     const row = await renderRow(makeMessage('Log in once more', textLink(HIDDEN_URL), makePreview(HIDDEN_URL)));
     expect(press(row.querySelector('.row-title')!)).toBe(false);

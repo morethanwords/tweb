@@ -14,6 +14,7 @@ import I18n, {LangPackKey, i18n, UNSUPPORTED_LANG_PACK_KEY, FormatterArguments} 
 import getLoginCodeEntity from '@appManagers/utils/messages/getLoginCodeEntity';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 import sortEntities from '@lib/richTextProcessor/sortEntities';
+import {truncateTextWithEntities} from '@lib/richTextProcessor/truncateTextWithEntities';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import wrapRichText, {WrapRichTextOptions} from '@lib/richTextProcessor/wrapRichText';
@@ -28,6 +29,8 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import getMessagePreviewIcon from '@components/wrappers/messagePreviewIcon';
 import getMessageForReplyContent from '@components/wrappers/messageForReplyContent';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+
+const PINNED_TEXT_LIMIT = 16;
 
 export type WrapMessageForReplyOptions = Modify<WrapMessageActionTextOptions, {
   message: MyMessage | MyDraftMessage
@@ -407,6 +410,13 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
     if(loginCodeEntity) {
       entities = [...entities, loginCodeEntity];
       sortEntities(entities);
+    }
+
+    // Desktop keeps five extra characters. Mark login codes before the cut can split one.
+    if(options.compact === 'pin' && options.text.length > PINNED_TEXT_LIMIT + 5) {
+      const short = truncateTextWithEntities(options.text, entities, PINNED_TEXT_LIMIT + 1);
+      options.text = short.text;
+      entities = short.entities;
     }
 
     if(plain) {

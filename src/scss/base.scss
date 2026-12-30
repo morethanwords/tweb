@@ -1717,8 +1717,9 @@ hr {
   }
 
   &-thumbnail,
-  .canvas-thumbnail {
+  &-container > .canvas-thumbnail {
     position: absolute;
+    inset: 0;
     object-fit: unset !important;
     width: 100%;
     height: 100%;

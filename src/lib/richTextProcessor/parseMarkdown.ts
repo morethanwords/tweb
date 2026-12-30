@@ -5,17 +5,22 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-import {MARKDOWN_ENTITIES, MARKDOWN_REG_EXP, SINGLE_ENTITIES, isMarkdownOperator} from '.';
+import {MARKDOWN_ENTITIES, MARKDOWN_REG_EXP, SINGLE_ENTITIES, isMarkdownOperator, isMarkdownSite} from '@lib/richTextProcessor';
 import {MOUNT_CLASS_TO} from '@config/debug';
+import {LINK_PROTOCOLS} from '@helpers/string/normalizeLinkUrl';
 import {MessageEntity} from '@layer';
 import combineSameEntities from '@lib/richTextProcessor/combineSameEntities';
 import findConflictingEntity from '@lib/richTextProcessor/findConflictingEntity';
+import {matchUrlProtocolText} from '@lib/richTextProcessor/matchUrlProtocol';
 import mergeEntities from '@lib/richTextProcessor/mergeEntities';
 import trimRichText from '@lib/richTextProcessor/trimRichText';
 
+// `ton://transfer/…` opens the wallet; a rich message cannot carry it
+const TEXT_LINK_PROTOCOLS = new Set([...LINK_PROTOCOLS, 'ton:']);
+
 /**
- * @param outer the markers round the text, none of which is read in it again; `null` leaves the Markdown inside
- * formatting as written
+ * @param outer the markers around the text, none of which is read in it again. The Markdown viewer passes
+ * `null` to allow relative links and handle nested formatting itself.
  */
 export default function parseMarkdown(
   raw: string,
@@ -45,10 +50,13 @@ export default function parseMarkdown(
     true
   );
 
-  let newText = '', match: RegExpExecArray | null;
+  // `before`: the last two characters as they were typed, none right after formatting, whose markers are gone
+  let newText = '', before = '', match: RegExpExecArray | null;
   while(match = MARKDOWN_REG_EXP.exec(raw)) {
     const markdownStart = match.index + (match[1] || '').length;
-    newText += raw.slice(0, markdownStart);
+    const plain = raw.slice(0, markdownStart);
+    newText += plain;
+    before = (before + plain).slice(-2);
     const text = match[3] || match[7] || match[11];
     const isSOH = match[9] === '\x01';
     // what stands before an inline marker stays, and so does an entity on it
@@ -106,13 +114,19 @@ export default function parseMarkdown(
 
         written = beforeMarker + inner + (isSOH ? '' : match[12]);
       }
-    } else if(match[6] && !isConflicting(offset, match[6].length)) {
+    } else if(
+      match[6] &&
+      // Without a host or scheme, even handlers[event](payload) would lose its argument on send.
+      (!outer || isMarkdownSite(before, match[8]) || TEXT_LINK_PROTOCOLS.has(matchUrlProtocolText(match[8]) || '')) &&
+      !isConflicting(offset, match[6].length)
+    ) {
       const [inner, innerEntities] = parseInside(text);
       entities.push({_: 'messageEntityTextUrl', url: match[8], offset, length: inner.length});
       innerEntities.forEach((entity) => entities.push({...entity, offset: entity.offset! + offset}));
       written = inner;
     }
 
+    const isFormatted = written !== undefined;
     if(written === undefined) {
       // an inline marker that marks nothing is text alone, with all of its characters there: what follows them is read on
       if(match[10]) {
@@ -125,6 +139,7 @@ export default function parseMarkdown(
     }
 
     newText += written;
+    before = isFormatted ? '' : (before + read).slice(-2);
     raw = raw.slice(markdownStart + read.length);
 
     const shift = written.length - read.length;

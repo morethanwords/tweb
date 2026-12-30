@@ -38,8 +38,9 @@ export const DOMAIN_ADD_CHARS = '\u00b7';
 // Based on Regular Expression for URL validation by Diego Perini
 export const URL_ALPHANUMERIC_REG_EXP_PART = '[' + ALPHA_CHARS_REG_EXP + '0-9]';
 export const URL_PROTOCOL_REG_EXP_PART = '((?:https?|ftp)://|mailto:)?';
+// Through the port only. urlWithPath reads the rest up to a separator or unmatched closing bracket.
 export const URL_REG_EXP = URL_PROTOCOL_REG_EXP_PART +
-  '(?:' + URL_ALPHANUMERIC_REG_EXP_PART + '{1,64}(?::' + URL_ALPHANUMERIC_REG_EXP_PART + '{0,64})?@)?' +
+  '(?:(?!\\.)[' + ALPHA_NUMERIC_REG_EXP + '+.-]{1,64}(?::' + URL_ALPHANUMERIC_REG_EXP_PART + '{0,64})?@)?' +
   '(?:' +
   '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])){3}' +
   '|' +
@@ -47,11 +48,13 @@ export const URL_REG_EXP = URL_PROTOCOL_REG_EXP_PART +
   '(?:\\.' + URL_ALPHANUMERIC_REG_EXP_PART + '[' + ALPHA_CHARS_REG_EXP + DOMAIN_ADD_CHARS + '0-9\-]{0,64}){0,10}' +
   '(?:\\.(xn--[0-9a-z]{2,16}|[' + ALPHA_CHARS_REG_EXP + ']{2,24}))' +
   ')' +
-  '(?::\\d{2,5})?' +
-  '(?:/(?:\\S{0,255}[^\\s.;,(\\[\\]{}<>"\'])?)?';
+  '(?::\\d{2,5})?';
 export const URL_PROTOCOL_REG_EXP = new RegExp('^' + URL_PROTOCOL_REG_EXP_PART.slice(0, -1), 'i');
+const STARTS_WITH_HOST = new RegExp(String.raw`^(?![^/?#]*@)` + URL_REG_EXP.slice(URL_PROTOCOL_REG_EXP_PART.length), 'i');
+/** The address of `[text](address)` with no scheme is one of a site, and not the argument of `callbacks[i](event.target)` */
+export const isMarkdownSite = (before: string, address: string) => STARTS_WITH_HOST.test(address) && !/[\p{L}\p{N}_)\]]$/u.test(before.slice(-2));
 export const USERNAME_REG_EXP = '[a-zA-Z\\d_]{5,32}';
-export const TIMESTAMP_REG_EXP = '(?:\\s|^)((?:(\\d{1,2}):(?:[0-5]?[0-9])|(?:\\d{1,2}|\\d{3,})):(?:[0-5][0-9]))(?:\\s|$)';
+export const TIMESTAMP_REG_EXP = /(?:^|[\s()[\]",.-])((?:(\d{1,2}):(?:[0-5]?[0-9])|(?:\d{1,2}|\d{3,})):(?:[0-5][0-9]))(?=$|[\s()[\]",.+-])/.source;
 export const BOT_COMMAND_REG_EXP = '\\/([a-zA-Z\\d_]{1,32})(?:@(' + USERNAME_REG_EXP + '))?(\\b|$)';
 const TAG_REG_EXP = '(?:#[' + ALPHA_NUMERIC_REG_EXP + ']{2,64}|\\$[A-Z]{1,8}(?![A-Z\\d_]))(?:@' + USERNAME_REG_EXP + ')?';
 export const FULL_REG_EXP = new RegExp('(^| )(@)(' + USERNAME_REG_EXP + ')|(' + URL_REG_EXP + ')|(\\n)|(' + emojiRegExp + ')|(^|[\\s\\(\\]])(' + TAG_REG_EXP + ')|(^|\\s)' + BOT_COMMAND_REG_EXP + '|' + TIMESTAMP_REG_EXP + '', 'i');

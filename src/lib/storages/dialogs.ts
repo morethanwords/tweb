@@ -1854,6 +1854,8 @@ export default class DialogsStorage extends AppManager {
       } else {
         delete message.pFlags.unread;
       }
+    } else if(isTopic && message) {
+      this.appMessagesManager.setMessageUnreadByDialog(message, dialog);
     }
 
     const historyStorage = this.appMessagesManager.getHistoryStorage(peerId, topicId);

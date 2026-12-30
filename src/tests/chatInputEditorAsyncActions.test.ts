@@ -7,6 +7,8 @@ import {openCreateLinkPopupForEditor} from '@components/popups/createLinkForInpu
 import EditorToolbar from '@components/richMessageInput/toolbar';
 import deferredPromise from '@helpers/cancellablePromise';
 import type {CreateLinkPopupResult} from '@components/popups/createLink';
+import type {WebPage} from '@layer';
+import parseEntities from '@lib/richTextProcessor/parseEntities';
 
 const mocks = vi.hoisted(() => ({link: vi.fn()}));
 vi.mock('@components/popups/createLink', () => ({default: mocks.link}));
@@ -81,8 +83,10 @@ test.each(['none', 'document', 'destroy', 'detach', 'remount'] as const)(
   }
 );
 
-function previewHost() {
-  const getWebPage = vi.fn(async() => ({_: 'webPage', pFlags: {}, id: '1', url: 'https://example.com'}));
+function previewHost(page: Partial<WebPage.webPage> = {}) {
+  const webpage = {_: 'webPage', pFlags: {}, id: '1', url: 'https://example.com', ...page};
+  const getWebPage = vi.fn(async() => webpage);
+  const getWebPagePreview = vi.fn().mockResolvedValue({webpage});
   const host = {
     messageInputEditor: mounted.editor,
     editMessage: undefined as undefined,
@@ -90,7 +94,7 @@ function previewHost() {
     lastUrl: '',
     getWebPagePromise: undefined as Promise<unknown> | undefined,
     willSendWebPage: null as unknown,
-    managers: {appWebPagesManager: {getWebPage}},
+    managers: {appWebPagesManager: {getWebPage, getWebPagePreview}},
     chat: {canSend: async() => true},
     setTopInfo: vi.fn(() => document.createElement('div')),
     setCurrentHover: vi.fn(),
@@ -107,15 +111,33 @@ function previewHost() {
   ]);
   const type = async(text: string) => {
     mounted.editor.setTextWithEntities(text);
-    (ChatInput.prototype as any).processWebPage.call(host, text, linkEntities(text));
+    (ChatInput.prototype as any).processWebPage.call(host, text, parseEntities(text));
     await host.getWebPagePromise;
   };
-  return {host, getWebPage, process, type};
+  return {host, getWebPage, getWebPagePreview, process, type};
 }
 
-const linkEntities = (text: string) => Array.from(text.matchAll(/\S+\.\S+/g), ({0: url, index}) => (
-  {_: 'messageEntityUrl', offset: index, length: url.length}
-));
+test.each(['telegram.org', 'telegram.org/faq', 'telegram.org?lang=en', 'telegram.org#news'])('can close the preview of %s', async(url) => {
+  const {host, type, getWebPagePreview} = previewHost({url: 'https://' + url});
+  await type(url);
+  expect(getWebPagePreview).toHaveBeenCalledExactlyOnceWith(url);
+  expect(host.willSendWebPage).toMatchObject({url: 'https://' + url});
+  host.onHelperCancel();
+  await type(url + ' and more');
+  expect(host.noWebPage).toBe(true);
+  expect(getWebPagePreview).toHaveBeenCalledOnce();
+});
+
+test('offers links in order even when only the second one has a preview', async() => {
+  const first = 't.me/telegram', second = 'https://telegram.org/blog';
+  const {host, type, getWebPagePreview} = previewHost({url: second});
+  getWebPagePreview.mockResolvedValueOnce(undefined);
+  await type(first);
+  expect(host.willSendWebPage).toBeNull();
+  await type(`${first} and ${second}`);
+  expect(getWebPagePreview).toHaveBeenLastCalledWith(`${first} ${second}`);
+  expect(host.willSendWebPage).toMatchObject({url: second});
+});
 
 describe('a preview gone by itself is not refused for the message', () => {
   test('as the link grew into one without a page', async() => {
@@ -124,14 +146,6 @@ describe('a preview gone by itself is not refused for the message', () => {
     expect(host.willSendWebPage).toBeTruthy();
     getWebPage.mockResolvedValueOnce({_: 'webPageEmpty', id: '2'} as any);
     await type('https://example.com/page');
-    expect(host.willSendWebPage).toBeNull();
-    expect(host.noWebPage).toBeUndefined();
-  });
-
-  test('as the link lost its protocol', async() => {
-    const {host, type} = previewHost();
-    await type('https://example.com');
-    await type('example.com');
     expect(host.willSendWebPage).toBeNull();
     expect(host.noWebPage).toBeUndefined();
   });
@@ -163,7 +177,7 @@ describe('the preview of an edited message', () => {
       _: 'message',
       pFlags: {},
       message: SENT,
-      entities: linkEntities(SENT),
+      entities: parseEntities(SENT),
       media: {_: 'messageMediaWebPage', pFlags: {force_small_media: true}, webpage: {_: 'webPage', url: PAGE}}
     } as any;
     return {...composer, host: composer.host as any};
@@ -186,7 +200,7 @@ describe('the preview of an edited message', () => {
   test('comes back with its link', async() => {
     const {host, getWebPage, type} = edit();
     await type(SENT);
-    await type('telegram.org');
+    await type('no link');
     expect(host.willSendWebPage).toBeNull();
     await type(SENT);
     expect(getWebPage).toHaveBeenLastCalledWith(PAGE);
@@ -198,7 +212,7 @@ describe('the preview of an edited message', () => {
 describe('an edited message sent without a preview', () => {
   const edit = (message: string) => {
     const composer = previewHost();
-    composer.host.editMessage = {_: 'message', pFlags: {}, message, entities: linkEntities(message)} as any;
+    composer.host.editMessage = {_: 'message', pFlags: {}, message, entities: parseEntities(message)} as any;
     return composer;
   };
 

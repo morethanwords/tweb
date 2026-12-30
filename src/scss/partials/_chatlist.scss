@@ -617,6 +617,13 @@ ul.chatlist {
   }
 
   &-subtitle {
+    // With every part isolated, plaintext falls back to LTR. Keep the prefix and its colon
+    // on the layout's side, while a message on its own still sets the line's direction.
+    .is-rtl &-parts:has(> .dialog-subtitle-span + .dialog-subtitle-span),
+    .is-rtl &-span:not(.dialog-subtitle-span-last) {
+      unicode-bidi: isolate;
+    }
+
     &-parts {
       // Short previews stay on the layout's side even when the message reads the other way.
       text-align: -webkit-match-parent;

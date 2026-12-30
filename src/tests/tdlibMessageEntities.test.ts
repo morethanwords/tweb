@@ -8,12 +8,15 @@ import {entityParts} from '@/tests/helpers/markdown';
 describe('message entities', () => {
   test.each([
     ['нет@mention @abcdefghijklmnopqrstuvwxyz123456', [['messageEntityMention', '@abcdefghijklmnopqrstuvwxyz123456']]],
+    ['Заказ #123 принят. #доставка', [['messageEntityHashtag', '#доставка']]],
+    ['#123@telegram #123а@telegram $TON', [['messageEntityHashtag', '#123а@telegram'], ['messageEntityCashtag', '$TON']]],
     ['#test@abcdefghijabcdefghijabcdefghijabc', [['messageEntityHashtag', '#test@abcdefghijabcdefghijabcdefghijab']]],
     ['$ABCDEFGH $ABCDEFGHJ $ABCDEFGH1', [['messageEntityCashtag', '$ABCDEFGH']]],
     ['http://telegram.org/?asd=123#123.', [['messageEntityUrl', 'http://telegram.org/?asd=123#123']]],
     ['ТеСт.МоСкВач http://ÀТеСт.МоСкВач', [['messageEntityUrl', 'http://ÀТеСт.МоСкВач']]],
     ['(Something like http://foo.com/blah_blah_(Стакан_007))', [['messageEntityUrl', 'http://foo.com/blah_blah_(Стакан_007)']]],
     ['https://a.de[bc@c.com', [['messageEntityUrl', 'https://a.de'], ['messageEntityEmail', 'bc@c.com']]],
+    ['https://a.de/[1:30]', [['messageEntityUrl', 'https://a.de/[1:30]']]],
     ['https://a.de/bc@c.com', [['messageEntityUrl', 'https://a.de/bc@c.com']]],
     ['https://bc:defg@c.com', [['messageEntityUrl', 'https://bc:defg@c.com']]]
   ] as const)('finds the complete spans in %s', (text, expected) => {
@@ -21,6 +24,8 @@ describe('message entities', () => {
   });
 
   test.each([
+    ['[1:30] Финал в 2:10.', [['1:30', 90], ['2:10', 130]]],
+    ['(0:00-1:10),1:20+ a1:30 1:40b', [['0:00', 0], ['1:10', 70], ['1:20', 80]]],
     ['1:1:01 1:1:1', [['1:1:01', 3661]]],
     ['1:1:59 1:1:-1 1:1:60', [['1:1:59', 3719]]],
     ['59:59 60:00', [['59:59', 3599], ['60:00', 3600]]],

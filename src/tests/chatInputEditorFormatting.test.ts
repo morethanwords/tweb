@@ -552,6 +552,11 @@ describe('Tiptap chat input editor: Markdown as it is typed', () => {
 
   test('what is typed next has only the formatting that was there before', () => {
     expect(type('[**docs**](https://a.b) now').parts).toEqual([['messageEntityTextUrl', 'docs', 'https://a.b'], ['messageEntityBold', 'docs']]);
+    for(const address of ['https://example.com/docs', 'www.example.com', 'example.com']) {
+      const url = address.replace(/^(?!https)/, 'https://');
+      expect(type(`[docs](<${address}>)`).parts).toEqual([['messageEntityTextUrl', 'docs', url]]);
+    }
+    expect(type('**see**[more](a.com)[here](b.com)').parts).toEqual([['messageEntityBold', 'see'], ['messageEntityTextUrl', 'more', 'https://a.com'], ['messageEntityTextUrl', 'here', 'https://b.com']]);
     expect(type('**foo `bar`** next').parts).toEqual([['messageEntityBold', 'foo '], ['messageEntityCode', 'bar']]);
   });
 
@@ -600,6 +605,10 @@ describe('Tiptap chat input editor: Markdown as it is typed', () => {
     '[docs](/help/start)',
     '[docs](../guide)',
     '[docs](docs/guide.md)',
+    'users[id](user.name)',
+    'users[id](www.example.com)',
+    'users[id](<www.example.com>)',
+    'handlers[event](payload)[idx](user.name)',
     '[file](https://example.com/My Report.pdf)',
     '[doc](<https://example.com>/notes)',
     // a rich message with one of these cannot be sent

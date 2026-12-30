@@ -140,10 +140,21 @@ describe('markdown links', () => {
       text: 'see the docs now',
       parts: [['messageEntityTextUrl', 'the docs', 'https://example.com/a?b=c d']]
     });
-    expect(parsed('[a](b) [c](d)')).toEqual({
-      text: 'a c',
-      parts: [['messageEntityTextUrl', 'a', 'b'], ['messageEntityTextUrl', 'c', 'd']]
+  });
+
+  test('a link to a TON transfer stays a link', () => {
+    expect(parsed('[Pay](ton://transfer/UQA8?amount=1)')).toEqual({
+      text: 'Pay',
+      parts: [['messageEntityTextUrl', 'Pay', 'ton://transfer/UQA8?amount=1']]
     });
+  });
+
+  test('only a Markdown document can link to relative addresses', () => {
+    const raw = '[a](b) [c](d)';
+    expect(parsed(raw)).toEqual({text: raw, parts: []});
+    const [text, entities] = parseMarkdown(raw, [], true, null);
+    expect(text).toBe('a c');
+    expect(entityParts(text, entities)).toEqual([['messageEntityTextUrl', 'a', 'b'], ['messageEntityTextUrl', 'c', 'd']]);
   });
 
   test('a link\'s text keeps the brackets that come in pairs, its address the parentheses', () => {
@@ -177,12 +188,12 @@ describe('markdown code and inline entities', () => {
         ['messageEntitySpoiler', 'e']
       ]
     });
-    expect(parsed('**a**,__b__ [c](d)`e`')).toEqual({
+    expect(parsed('**a**,__b__ [c](c.me)`e`')).toEqual({
       text: 'a,b ce',
       parts: [
         ['messageEntityBold', 'a'],
         ['messageEntityItalic', 'b'],
-        ['messageEntityTextUrl', 'c', 'd'],
+        ['messageEntityTextUrl', 'c', 'c.me'],
         ['messageEntityCode', 'e']
       ]
     });
@@ -260,6 +271,10 @@ describe('markdown code and inline entities', () => {
     expect(parsed('**see**[more](https://a.b)')).toEqual({
       text: 'seemore',
       parts: [['messageEntityBold', 'see'], ['messageEntityTextUrl', 'more', 'https://a.b']]
+    });
+    expect(parsed('**see**[more](a.com)[here](b.com)')).toEqual({
+      text: 'seemorehere',
+      parts: [['messageEntityBold', 'see'], ['messageEntityTextUrl', 'more', 'a.com'], ['messageEntityTextUrl', 'here', 'b.com']]
     });
   });
 
@@ -394,12 +409,12 @@ describe('markdown code and inline entities', () => {
   });
 
   test('a link\'s text is formatted, and code is its text', () => {
-    expect(parsed('[**a** ||b||](c)')).toEqual({
+    expect(parsed('[**a** ||b||](c.me)')).toEqual({
       text: 'a b',
-      parts: [['messageEntityTextUrl', 'a b', 'c'], ['messageEntityBold', 'a'], ['messageEntitySpoiler', 'b']]
+      parts: [['messageEntityTextUrl', 'a b', 'c.me'], ['messageEntityBold', 'a'], ['messageEntitySpoiler', 'b']]
     });
-    expect(parsed('[`a`](c)')).toEqual({text: 'a', parts: [['messageEntityTextUrl', 'a', 'c']]});
-    expect(parsed('[a [b](c)](d)')).toEqual({text: 'a b', parts: [['messageEntityTextUrl', 'a b', 'd']]});
+    expect(parsed('[`a`](c.me)')).toEqual({text: 'a', parts: [['messageEntityTextUrl', 'a', 'c.me']]});
+    expect(parsed('[a [b](c.me)](d.me)')).toEqual({text: 'a b', parts: [['messageEntityTextUrl', 'a b', 'd.me']]});
   });
 
   test('spoilers with nothing between are two', () => {
@@ -418,7 +433,7 @@ describe('markdown code and inline entities', () => {
 
   test('what follows a code block put on a line of its own keeps its formatting', () => {
     const link = (offset: number, length: number): MessageEntity => ({_: 'messageEntityTextUrl', offset, length, url: 'https://a.b'});
-    expect(formatted('[x](y)```X``` abc d', [code(14, 3), link(18, 1)])).toEqual({
+    expect(formatted('[x](y.me)```X``` abc d', [code(17, 3), link(21, 1)])).toEqual({
       text: 'x\nX abc d',
       parts: [['messageEntityTextUrl', 'x', 1], ['messageEntityPre', 'X', 1], ['messageEntityCode', 'abc', 3], ['messageEntityTextUrl', 'd', 1]]
     });

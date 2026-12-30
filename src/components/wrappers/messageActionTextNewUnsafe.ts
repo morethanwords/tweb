@@ -15,6 +15,7 @@ import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import rootScope from '@lib/rootScope';
+import isMessageRestricted from '@appManagers/utils/messages/isMessageRestricted';
 import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import topicAvatar from '@components/topicAvatar';
 import {wrapCustomEmojiAwaited} from '@components/wrappers/customEmoji';
@@ -37,8 +38,22 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import sanitizeDappName from '@lib/wallet/dappName';
 import {getServerTime} from '@stores/serverTime';
 
-async function wrapLinkToMessage(options: WrapMessageForReplyOptions) {
-  const wrapped = await wrapMessageForReply(options);
+function getPinnedMediaKey(media: MessageMedia): LangPackKey | undefined {
+  if(media._ === 'messageMediaPhoto') return 'ActionPinnedPhoto';
+  if(media._ !== 'messageMediaDocument' || media.ttl_seconds) return;
+
+  const type = media.document?._ === 'document' ? media.document.type : undefined;
+  if(type === 'round' || media.pFlags.round) return 'ActionPinnedRound';
+  if(type === 'voice' || media.pFlags.voice) return 'ActionPinnedVoice';
+  if(type === 'gif') return 'ActionPinnedGif';
+  if(type === 'sticker') return 'ActionPinnedSticker';
+  if(type === 'audio') return 'ActionPinnedMusic';
+  if(type === 'video' || media.pFlags.video) return 'ActionPinnedVideo';
+  return 'ActionPinnedFile';
+}
+
+async function wrapLinkToMessage(options: WrapMessageForReplyOptions & {labelInTranslation?: boolean}) {
+  const wrapped = options.labelInTranslation ? '' : await wrapMessageForReply(options);
 
   if(options.plain) {
     return wrapped;
@@ -397,10 +412,19 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
           if(message.reply_to_mid) {
             managers.appMessagesManager.fetchMessageReplyTo(message);
           }
+          break;
+        }
+
+        const media = pinnedMessage._ === 'message' && !isMessageRestricted(pinnedMessage) ? pinnedMessage.media : undefined;
+        langPackKey = media && getPinnedMediaKey(media);
+        if(langPackKey) {
+          if(!plain) args.push(wrapLinkToMessage({message: pinnedMessage, labelInTranslation: true}));
         } else {
+          const isText = pinnedMessage._ === 'message' && (!pinnedMessage.media || pinnedMessage.media._ === 'messageMediaWebPage');
           args.push(wrapLinkToMessage({
             ...options,
-            message: pinnedMessage
+            message: pinnedMessage,
+            ...(isText ? {compact: 'pin'} : {text: ''})
           }));
         }
 

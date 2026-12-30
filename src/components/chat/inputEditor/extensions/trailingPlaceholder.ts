@@ -58,6 +58,8 @@ function normalizePromotedTrailingPlaceholder(
 
   const previous = state.doc.child(state.doc.childCount - 2);
   const previousPosition = trailingPosition - previous.nodeSize;
+  // Undo can restore paragraphs beyond the end of the shortened document.
+  if(previousPosition >= oldState.doc.content.size) return;
   const oldPrevious = oldState.doc.nodeAt(previousPosition);
   if(
     !isTrailingPlaceholderNode(previous) ||

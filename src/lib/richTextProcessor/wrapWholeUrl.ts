@@ -1,7 +1,7 @@
 import matchEmail from '@richTextProcessor/matchEmail';
 import wrapRichText from '@richTextProcessor/wrapRichText';
 
-/** A link to the whole `url`; a search for links in text would stop at a login of more than letters and digits (`https://evil.example@good.com/login`). */
+/** A known address can contain characters that stop a search for links in text, e.g. a login with % escapes. */
 export default function wrapWholeUrl(url: string) {
   return wrapRichText(url, {
     entities: [{

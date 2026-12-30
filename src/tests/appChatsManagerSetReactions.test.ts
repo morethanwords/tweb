@@ -201,4 +201,24 @@ describe('AppReactionsManager per-chat cap through getAvailableReactionsByMessag
     expect(result.atUniqCap).toBe(true);
     expect(result.reactions.map((r) => (r as any).emoticon)).toEqual(['a', 'b', 'c']);
   });
+
+  it('uses the publishing channel for a repost above its comments, but the group for a manual forward', async() => {
+    const t = make({[channelPeerId]: 3, [groupPeerId]: 20});
+    const source = (400).toPeerId(true);
+    const forward = {
+      _: 'messageFwdHeader' as const, pFlags: {}, date: 1,
+      from_id: {_: 'peerChannel' as const, channel_id: source.toChatId()}, channel_post: 5
+    };
+    const repost = msg({
+      fromId: channelPeerId,
+      fwdFromId: source,
+      fwd_from: {...forward, saved_from_peer: {_: 'peerChannel', channel_id: channelPeerId.toChatId()}, saved_from_msg_id: 7}
+    });
+    const manual = msg({fromId: (42).toPeerId(), fwdFromId: source, fwd_from: forward});
+    const menu = await t.manager.getAvailableReactionsByMessage(repost);
+    const group = await t.manager.getAvailableReactionsByMessage(manual);
+    expect(t.asked).toEqual([channelPeerId, groupPeerId]);
+    expect(menu.reactions).toEqual(offered.slice(0, 3));
+    expect(group.reactions).toEqual(offered);
+  });
 });

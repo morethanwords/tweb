@@ -2389,10 +2389,9 @@ export class AppImManager extends EventListenerBase<{
     if(lastMsgId && !threadId) {
       if(isForum) {
         const message = await managers.appMessagesManager.reloadMessage(peerId, lastMsgId);
-        if(message) {
-          threadId = options.threadId = getMessageThreadId(message, {isForum});
-        } else {
-          threadId = options.threadId = lastMsgId;
+        threadId = options.threadId = message ? getMessageThreadId(message, {isForum}) : lastMsgId;
+        // A topic link leaves the reading position to the chat, as in Desktop.
+        if(!message || (!commentId && threadId === lastMsgId)) {
           lastMsgId = options.lastMsgId = undefined;
         }
       } else if(isBotforum) {

@@ -152,7 +152,7 @@ export default class ScrollSaver {
     this.onRestore(useReflow);
   }
 
-  private getAnchor() {
+  public getAnchor() {
     return this.elements[this.reverse ? 0 : this.elements.length - 1];
   }
 

@@ -2274,14 +2274,8 @@ export default class ChatContextMenu {
 
           fakeText?.remove();
 
-          const reactions = result.combined;
-          const reactedLength = participantsCount === undefined ?
-            result.reactionsCount :
-            (
-              isViewingReactions ?
-                reactions.filter((reaction) => reaction.reaction).length :
-                reactions.length
-            );
+          const {combined: reactions, reactionsCount} = result;
+          const readCount = result.readParticipantDates.length;
 
           let fakeElem: HTMLElement | undefined;
           if(reactions.length === 1) {
@@ -2291,15 +2285,13 @@ export default class ChatContextMenu {
               dialog: false
             }).element;
 
-            if(!isViewingReactions || result.readParticipantDates.length <= 1) {
+            if(!isViewingReactions || readCount <= 1) {
               this.viewerPeerId = reactions[0].peerId;
             }
           } else if(isViewingReactions) {
-            const isFull = reactedLength === reactions.length || participantsCount === undefined;
-            fakeElem = i18n(
-              isFull ? 'Chat.Context.ReactedFast' : 'Chat.Context.Reacted',
-              isFull ? [reactedLength] : [reactedLength, reactions.length]
-            );
+            fakeElem = reactionsCount >= readCount ?
+              i18n('Chat.Context.ReactedFast', [reactionsCount]) :
+              i18n('Chat.Context.Reacted', [reactionsCount, readCount]);
           } else {
             if(!reactions.length) {
               i18nElem.element.style.visibility = '';
@@ -2309,7 +2301,8 @@ export default class ChatContextMenu {
           }
 
           if(fakeElem) {
-            fakeElem.style[avatarsPaddingSide] = PADDING_PER_AVATAR * Math.min(MAX_AVATARS, reactedLength) + 'rem';
+            const avatarCount = isViewingReactions ? reactionsCount : reactions.length;
+            fakeElem.style[avatarsPaddingSide] = PADDING_PER_AVATAR * Math.min(MAX_AVATARS, avatarCount) + 'rem';
             fakeElem.classList.add('btn-menu-item-text-fake');
             viewsElement.append(fakeElem);
           }

@@ -21,8 +21,10 @@ import {logger, LogTypes} from '@lib/logger';
 import lang from '@/lang';
 import {formatTime} from '@helpers/date';
 import {getFullDate} from '@helpers/date/getFullDate';
+import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import {getSendingStatusIconState} from '@components/sendingStatusIcon';
 import wrapDocument from '@components/wrappers/document';
+import {ManualIntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {Message, MessageFwdHeader} from '@layer';
 
@@ -202,6 +204,12 @@ describe('bubble agent answer room', () => {
   test('the end of the last message in sight: the chat is at its end, no position is kept', () => {
     const {harness} = makeLongLastMessage(-1900, 700);
     expect(harness.getScrollPosition()).toBeUndefined();
+  });
+
+  test('the bottom of a page with newer messages still loading keeps the reading position', () => {
+    const {harness} = makeLongLastMessage(-1900, 700);
+    harness.scrollable.loadedAll.bottom = false;
+    expect(harness.getScrollPosition()?.anchor).toEqual({fullMid: '10_7', top: -2000});
   });
 
   test('the end of the last message behind the composer is not in sight: the position is kept on that message', () => {
@@ -1909,6 +1917,68 @@ describe('chat extended media poll', () => {
   });
 });
 
+test('the time tooltip follows exact views and forwards even when the short count stays the same', async({onTestFinished}) => {
+  const I18n = (await import('@lib/langPack')).default;
+  onTestFinished(() => I18n.forceRTL(undefined));
+  const peerId = -100 as PeerId;
+  const mid = 9;
+  const chat = {
+    type: ChatType.Chat, peerId, getPostAuthor: (): undefined => undefined,
+    container: document.createElement('div'), log: logger('test', LogTypes.None)
+  };
+  const {bubbles, listeners} = constructListeningChatBubbles(ChatBubbles, chat);
+  onTestFinished(() => bubbles.destroy());
+  const message = {
+    _: 'message', peerId, mid, pFlags: {post: true}, date: 1790000000, edit_date: 1790000123, message: 'News', views: 126, forwards: 2
+  } as Message.message;
+  const bubble = makeMessageBubble(peerId, mid);
+  bubble.append(MessageRender.setTime({chat: chat as any, chatType: chat.type, message, isOut: false, middleware: getMiddleware().get()}));
+  bubbles.bubbles[makeFullMid(peerId, mid)] = bubble;
+  bubbles.modifyBubble = (apply: () => void) => apply();
+  const time = bubble.querySelector<HTMLElement>('.time-inner')!;
+  const dates = time.title.split('\n').slice(0, 2);
+  for(const [views, forwards] of [[354, 8], [1250, 9], [1251, 9], [1251, 10]]) {
+    I18n.forceRTL(views > 1000);
+    listeners.messages_views([{peerId, mid, views, forwards}]);
+    expect(time.querySelector('.post-views')?.textContent).toBe(views === 354 ? '354' : '1.3K');
+    expect(time.title.split('\n')).toEqual([
+      ...dates, I18n.format('ViewsTooltip', true, [numberThousandSplitter(views)]), I18n.format('SharesTooltip', true, [String(forwards)])
+    ]);
+  }
+
+  listeners.messages_views([{peerId, mid, views: 1252}]);
+  expect(time.title).toContain(I18n.format('SharesTooltip', true, ['10']));
+});
+
+test('editing a message refreshes its visible replies even when the original has scrolled away', async() => {
+  const peerId = -100 as PeerId;
+  const storageKey = 'storage';
+  const message = {_: 'message', peerId, mid: 5, message: 'Edited', pFlags: {}};
+  const reply = {
+    ...message,
+    mid: 8,
+    message: 'OK',
+    reply_to_mid: message.mid,
+    reply_to: {_: 'messageReplyHeader', pFlags: {}, reply_to_msg_id: message.mid}
+  };
+  const {bubbles, listeners} = constructListeningChatBubbles(ChatBubbles, {
+    type: ChatType.Chat, peerId, messagesStorageKey: storageKey, getMessage: () => reply,
+    container: document.createElement('div'), log: logger('test', LogTypes.None)
+  });
+  const bubble = Object.assign(document.createElement('div'), {middlewareHelper: getMiddleware()});
+  bubbles.bubbles[makeFullMid(peerId, reply.mid)] = bubble;
+  bubbles.needUpdate.push({peerId, mid: reply.mid, replyToPeerId: peerId, replyMid: message.mid});
+  bubbles.managers = {appMessagesManager: {getMessageByPeer: async() => message}};
+  const refresh = vi.spyOn(MessageRender, 'setReply').mockResolvedValue(undefined);
+  try {
+    listeners.message_edit({storageKey, peerId, mid: message.mid, message});
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith(expect.objectContaining({bubble, message: reply, fromUpdate: true})));
+  } finally {
+    refresh.mockRestore();
+    bubbles.destroy();
+  }
+});
+
 describe('an edit that changes the bot\'s buttons', () => {
   const PEER_ID = -100;
   const chat: Record<string, any> = {
@@ -2142,6 +2212,29 @@ describe('chat grouped edit store', () => {
     expect(bubbles.safeRenderMessage).toHaveBeenCalledTimes(times);
     if(times) expect(bubbles.safeRenderMessage).toHaveBeenCalledWith({message, reverse: true, bubble: dice});
   });
+});
+
+test('a date sticks below the top bar from the first render, before any resize', ({onTestFinished}) => {
+  const original = IntersectionObserver;
+  vi.stubGlobal('IntersectionObserver', ManualIntersectionObserverMock);
+  onTestFinished(() => {
+    vi.stubGlobal('IntersectionObserver', original);
+    ManualIntersectionObserverMock.reset();
+  });
+  const bubbles = constructChatBubbles(ChatBubbles, {
+    type: ChatType.Chat,
+    container: document.createElement('div'),
+    log: logger('test', LogTypes.None),
+    chatPaddingTop: [() => 72],
+    chatPaddingBottom: [() => 64]
+  });
+  onTestFinished(() => bubbles.destroy());
+
+  const {container} = bubbles.getDateContainerByTimestamp(Date.now() / 1000);
+  for(const target of [container, container.querySelector('.sticky_sentinel')!]) {
+    const observer = ManualIntersectionObserverMock.instances.find((it) => it.targets.has(target));
+    expect(observer?.options?.rootMargin).toBe('-72px 0px -64px 0px');
+  }
 });
 
 describe('the date plates of a chat left open over midnight', () => {

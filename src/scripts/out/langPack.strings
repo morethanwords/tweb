@@ -1928,6 +1928,14 @@
 "ActionKickUser" = "un1 removed un2";
 "ActionInviteUser" = "un1 joined the group via invite link";
 "ActionPinnedNoText" = "un1 pinned a message";
+"ActionPinnedPhoto" = "un1 pinned [a photo]()";
+"ActionPinnedVideo" = "un1 pinned [a video]()";
+"ActionPinnedFile" = "un1 pinned [a file]()";
+"ActionPinnedSticker" = "un1 pinned [a sticker]()";
+"ActionPinnedVoice" = "un1 pinned [a voice message]()";
+"ActionPinnedRound" = "un1 pinned [a video message]()";
+"ActionPinnedGif" = "un1 pinned [a GIF]()";
+"ActionPinnedMusic" = "un1 pinned [an audio file]()";
 "ActionMigrateFromGroup" = "This group was upgraded to a supergroup";
 "ActionTakeScreenshoot" = "%s took a screenshot!";
 "ActionTakeScreenshootYou" = "You took a screenshot!";
@@ -1981,6 +1989,7 @@
 "DescriptionOptionalPlaceholder" = "Description (optional)";
 "DescriptionPlaceholder" = "Description";
 "DiscussionStarted" = "Discussion started";
+"NoComments" = "No comments here yet...";
 "Draft" = "Draft";
 "FilterAlwaysShow" = "Include Chats";
 "FilterNeverShow" = "Exclude Chats";

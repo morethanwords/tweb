@@ -776,6 +776,21 @@ describe('Tiptap chat input editor: Clipboard', () => {
     });
   });
 
+  test.each([false, true])('undoes shortening the first line of a multiline paste, plainOnly=%s', (plainOnly) => {
+    const {editor, input} = mountEditor(undefined, {plainOnly});
+    const first = 'Meet at the main entrance';
+    const text = first + '\nFriday\n10:00';
+    dispatchPaste(input, '', text);
+    editor.separateHistory();
+    editor.restoreSelection({from: 1, to: first.length + 1}, false);
+    editor.replaceSelection('Lobby');
+    expect(editor.getRichValue().value).toBe('Lobby\nFriday\n10:00');
+    expect(editor.undo()).toBe(true);
+    expect(editor.getRichValue().value).toBe(text);
+    expect(editor.redo()).toBe(true);
+    expect(editor.getRichValue().value).toBe('Lobby\nFriday\n10:00');
+  });
+
   test('restores a deleted whole-document AI result through Undo', () => {
     const {editor} = mountEditor();
     const tiptap = (editor as TiptapEditorInternals).editor;

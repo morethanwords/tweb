@@ -6,7 +6,7 @@ export type WrapMessageActionTextOptions = {
   plain?: boolean,
   noLinks?: boolean,
   noTextFormat?: boolean,
-  compact?: 'list' | 'notification'
+  compact?: 'list' | 'notification' | 'pin'
 } & WrapSomethingOptions;
 
 export default async function wrapMessageActionTextNew(options: WrapMessageActionTextOptions & {plain: true}): Promise<string>;

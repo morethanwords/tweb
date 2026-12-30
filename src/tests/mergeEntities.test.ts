@@ -7,6 +7,17 @@ import createSeededRandom from '@/tests/helpers/seededRandom';
 const entity = (_: MessageEntity['_'], offset: number, length: number) => ({_, offset, length}) as MessageEntity;
 
 describe('mergeEntities', () => {
+  test('keeps a quoted URL for preview unless it is code or the label of another link', () => {
+    const text = 'https://telegram.org/faq';
+    const quote = entity('messageEntityBlockquote', 0, text.length);
+    const found = parseEntities(text);
+    expect(mergeEntities([quote], found)).toEqual([quote, entity('messageEntityUrl', 0, text.length)]);
+    for(const type of ['messageEntityCode', 'messageEntityTextUrl'] as const) {
+      const formatted = [quote, entity(type, 0, text.length)];
+      expect(mergeEntities(formatted, found)).toEqual(formatted);
+    }
+  });
+
   test('drops a link found inside code and keeps one found outside it', () => {
     const text = 'see https://a.co and `https://b.co`';
     const code = entity('messageEntityCode', 21, 14);

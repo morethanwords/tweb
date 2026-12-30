@@ -2,11 +2,13 @@ import {Accessor, batch, createEffect, createMemo, createRoot, createSignal, onC
 import {createStore, SetStoreFunction} from 'solid-js/store';
 import {Portal} from 'solid-js/web';
 import clamp from '@helpers/number/clamp';
+import {attachClickEvent, isKeyboardClick, isTouchPress} from '@helpers/dom/clickEvent';
 import throttleWith from '@helpers/schedulers/throttleWith';
 import {attachHotClassName} from '@helpers/solid/classname';
 import type CustomEmojiElement from '@lib/customEmoji/element';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
+import A11yButton from '@components/a11yButton';
 import {IconTsx} from '@components/iconTsx';
 import type ChatBubbles from '@components/chat/bubbles';
 import styles from '@components/chat/bubbleParts/chatThreadSeparator.module.scss';
@@ -18,9 +20,6 @@ const PADDING = 2;
 const SEPARATOR_HEIGHT = 30; // it's actually 29, but let's have it rounded up)
 const SEPARATOR_ROOT_MARGIN_TOP = 2 * PADDING + 2 * SEPARATOR_HEIGHT;
 const ROOT_MARGIN_BOTTOM = 1e6;
-
-const LIMIT_SYMBOLS = 15;
-
 
 export type SeparatorIntersectorRoot = ReturnType<typeof createIntersectorRoot> | undefined;
 
@@ -175,7 +174,10 @@ const ChatThreadSeparator = defineSolidElement({
       index: () => props.index
     });
 
-    const onClick = () => {
+    const onClick = (event: MouseEvent) => {
+      // As on Android, a tap selects the message under the label; a mouse opens the topic, as in Desktop.
+      if(event.defaultPrevented || (props.bubbles.chat.selection?.isSelecting && isTouchPress() && !isKeyboardClick(event))) return;
+      event.stopPropagation();
       appImManager.setInnerPeer({
         peerId: props.targetPeerId,
         monoforumThreadId: props.targetMonoforumThreadId,
@@ -212,28 +214,30 @@ const ChatThreadSeparator = defineSolidElement({
           peerId={props.peerId}
           threadId={props.threadId}
           withIcons={!!props.threadId}
-          limitSymbols={LIMIT_SYMBOLS}
-          onlyFirstName={true}
         />
       );
     };
 
     return (
       <>
-        <div
-          ref={setServiceMsg}
+        <A11yButton
+          ref={(element) => {
+            setServiceMsg(element);
+            onCleanup(attachClickEvent(element, onClick));
+          }}
+          role="button"
           class={styles.ServiceMsg}
           classList={{
             [styles.hidden]: state().floating
           }}
-          onClick={onClick}
         >
           <InnerPeerTitle />
           <IconTsx icon='arrowhead' class={styles.ArrowIcon} />
-        </div>
+        </A11yButton>
 
         <Portal mount={props.bubbles.floatingSeparatorsContainer}>
-          <div
+          <A11yButton
+            role="button"
             class={styles.ServiceMsg}
             classList={{
               [styles.hidden]: !state().floating || state().hidden,
@@ -243,11 +247,11 @@ const ChatThreadSeparator = defineSolidElement({
               '--top': `${props.bubbles.chat.chatPaddingTop[0]() + SEPARATOR_HEIGHT + 2 * PADDING}px`,
               '--scale': scale()
             }}
-            onClick={onClick}
+            ref={(element) => onCleanup(attachClickEvent(element, onClick))}
           >
             <InnerPeerTitle ref={scaledEl} />
             <IconTsx icon='arrowhead' class={styles.ArrowIcon} />
-          </div>
+          </A11yButton>
         </Portal>
 
         <div class={`${styles.Separator} ${styles.SeparatorLeft}`} classList={{

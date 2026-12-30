@@ -165,6 +165,20 @@ describe('editing text loaded from a message', () => {
     return {host, editor, invokeApi};
   }
 
+  test('an edit preserves a call in bold beside a link without a scheme', async() => {
+    const {host, editor, invokeApi} = editing('old', []);
+    const call = 'handlers[event](payload)';
+    editor.setTextWithEntities(`**${call}** [docs](example.org/faq)`);
+    await host['saveEditedMessage']();
+    expect(invokeApi).toHaveBeenCalledWith('messages.editMessage', expect.objectContaining({
+      message: `${call} docs`,
+      entities: [
+        {_: 'messageEntityBold', offset: 0, length: call.length},
+        {_: 'messageEntityTextUrl', offset: call.length + 1, length: 4, url: 'example.org/faq'}
+      ]
+    }));
+  });
+
   test('parses a Markdown link newly typed in an edit and counts its label against the limit', async() => {
     const {host, editor, invokeApi} = editing('old', [], 4);
     editor.setTextWithEntities('[link](https://example.org)');

@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {createRoot, createMemo} from 'solid-js';
+import {compile} from 'sass';
 import I18n, {isRTLLangCode} from '@lib/langPack';
 import Icon from '@components/icon';
 import {getIconMirrorClass} from '@/iconsReverse';
@@ -51,6 +52,29 @@ describe('language direction', () => {
     expect(root.lang).toBe('de');
     expect(root.classList.contains('is-rtl')).toBe(false);
     expect(I18n.getIsRTL()).toBe(false);
+  });
+
+  test('the reaction row and time follow the interface when the message runs the other way', () => {
+    const style = document.createElement('style');
+    style.textContent = compile('src/scss/partials/_chatBubble.scss').css;
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.innerHTML = `<div class="message" dir="auto"><span></span>
+      <reactions-element class="reactions-like-block">
+        <reaction-element>👍</reaction-element>
+        <span class="time"><span class="time-inner">10:00</span></span>
+      </reactions-element>
+    </div>`;
+    bubble.append(style);
+    document.body.append(bubble);
+    onTestFinished(() => bubble.remove());
+
+    for(const [lang, text] of [['en', 'موعد الاجتماع'], ['ar', 'Meeting time']]) {
+      I18n.applyDirection(lang);
+      bubble.querySelector('.message > span')!.textContent = text;
+      expect(getComputedStyle(bubble.querySelector('reactions-element')!).direction).toBe(root.dir);
+      expect(getComputedStyle(bubble.querySelector('.time-inner')!).direction).toBe(root.dir);
+    }
   });
 
   test('a forced direction holds until it is lifted', () => {

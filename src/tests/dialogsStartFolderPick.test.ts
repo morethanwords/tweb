@@ -10,6 +10,7 @@ import makeApiManagerMethods from '@/tests/helpers/apiManagerMethods';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 import pause from '@helpers/schedulers/pause';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
 import useFolders from '@stores/folders';
 import * as accounts from '@lib/accounts/getCurrentAccount';
@@ -91,6 +92,28 @@ import appDialogsManager from '@lib/appDialogsManager';
 setAppSettingsSilent('badgeCounter', SETTINGS_INIT.badgeCounter);
 
 const AppDialogsManager = appDialogsManager.constructor as any;
+
+test('a pin in the chat list follows the original as it loads and is edited', () => {
+  const lastMessage = {
+    _: 'messageService', mid: 9, peerId: 1, pFlags: {}, action: {_: 'messageActionPinMessage'},
+    reply_to: {_: 'messageReplyHeader'}, reply_to_mid: 8
+  };
+  const key = () => AppDialogsManager.prototype.getLastMessageRenderKey({peerId: 1, isSaved: false, lastMessage});
+  const missing = key();
+  expect(key()).toBe(missing);
+
+  const original = {_: 'message', mid: 8, id: 8, peerId: 1 as PeerId, peer_id: {_: 'peerUser', user_id: 1}, date: 1, pFlags: {}, message: 'Room 305'} as const;
+  const getMessage = apiManagerProxy.getMessageByPeer = vi.fn();
+  getMessage.mockReturnValue(original);
+  const loaded = key();
+  expect(loaded).not.toBe(missing);
+  expect(loaded).toContain('\x011\x018\x01');
+  expect(key()).toBe(loaded);
+
+  getMessage.mockReturnValue({...original, message: 'Room 507', edit_date: 2});
+  expect(key()).not.toBe(loaded);
+  getMessage.mockReset();
+});
 
 describe('opening a chat folder', () => {
   const setup = () => ({
