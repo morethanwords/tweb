@@ -72,5 +72,14 @@ test.each([
   } else {
     const newer = getHistory.mock.calls.filter(([options]) => options.backLimit && !options.needRealOffsetIdOffset);
     expect(newer).toHaveLength(0);
+
+    const arrived: Message.message = {...photos[0], id: 400, mid: 400, media: {_: 'messageMediaPhoto', pFlags: {}, photo: referencePhoto('400', [])}};
+    photos.unshift(arrived);
+    rootScope.dispatchEventSingle('history_multiappend', arrived);
+    await pause(0);
+    expect(viewer['buttons'].next.classList.contains('hide')).toBe(false);
+    pressKey(document.body, 'ArrowRight');
+    await pause(0);
+    expect(viewer.target?.message).toBe(arrived);
   }
 });

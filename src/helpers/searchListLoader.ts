@@ -179,7 +179,8 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
       return;
     }
 
-    if(!this.loadedAllUp || this.loadPromiseUp) {
+    // * the viewer opened on the newest item asks for nothing newer, so its list is never read up to the end
+    if((!this.loadedAllUp && !(this.current && this.isNewest(this.current))) || this.loadPromiseUp) {
       return;
     }
 
@@ -292,6 +293,12 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
       position: anchor.position + ((item.mid > anchor.mid) === this.reverse ? distance : -distance),
       count: anchor.count
     };
+  }
+
+  /** False also while the place of `item` is not known (`getPosition`). */
+  public isNewest(item: Item) {
+    const position = this.getPosition(item);
+    return !!position && position.position === (this.reverse ? position.count : 1);
   }
 
   /**

@@ -51,6 +51,7 @@ export const CreatePollPopup = (props: CreatePollPopupProps) => {
     quiz: props.quiz
   });
   const [countriesElement, setCountriesElement] = createSignal<HTMLElement>();
+  let questionElement: HTMLElement | undefined;
 
   const {SnitchPopupContext, popupContext} = useSnitchedPopupContext();
 
@@ -89,6 +90,7 @@ export const CreatePollPopup = (props: CreatePollPopupProps) => {
       class={styles.popup}
       containerClass={styles.container}
       isConfirmationNeededOnClose={isConfirmationNeededOnClose}
+      initialFocus={() => questionElement}
     >
       <SnitchPopupContext />
       <CreatePollContext.Provider value={context}>
@@ -96,7 +98,7 @@ export const CreatePollPopup = (props: CreatePollPopupProps) => {
           onSubmit={onSubmit}
         />
         <PopupElement.Body>
-          <BodyContent setCountriesElement={setCountriesElement} />
+          <BodyContent questionRef={(element) => questionElement = element} setCountriesElement={setCountriesElement} />
         </PopupElement.Body>
       </CreatePollContext.Provider>
     </PopupElement>
@@ -134,7 +136,9 @@ const Header = (props: {
   );
 };
 
-const QuestionAndDescription = () => {
+const QuestionAndDescription = (props: {
+  questionRef: (element: HTMLElement) => void
+}) => {
   const context = useCreatePollContext();
   const {maxQuestionLength, maxDescriptionLength} = useCreatePollLimits();
   const supportsMedia = useSupportsMedia();
@@ -155,6 +159,7 @@ const QuestionAndDescription = () => {
 
   questionInput.input.classList.replace('input-field-input', editableFieldStyles.editableFieldContent);
   questionInput.input.setAttribute('aria-label', I18n.format('AskAQuestion', true));
+  props.questionRef(questionInput.input);
 
   const descriptionInput = new InputField({
     canHaveFormatting: supportedDescriptionFormattingTypes,
@@ -238,6 +243,7 @@ const QuestionAndDescription = () => {
 };
 
 const BodyContent = (props: {
+  questionRef: (element: HTMLElement) => void,
   setCountriesElement: Setter<HTMLElement | undefined>
 }) => {
   const context = useCreatePollContext();
@@ -247,7 +253,7 @@ const BodyContent = (props: {
   return (
     <PopupElement.Scrollable ref={setScrollable}>
       <Section>
-        <QuestionAndDescription />
+        <QuestionAndDescription questionRef={props.questionRef} />
       </Section>
 
       <Section

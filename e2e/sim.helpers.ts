@@ -136,3 +136,15 @@ export async function sendText(page: Page, text: string) {
   await input.pressSequentially(text, {delay: 15});
   await page.keyboard.press('Enter');
 }
+
+/** A PNG of one colour, for a file chooser */
+export async function plainPicture(page: Page, {name, color, width, height}: {name: string, color: string, width: number, height: number}) {
+  const picture = await page.evaluate(({color, width, height}) => {
+    const canvas = Object.assign(document.createElement('canvas'), {width, height});
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = color;
+    context.fillRect(0, 0, width, height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }, {color, width, height});
+  return {name, mimeType: 'image/png', buffer: Buffer.from(picture, 'base64')};
+}

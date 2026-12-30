@@ -2679,8 +2679,7 @@ export default class AppMediaViewerBase<
           listLoader.load(true);
           // The last photo rendered in the chat need not be the newest in its history.
           if(reverse && !listLoader.next.length && listLoader instanceof SearchListLoader && listLoader.current) {
-            const position = listLoader.getPosition(listLoader.current);
-            if(!position || position.position < position.count) listLoader.load(false);
+            if(!listLoader.isNewest(listLoader.current)) listLoader.load(false);
           }
         }
       });

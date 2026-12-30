@@ -663,6 +663,16 @@ $switcher-width: 7rem;
         pointer-events: none;
         @include album-thumbs-hidden;
       }
+
+      // * what is enlarged comes under the bar, and white buttons are not seen on a light photo
+      .media-viewer-topbar {
+        background-color: var(--mv-panel-background-handhelds);
+
+        .btn-icon,
+        .media-viewer-author {
+          opacity: 1;
+        }
+      }
     }
 
     &.highlight-switchers {

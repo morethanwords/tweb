@@ -8594,6 +8594,12 @@ export default class ChatBubbles {
     void this.safeRenderMessage({message: this.getMessageAsItIsNow(message), reverse: true, bubble});
   }
 
+  /** The server's message, if the one being drawn was sent meanwhile: `message_sent` came before there was anything to change */
+  private getSentWhileDrawn(message: MyMessage) {
+    const sentMid = message.pFlags.is_outgoing ? this.changedMids.get(message.mid!) : undefined;
+    return sentMid === undefined ? undefined : this.getMessageAsItIsNow(message, sentMid);
+  }
+
   private getMessageAsItIsNow(message: MyMessage, mid = message.mid) {
     if(message.pFlags.local || mid === undefined) {
       return message;
@@ -11800,7 +11806,7 @@ export default class ChatBubbles {
               HotReloadGuard: SolidJSHotReloadGuardProvider
             });
 
-            this.updateLocalOnEdit.set(bubble, msg => {
+            const updatePoll = (msg: Message.message) => {
               batch(() => {
                 if(msg.media?._ !== 'messageMediaPoll') return;
 
@@ -11812,7 +11818,11 @@ export default class ChatBubbles {
                   media: msg.media
                 });
               });
-            });
+            };
+
+            this.updateLocalOnEdit.set(bubble, updatePoll);
+            const sentPoll = this.getSentWhileDrawn(message);
+            if(sentPoll) updatePoll(sentPoll as Message.message);
 
             middleware.onDestroy(() => {
               this.updateLocalOnEdit.delete(bubble);
@@ -12900,15 +12910,18 @@ export default class ChatBubbles {
     }
 
     if(!previewOnly && our && (this.peerId !== rootScope.myId || isOut)) {
-      if(!isEphemeral && (message.pFlags.unread || context.isOutgoing)) this.unreadOut.add(message.mid!);
+      const sentMessage = context.isOutgoing ? this.getSentWhileDrawn(message) : undefined;
+      const {mid, pFlags} = sentMessage ?? message;
+      const isSending = context.isOutgoing && !sentMessage;
+      if(!isEphemeral && (pFlags.unread || isSending)) this.unreadOut.add(mid!);
       let status: Parameters<ChatBubbles['setBubbleSendingStatus']>[1];
       if(message.error) status = 'error';
-      else if(context.isOutgoing) status = 'sending';
+      else if(isSending) status = 'sending';
       else if(isEphemeral) status = 'sent';
-      else status = message.pFlags.unread || (message as Message.message).pFlags.is_scheduled ? 'sent' : 'read';
+      else status = pFlags.unread || (pFlags as Message.message['pFlags']).is_scheduled ? 'sent' : 'read';
 
       if(isOut || (status !== 'sent' && status !== 'read')) {
-        this.setBubbleSendingStatus(bubble, status, true);
+        this.setBubbleSendingStatus(bubble, status, !sentMessage);
       }
     }
 
