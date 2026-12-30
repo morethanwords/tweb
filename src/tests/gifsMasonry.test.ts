@@ -3,7 +3,7 @@ import {compile} from 'sass';
 import '@helpers/peerIdPolyfill';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import deferredPromise from '@helpers/cancellablePromise';
-import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import {doubleRaf} from '@helpers/schedulers';
 import generateEmptyThumb from '@lib/storages/utils/thumbs/generateEmptyThumb';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
@@ -39,7 +39,7 @@ beforeAll(async() => {
   document.head.append(style);
 }, 120e3);
 
-async function visibleGif(autoplay = true) {
+async function visibleGif({autoplay = true} = {}) {
   const {default: Scrollable} = await import('@components/scrollable');
   const {default: apiManagerProxy} = await import('@lib/apiManagerProxy');
   const {default: downloads} = await import('@lib/appDownloadManager');
@@ -67,11 +67,29 @@ async function visibleGif(autoplay = true) {
   const cell = grid.firstElementChild!;
   const observer = ManualIntersectionObserverMock.instances.find((it) => it.targets.has(cell))!;
   observer.trigger(cell, true);
-  if(autoplay) {
-    await vi.waitFor(() => expect(download).toHaveBeenCalledWith(expect.objectContaining({media: doc, thumb: undefined})));
-  }
+  await vi.waitFor(() => expect(download).toHaveBeenCalledWith(expect.objectContaining({media: doc, thumb: undefined})));
   return {masonry, grid, cell, observer, preview, video, cache, download};
 }
+
+test('with autoplay turned off in chats a GIF still plays here while it is on the screen, and one click selects it', async() => {
+  const {EmoticonsDropdown} = await import('@components/emoticonsDropdown');
+  const dropdown = new EmoticonsDropdown();
+  const send = vi.spyOn(dropdown, 'sendDocId').mockResolvedValue(true);
+  const {grid, cell, observer, preview, video, cache} = await visibleGif({autoplay: false});
+  onTestFinished(attachClickEvent(grid, dropdown.onMediaClick));
+  onTestFinished(() => dropdown.destroy());
+  preview.resolve('blob:preview');
+  cache.url = 'blob:video';
+  video.resolve(cache.url);
+  const player = await vi.waitUntil(() => cell.querySelector('video'));
+  expect(player.autoplay).toBe(true);
+
+  simulateClickEvent(player);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({document: doc.id, target: cell}));
+
+  observer.trigger(cell, false);
+  await vi.waitFor(() => expect(cell.querySelector('video')).toBeNull());
+});
 
 test.each(['preview', 'video'])('a GIF hides its preview during playback when the %s loads first', async(first) => {
   const {cell, observer, preview, video, cache} = await visibleGif();

@@ -107,6 +107,7 @@ export default class GifsMasonry {
           group: this.group,
           noInfo: true,
           noPreview: true,
+          canAutoplay: true, // autoplay turned off is for the chats: here a GIF is chosen by how it moves (tdesktop, Android, iOS)
           middleware
         });
 
