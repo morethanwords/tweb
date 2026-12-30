@@ -680,7 +680,7 @@ export default class ChatInput {
   private fakeRowsWrapper: HTMLDivElement;
 
   private previousQuery?: string;
-  private previousInlineValue?: string;
+  private previousFullQuery?: string;
 
   private botStartBtn: HTMLButtonElement;
   private botStartBtnText: I18n.IntlElement;
@@ -5132,16 +5132,20 @@ export default class ChatInput {
     }
 
     const inlineMatch = matchInlineBotQuery(value);
-    // Delete can change the inline bot's query without changing the prefix used for suggestions.
-    const inlineValue = inlineMatch ? value : '';
+    // Choosing a suggested sticker clears the whole draft, including anything after the caret.
+    const entity = entities[0];
+    const singleEmoji = (entity?._ === 'messageEntityEmoji' || entity?._ === 'messageEntityCustomEmoji') &&
+      !entity.offset && entity.length === value.length && caretPos === value.length;
+    // Delete can change an inline query or leave just an emoji without changing the prefix.
+    const fullQuery = inlineMatch || singleEmoji ? value : '';
     value = value.slice(0, caretPos);
 
-    if(this.previousQuery === value && this.previousInlineValue === inlineValue) {
+    if(this.previousQuery === value && this.previousFullQuery === fullQuery) {
       return;
     }
 
     this.previousQuery = value;
-    this.previousInlineValue = inlineValue;
+    this.previousFullQuery = fullQuery;
 
     const foundHelpers = new Set<AutocompleteHelper>();
 
@@ -5153,18 +5157,14 @@ export default class ChatInput {
 
     const matches = value.match(ChatInput.AUTO_COMPLETE_REG_EXP);
     if(matches) {
-      const entity = entities[0];
-
       let query = matches[2];
       const firstChar = query[0];
 
       if(
+        singleEmoji &&
         this.stickersHelper &&
         this.chat.appSettings.stickers.suggest !== 'none' &&
-        await this.chat.canSend('send_stickers') &&
-        (entity?._ === 'messageEntityEmoji' || entity?._ === 'messageEntityCustomEmoji') &&
-        entity.length === value.length &&
-        !entity.offset
+        await this.chat.canSend('send_stickers')
       ) {
         foundHelpers.add(this.stickersHelper);
         this.stickersHelper.checkEmoticon(value);
