@@ -33,11 +33,13 @@ export type TopbarSearchLoadOptions = {
 
 const renderHistoryResult = ({rowsMiddleware, peerId, fromSavedDialog, messages, query, searchType}: TopbarSearchLoadOptions & {fromSavedDialog: boolean, messages: (Message.message | Message.messageService)[]}) => {
   const promises = messages.map(async(message) => {
-    const fromPeerId = message.fromId;
+    const showResultChat = searchType === 'my' && message.peerId !== rootScope.myId;
+    const rowPeerId = showResultChat ? message.peerId : message.fromId;
+    const showSavedSource = fromSavedDialog && !showResultChat;
     const savedPeerId = (message as Message.message).saved_peer_id;
     const loadPromises: Promise<any>[] = [];
     const {dom} = hotReloadGuard.appDialogsManager.addDialogAndSetLastMessage({
-      peerId: fromSavedDialog ? rootScope.myId : (fromPeerId || peerId),
+      peerId: showSavedSource ? rootScope.myId : (rowPeerId || peerId),
       container: false,
       avatarSize: 'abitbigger',
       meAsSaved: searchType === 'my',
@@ -47,7 +49,7 @@ const renderHistoryResult = ({rowsMiddleware, peerId, fromSavedDialog, messages,
         middleware: rowsMiddleware
       },
       loadPromises,
-      threadId: fromSavedDialog ? (savedPeerId ? getPeerId(savedPeerId) : rootScope.myId) : undefined,
+      threadId: showSavedSource ? (savedPeerId ? getPeerId(savedPeerId) : rootScope.myId) : undefined,
       autonomous: true
     });
 

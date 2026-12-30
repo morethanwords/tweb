@@ -17,11 +17,8 @@ vi.mock('@components/rowTsx', () => {
 });
 vi.mock('@lib/apiManagerProxy', () => ({default: {getPeer: () => ({_: 'user'})}}));
 
-registerHotReloadGuard({
-  appDialogsManager: {
-    addDialogAndSetLastMessage: () => ({dom: {containerEl: document.createElement('div')}})
-  } as any
-});
+const addDialogAndSetLastMessage = vi.fn(() => ({dom: {containerEl: document.createElement('div')}}));
+registerHotReloadGuard({appDialogsManager: {addDialogAndSetLastMessage} as any});
 
 const mountLoader = <T>(create: (chat: Omit<Parameters<typeof createSearchLoader>[0], 'query'>) => T) => {
   const middlewareHelper = getMiddleware();
@@ -85,6 +82,37 @@ const useHistory = (getHistory: (options: {offsetId: number}) => Promise<any>) =
     }
   } as any;
 };
+
+const me = (1).toPeerId();
+const sender = (2).toPeerId();
+const saved = {peerId: me, threadId: CHANNEL_ID};
+const otherSaved = {...saved, threadId: (2000).toPeerId(true)};
+const incoming = {...page(10, 1)[0], fromId: sender};
+const forwarded = {...incoming, peerId: me, saved_peer_id: {_: 'peerChannel', channel_id: CHANNEL_ID.toChatId()}};
+
+test.each([
+  ['My Messages shows the group', 'my', {}, incoming, CHANNEL_ID, undefined],
+  ['My Messages shows the group for my post', 'my', {}, {...incoming, fromId: me, pFlags: {out: true}}, CHANNEL_ID, undefined],
+  ['My Messages ignores the saved thread I started from', 'my', saved, incoming, CHANNEL_ID, undefined],
+  ['My Messages keeps the sender of a saved forward', 'my', {}, forwarded, sender, undefined],
+  ['My Messages in a saved thread keeps the source of a saved forward', 'my', otherSaved, forwarded, me, CHANNEL_ID],
+  ['This Chat shows the sender', 'this', {peerId: CHANNEL_ID}, incoming, sender, undefined],
+  ['This Chat in a saved thread shows the source', 'this', saved, forwarded, me, CHANNEL_ID]
+] as const)('%s', async(_, searchType, origin, message, peerId, threadId) => {
+  const previousMyId = rootScope.myId;
+  useHistory(async() => ({messages: [message], count: 1, isEnd: {top: true}}));
+  addDialogAndSetLastMessage.mockClear();
+  rootScope.myId = me;
+  const {loader, dispose} = mountLoader((chat) => createSearchLoader({...chat, ...origin, query: '#tag', searchType}));
+  try {
+    await loader().loadMore!();
+  } finally {
+    dispose();
+    rootScope.myId = previousMyId;
+  }
+
+  expect(addDialogAndSetLastMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({peerId, threadId, meAsSaved: searchType === 'my'}));
+});
 
 test('a page with nothing in it ends a search of all chats', async() => {
   const pages = [page(70, 10), [] as ReturnType<typeof page>];
