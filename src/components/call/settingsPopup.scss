@@ -4,6 +4,24 @@
   --popup-width: 420px;
 }
 
+.row-row.call-device-row {
+  flex-wrap: wrap;
+  column-gap: 1rem;
+
+  // a device's name that does not fit beside the label goes under it, whole (as on Desktop)
+  > .row-title:first-child {
+    flex: 1 0 auto;
+    max-inline-size: 100%;
+  }
+
+  > .row-title-right {
+    max-inline-size: 100%;
+    margin-inline-start: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 .call-settings-popup-meter-wrap,
 .speakers-and-camera-meter-wrap {
   padding: 1rem;

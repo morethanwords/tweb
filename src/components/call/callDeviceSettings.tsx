@@ -97,7 +97,7 @@ export function CallDeviceRow(props: {
   return (
     <Row clickable={() => props.settings.pick(props.kind)} role="button" tabIndex={0}>
       {props.icon && <Row.Icon icon={props.icon} />}
-      <Row.Title titleRight={props.settings.label(props.kind)} titleRightSecondary>
+      <Row.Title rowClass="call-device-row" titleRight={props.settings.label(props.kind)} titleRightSecondary>
         {i18n(props.titleLangKey || deviceOptions[props.kind].titleLangKey)}
       </Row.Title>
     </Row>
