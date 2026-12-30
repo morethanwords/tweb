@@ -990,6 +990,8 @@ export default class ChatBubbles {
 
   private firstUnreadBubble: HTMLElement | null = null;
   private firstUnreadFullMid?: FullMid;
+  // Go Down can change firstUnreadFullMid or target a message that never had a visible divider.
+  private unreadDelimiterFullMid?: FullMid;
   private attachedUnreadBubble?: boolean;
 
   public lazyLoadQueue: LazyLoadQueue;
@@ -6578,6 +6580,7 @@ export default class ChatBubbles {
 
     this.firstUnreadBubble = null;
     this.firstUnreadFullMid = undefined;
+    this.unreadDelimiterFullMid = undefined;
     this.attachedUnreadBubble = false;
     this.reflowAnchor = undefined;
 
@@ -15362,6 +15365,10 @@ export default class ChatBubbles {
     }
 
     if(this.attachedUnreadBubble) {
+      const bubble = this.unreadDelimiterFullMid && this.getBubble(this.unreadDelimiterFullMid);
+      if(bubble && !bubble.classList.contains('is-first-unread')) {
+        bubble.classList.add('is-first-unread');
+      }
       return;
     }
 
@@ -15405,6 +15412,7 @@ export default class ChatBubbles {
     }
 
     if(firstUnreadMid !== historyMaxId) {
+      this.unreadDelimiterFullMid = firstUnreadFullMid;
       bubble.classList.add('is-first-unread');
     }
 
