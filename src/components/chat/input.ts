@@ -1711,12 +1711,9 @@ export default class ChatInput {
       },
       verify: async() => {
         if(this.editMsgId || this.isWelcomeComposer) return false;
-        const [{music_search_username}, myMusicIds] = await Promise.all([
-          apiManagerProxy.getAppConfig(),
-          this.managers.appSavedMusicManager.getMyIds()
-        ]);
-
-        return !!music_search_username || !!myMusicIds.length;
+        const {appSavedMusicManager} = this.managers;
+        const {music_search_username} = await apiManagerProxy.getAppConfig();
+        return !!music_search_username || appSavedMusicManager.hasCachedMusic();
       }
     }, {
       icon: 'location',

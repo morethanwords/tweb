@@ -108,6 +108,12 @@ export default class AppSavedMusicManager extends AppManager {
     });
   }
 
+  public hasCachedMusic() {
+    // The attachment menu also opens local files, so it can't wait for the refresh.
+    void this.getMyIds();
+    return !!this.myIds?.length;
+  }
+
   private setMyIds(ids: DocId[]) {
     this.myIds = ids;
     this.myIdsSet = new Set(ids);
