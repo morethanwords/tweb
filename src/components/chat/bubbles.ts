@@ -1699,16 +1699,25 @@ export default class ChatBubbles {
             return;
           }
 
+          const groupedId = (message as Message.message).grouped_id;
+          if(groupedId && !showsWholeAlbums(this.chat.type)) {
+            // Pinned album items can each show the reactions of the first item.
+            const mids = await this.managers.appMessagesManager.getMidsByGroupedId(groupedId);
+            if(mids[0] === message.mid) {
+              return Array.from(this.getMountedGroupedBubbles(message.peerId!, mids), ({bubble}) => ({bubble, message, changedResults}));
+            }
+          }
+
           const result = await this.getMountedBubble(message);
           if(!result) {
             return;
           }
 
-          return {bubble: findUpClassName(result.bubble, 'bubble'), message, changedResults};
+          return [{bubble: findUpClassName(result.bubble, 'bubble'), message, changedResults}];
         });
 
         const waitPromise = deferredPromise<void>();
-        const modified = (await Promise.all(a)).filter((item) => !!item).map(({bubble, message, changedResults}) => {
+        const modified = (await Promise.all(a)).flatMap((items) => items ?? []).map(({bubble, message, changedResults}) => {
           return this.modifyBubble(() => {
             if(bubble.dataset.ignoreReactions) {
               delete bubble.dataset.ignoreReactions;
@@ -1720,10 +1729,11 @@ export default class ChatBubbles {
               changedResults = [];
             }
 
-            const key = message.peerId + '_' + message.mid;
-            const set = REACTIONS_ELEMENTS.get(key);
-            if(set) {
-              for(const element of set) {
+            // The chat and its replies can both have this message mounted, each with its own time.
+            const set = REACTIONS_ELEMENTS.get(makeFullMid(message));
+            const elements = set && Array.from(set).filter((element) => bubble.contains(element));
+            if(elements?.length) {
+              for(const element of elements) {
                 element.update(message, changedResults, waitPromise);
                 if(!message.reactions || !message.reactions.results.length) {
                   const parentElement = element.parentElement;
@@ -5067,15 +5077,15 @@ export default class ChatBubbles {
 
   public async getGroupedBubble(peerId: PeerId, groupId: string) {
     const mids = await this.managers.appMessagesManager.getMidsByGroupedId(groupId);
+    return this.getMountedGroupedBubbles(peerId, mids).next().value;
+  }
+
+  private *getMountedGroupedBubbles(peerId: PeerId, mids: number[]) {
     for(const mid of mids) {
       const fullMid = makeFullMid(peerId, mid);
       const bubble = this.getBubble(fullMid);
       if(bubble && !this.skippedMids.has(fullMid)) {
-        return {
-          bubble,
-          peerId,
-          mid
-        };
+        yield {bubble, peerId, mid};
       }
     }
   }

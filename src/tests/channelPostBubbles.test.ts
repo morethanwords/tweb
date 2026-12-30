@@ -9,6 +9,7 @@ import {ChatType} from '@components/chat/chatType';
 import {getSendingStatusIconState} from '@components/sendingStatusIcon';
 import {_useHistoryStorage} from '@stores/historyStorages';
 import type {Message} from '@layer';
+import {chosenCount, like, reactionsOf} from '@/tests/helpers/reactions';
 
 vi.mock('@hooks/usePeerTranslation', () => ({default: (): undefined => undefined}));
 
@@ -24,6 +25,62 @@ beforeAll(async() => {
   (await import('@stores/appState')).setAppStateSilent('appConfig', {});
   await (await import('@lib/langPack')).default.getCacheLangPackAndApply();
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+test.each([
+  [ChatType.Discussion, false],
+  [ChatType.Discussion, true],
+  [ChatType.Pinned, false],
+  [ChatType.Pinned, true]
+] as const)('chat and %s each keep reaction rows and time in sync (initially chosen: %s)', async(otherType, chosen) => {
+  const {default: ReactionsElement} = await import('@components/chat/reactions');
+  using _paid = vi.spyOn(ReactionsElement.prototype as any, 'shouldAddEmptyPaidReaction').mockReturnValue(false);
+  using _effects = vi.spyOn(ReactionsElement.prototype as any, 'handleChangedResults').mockResolvedValue(undefined);
+
+  const grouped = otherType === ChatType.Pinned;
+  const albumMids = [mid, mid + 1];
+  const message: Message.message = {...base, _: 'message', message: 'Hello', pFlags: {}, grouped_id: grouped ? '401' : undefined};
+  const liked = {...message, reactions: reactionsOf({results: [chosenCount(like, 1, 0)]})};
+  const views = [ChatType.Chat, otherType].map((type) => {
+    const log = makeChatLogMock();
+    const {bubbles, listeners} = constructListeningChatBubbles(ChatBubbles, {
+      type, peerId, threadId: type === ChatType.Discussion ? 36 : undefined,
+      isPreview: false, container: document.createElement('div'), log
+    });
+    if(grouped) bubbles.managers = {appMessagesManager: {getMidsByGroupedId: async() => albumMids}};
+    document.body.append(bubbles.container);
+    const copies = (type === ChatType.Pinned ? albumMids : [mid]).map((copyMid) => {
+      const bubble = makeMessageBubble(peerId, copyMid);
+      bubble.middlewareHelper = getMiddleware();
+      bubble.innerHTML = '<div class="message">Hello<span class="time">12:34</span></div>';
+      const content = bubble.querySelector<HTMLElement>('.message')!;
+      const time = bubble.querySelector<HTMLElement>('.time')!;
+      bubble.timeSpan = time;
+      bubble.timeAppenders = [{element: content, callback: () => content.append(time)}];
+      bubbles.bubbles[makeFullMid(peerId, copyMid)] = bubble;
+      bubbles.chatInner.append(bubble);
+      if(chosen) bubbles.appendReactionsElementToBubble(bubble, liked, liked);
+      return bubble;
+    });
+    onTestFinished(() => {
+      bubbles.container.remove();
+      copies.forEach((bubble) => bubble.middlewareHelper?.destroy());
+      bubbles.destroy();
+    });
+    return {copies, bubbles, listeners, log};
+  });
+
+  const change = [{message: chosen ? message : liked, changedResults: chosen ? [] : liked.reactions.results}];
+  await Promise.all(views.map(({listeners}) => listeners.messages_reactions(change)));
+  await Promise.all(views.map(({bubbles}) => bubbles.batchingModified));
+  for(const {copies, log} of views) {
+    expect(log.error).not.toHaveBeenCalled();
+    for(const bubble of copies) {
+      expect(bubble.querySelectorAll('reactions-element')).toHaveLength(chosen ? 0 : 1);
+      expect(bubble.querySelectorAll('reaction-element.is-chosen')).toHaveLength(chosen ? 0 : 1);
+      expect(bubble.querySelector('.time')?.textContent).toBe('12:34');
+    }
+  }
+});
 
 test('the divider follows the first comment and the deletion of the last one', async() => {
   const [historyStorage, setHistory] = createStore({count: 0 as number | null});

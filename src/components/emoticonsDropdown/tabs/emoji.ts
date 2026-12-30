@@ -587,6 +587,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     const packsPromise = !this.noPacks && Promise.resolve(!this.packsWithoutPremium && apiManagerProxy.isPremiumFeaturesHidden()).then((isPremiumPurchaseHidden) => {
       return isPremiumPurchaseHidden ? undefined : managers.appEmojiManager.getCustomEmojis().catch((): undefined => undefined);
     });
+    const middleware = this.middlewareHelper.get();
     let cancelFill: VoidFunction | undefined;
     const promise = Promise.all([
       !this.preloaderDelay ? undefined : pause(this.preloaderDelay),
@@ -612,6 +613,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     ]).then(([_, recent, recentCustom, sets, mainSets, additionalSets, additionalLocalStickerSet]) => {
       cancelFill?.();
       preloader.remove();
+      if(!middleware()) return;
 
       // Native emojis (IS_EMOJI_SUPPORTED === true) have no load event, so without
       // staging they pop in the moment IntersectionObserver inserts them into the
@@ -744,7 +746,6 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       this.continueInit();
 
       if(this.packsAfterMainSets && packsPromise) {
-        const middleware = this.middlewareHelper.get();
         packsPromise.then((packs) => {
           if(!middleware()) return;
           packs?.sets.forEach((set) => this.renderEmojiSet(set));
@@ -1100,9 +1101,10 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     category.setCategoryItemsHeight(set.count);
     container.classList.remove('hide');
 
+    const middleware = category.middlewareHelper.get();
     const promise = this.managers.appStickersManager.getStickerSet(getStickerSetInputById(set));
     promise.then((stickerSet) => {
-      if(!stickerSet) {
+      if(!middleware() || !stickerSet) {
         return;
       }
 
@@ -1130,7 +1132,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     this.renderStickerSetThumb({
       set,
       menuTabPadding,
-      middleware: category.middlewareHelper.get(),
+      middleware,
       textColor: this.textColor
     });
 
