@@ -13,6 +13,7 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
 import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
+import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 
 const PEER_ID = (77 as ChatId).toPeerId(true);
 const OLD_GROUP_PEER_ID = (55 as ChatId).toPeerId(true);
@@ -105,17 +106,19 @@ test('a plate hidden while an edit is being drawn stays hidden', async() => {
   expect(controller.isVisible()).toBe(false);
 });
 
-describe('read anew after a long gap', () => {
+describe('the list of pinned messages', () => {
   let pins: number[];
 
-  async function openList() {
-    pins = [MID];
+  async function openList(lastMid = 100, initialPins = [MID]) {
+    pins = initialPins;
+    const setMessageId = vi.fn();
     const bubble = document.createElement('div');
-    bubble.dataset.mid = '100';
+    bubble.dataset.mid = String(lastMid);
     controller = createChatPinnedMessage({setFloating: vi.fn(), dropPinnedReserve: vi.fn()} as any, {
       peerId: PEER_ID,
       type: ChatType.Chat,
       isPinnedMessagesNeeded: () => true,
+      setMessageId,
       getMessage: (mid: number) => ({_: 'message', peerId: PEER_ID, mid, pFlags: {}, message: ''}),
       bubbles: {
         scrollable: {loadedAll: {bottom: true}, isScrolledToEnd: true, container: document.createElement('div')},
@@ -124,15 +127,38 @@ describe('read anew after a long gap', () => {
       }
     } as any, {
       appMessagesManager: {
-        getHistory: async() => ({history: pins.slice(), count: pins.length, offsetIdOffset: 0, isEnd: {top: true, bottom: true, both: true}}),
+        getHistory: async({offsetId = 0, limit, backLimit}: {offsetId?: number, limit: number, backLimit: number}) => {
+          const history = new SlicedArray<number>();
+          history.insertSlice(pins);
+          history.first.setEnd(SliceEnd.Both);
+          const {slice, offsetIdOffset} = history.sliceMe(offsetId, -backLimit, limit + backLimit)!;
+          return {history: [...slice], count: pins.length, offsetIdOffset, isEnd: slice.getEnds()};
+        },
         getPinnedMessage: async() => ({maxId: pins[0], count: pins.length})
       }
     } as any);
     controller.setCorrectIndex(0);
     await vi.waitFor(() => expect([shownMid(), controller.isVisible()]).toEqual([MID, true]));
+    return setMessageId;
   }
 
   const shownMid = () => +controller.container.dataset.mid!;
+
+  test('the only cached pin has no number when it is the last post', async() => {
+    await openList(MID);
+    expect(controller.container.querySelector('.animated-counter')!.classList.contains('is-last')).toBe(true);
+  });
+
+  test('two clicks reach the older cached pin when the newest is the last post', async() => {
+    const setMessageId = await openList(MID, [MID, MID - 1]);
+    document.body.append(controller.container);
+    const plate = controller.container.querySelector<HTMLElement>('.pinned-message-wrapper')!;
+    plate.click();
+    await vi.waitFor(() => expect(shownMid()).toBe(MID - 1));
+    plate.click();
+    expect(setMessageId.mock.calls.map(([options]) => options.lastMsgId)).toEqual([MID, MID - 1]);
+    await vi.waitFor(() => expect(shownMid()).toBe(MID));
+  });
 
   test.each([
     ['of its channel', () => rootScope.dispatchEventSingle('history_reload', PEER_ID)],

@@ -438,7 +438,8 @@ export default function createChatPinnedMessage(
 
       const history = result.history;
 
-      let backLimited = mid !== undefined ? history.findIndex((_mid) => _mid <= mid) : -1;
+      // offsetIdOffset counts the anchor itself when it is pinned.
+      let backLimited = mid !== undefined ? history.findIndex((_mid) => _mid < mid) : -1;
       if(backLimited === -1) {
         backLimited = history.length;
       }
