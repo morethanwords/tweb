@@ -72,6 +72,13 @@ export default function createStickerAppearance({container, thumbKey, middleware
     }, () => onApplied?.());
   };
 
+  const takeThumb = () => {
+    mediaArrived = true;
+    const thumb = underlay;
+    underlay = undefined;
+    return thumb;
+  };
+
   const onMediaFirstFrame = async({animation, canvas, needFadeIn}: {
     animation: LottiePlayer,
     canvas: HTMLCanvasElement | undefined,
@@ -79,10 +86,9 @@ export default function createStickerAppearance({container, thumbKey, middleware
   }) => {
     if(disposed || mediaArrived) return;
 
-    mediaArrived = true;
-    const lower = underlay ? [...previous, underlay] : previous.slice();
+    const thumb = takeThumb();
+    const lower = thumb ? [...previous, thumb] : previous.slice();
     const top = lower[lower.length - 1];
-    underlay = undefined;
     previous.length = 0;
 
     // A raster underlay stays opaque until presentation, so fading over it would prolong the loading state.
@@ -110,6 +116,7 @@ export default function createStickerAppearance({container, thumbKey, middleware
     canBuildImage,
     setSilhouette,
     upgradeToImage,
+    takeThumb,
     onMediaFirstFrame
   };
 }

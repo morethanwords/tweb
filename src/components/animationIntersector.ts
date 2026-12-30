@@ -293,7 +293,7 @@ export class AnimationIntersector {
       });
     }
 
-    if(item.type === 'lottie') {
+    if(item.type === 'lottie' || (item.type === 'video' && liteModeKey === 'stickers_chat')) {
       // the auth cards load stickers during bootstrap, before the settings store is filled: reading `.stickers.loop` off an empty store threw
       const [appSettings] = useAppSettings();
       const stickers = appSettings?.stickers;
@@ -409,6 +409,8 @@ export class AnimationIntersector {
       (!this.onlyOnePlayableGroup || this.onlyOnePlayableGroup === group) &&
       (!idleController.isIdle || this.overrideIdleGroups.has(player.group))
     ) {
+      // play() restarts an ended video when the tab regains focus or the sticker scrolls back into view.
+      if(!animation.loop && player.liteModeKey === 'stickers_chat' && animation instanceof HTMLVideoElement && animation.ended) return;
       safePlay(animation);
     }
   }

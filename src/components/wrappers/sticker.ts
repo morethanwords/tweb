@@ -506,12 +506,9 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
         return media;
       });
 
-      const thumbImage = (div as HTMLElement[]).map((div, idx) => {
-        const thumb = getThumbFromContainer(div);
-        return (thumb as HTMLElement) !== players[idx] && thumb;
-      }) as HTMLElement[];
+      const thumbs = (div as HTMLElement[]).map(getThumbFromContainer);
       if(needFadeIn !== false) {
-        needFadeIn = (needFadeIn || !downloaded || (asStatic ? thumbImage[0] : (!thumbImage[0] || thumbImage[0].tagName === 'svg'))) && liteMode.isAvailable('animations');
+        needFadeIn = (needFadeIn || !downloaded || (asStatic ? thumbs[0] : (!thumbs[0] || thumbs[0].tagName === 'svg'))) && liteMode.isAvailable('animations');
       }
 
       if(needFadeIn) {
@@ -528,7 +525,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           }
 
           let remaining = players.length;
-          const onLoad = (div: HTMLElement, media: HTMLElement, thumbImage: HTMLElement) => {
+          const onLoad = (div: HTMLElement, media: HTMLElement, idx: number) => {
             sequentialDom.mutateElement(div, () => {
               if(middleware && !middleware()) {
                 reject(middlewareError);
@@ -536,7 +533,10 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
               }
 
               const isVideo = media instanceof HTMLVideoElement;
+              let thumbImage: HTMLElement | undefined = thumbs[idx];
               if(isVideo) {
+                // A cached image can replace the silhouette while the video loads, or finish decoding after it.
+                if(!keepThumb) thumbImage = appearances[idx].takeThumb() ?? thumbImage;
                 saveVideoPreview(media);
                 playStillVideoOnce(media);
               }
@@ -566,7 +566,9 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
                       });
                     });
                   } else {
+                    thumbImage.classList.remove('fade-out');
                     media.replaceWith(thumbImage);
+                    thumbImage = undefined; // A pending fade must not remove the fallback.
                     reset();
                   }
                 });
@@ -611,7 +613,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           if(inlineEmoji && videoMiddleware) videoMiddleware.onClean(pinObjectURL(cacheContext.url));
           (div as HTMLElement[]).forEach((div, idx) => {
             const media = players[idx];
-            const loading = renderImageFromUrl(media, cacheContext.url, () => onLoad(div, media, thumbImage[idx]), useCache);
+            const loading = renderImageFromUrl(media, cacheContext.url, () => onLoad(div, media, idx), useCache);
             if(loading) loading.catch(reject);
           });
         };
