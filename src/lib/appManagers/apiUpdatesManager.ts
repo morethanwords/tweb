@@ -6,7 +6,7 @@
  */
 
 import partition from '@helpers/array/partition';
-import {ConstructorDeclMap, Message, MessageFwdHeader, Peer, StarsAmount, Update, Updates, UpdatesChannelDifference, UpdatesDifference} from '@layer';
+import {ConstructorDeclMap, Dialog, ForumTopic, Message, MessageFwdHeader, Peer, StarsAmount, Update, Updates, UpdatesChannelDifference, UpdatesDifference} from '@layer';
 import {LogTypes} from '@lib/logger';
 import assumeType from '@helpers/assumeType';
 import App from '@config/app';
@@ -498,7 +498,8 @@ class ApiUpdatesManager {
       log('apply diff', updatesState.seq, updatesState.pts);
 
       if(differenceResult._ === 'updates.differenceSlice') {
-        return this.getDifference(false, streamedDraftState);
+        const reads = differenceResult.other_updates.filter((update) => update._ === 'updateReadHistoryInbox');
+        return this.getDifference(false, streamedDraftState).then(() => this.reloadUnreadAfterReads(reads));
       } else {
         this.reconcileStreamedMessageDraftState(streamedDraftState);
         log('finish');
@@ -519,6 +520,17 @@ class ApiUpdatesManager {
     return guardedPromise;
   }
 
+  /** The count of a read may or may not include messages of the parts after it (tdlib never takes it): the server is asked once all the parts are in */
+  private reloadUnreadAfterReads(reads: Update.updateReadHistoryInbox[]) {
+    reads.forEach(({peer, top_msg_id}) => {
+      const peerId = this.appPeersManager.getPeerId(peer);
+      const dialog = this.dialogsStorage.getAnyDialog(peerId, top_msg_id) as Dialog.dialog | ForumTopic.forumTopic | undefined;
+      if(dialog && dialog.read_inbox_max_id < dialog.top_message) {
+        this.appMessagesManager.reloadConversationOrTopic(peerId, top_msg_id);
+      }
+    });
+  }
+
   private clearStatePendingSync(state: UpdatesState) {
     if(state.syncPending) {
       clearTimeout(state.syncPending.timeout);
@@ -534,6 +546,8 @@ class ApiUpdatesManager {
     streamedDraftState ??= {updates: [], reconciled: false};
     const channelState = this.getChannelState(channelId);
     const wasSyncing = channelState.syncLoading;
+    // no difference brings a read again
+    const reads = channelState.pendingPtsUpdates.filter((update) => update._ === 'updateReadChannelInbox');
     if(!wasSyncing) {
       channelState.pendingPtsUpdates = [];
     }
@@ -634,7 +648,12 @@ class ApiUpdatesManager {
     );
 
     if(!wasSyncing) {
-      this.setDifferencePromise(channelState, guardedPromise, channelId);
+      this.setDifferencePromise(channelState, guardedPromise.then(() => {
+        // not before the messages it reads: their mentions would not be counted (tdlib's pending_read_channel_inbox_pts)
+        if(this.channelStates[channelId] === channelState) {
+          reads.forEach((update) => this.saveUpdate(update));
+        }
+      }), channelId);
     }
 
     return guardedPromise;
