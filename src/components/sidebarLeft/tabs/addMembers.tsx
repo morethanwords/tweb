@@ -182,7 +182,7 @@ const AddMembersTab = () => {
 
   tab.payload.attachToPromise = attachToPromise;
 
-  if(type === 'chat') focusNewChatField(tab, selector.input);
+  focusNewChatField(tab, selector.input);
 
   return <></>;
 };

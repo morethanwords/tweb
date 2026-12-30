@@ -74,8 +74,8 @@ afterEach(() => {
   mocks.tab.middlewareHelper.destroy();
 });
 
-test('the new group opens with the keyboard in member search', async() => {
-  mount(undefined, 'chat');
+test.each(['chat', 'channel', 'privacy'])('choosing people (%s) opens with the keyboard in their search', async(type) => {
+  mount(undefined, type);
   await mocks.tab.shown;
   expect(document.activeElement).toBe(mocks.selector.input);
 });

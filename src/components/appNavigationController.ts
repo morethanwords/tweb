@@ -259,6 +259,8 @@ export class AppNavigationController {
     else if(hash === '#') hash = '';
 
     if(this.currentHash === hash && !forceReplace) {
+      // the chat the page was opened on: `reload` writes the address anew from this one
+      this.overriddenHash = hash;
       return;
     }
 
