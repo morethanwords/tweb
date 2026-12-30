@@ -4,13 +4,14 @@ import type {AnyDialog} from '@lib/storages/dialogs';
 import {findDialogListElement} from '@components/dialogElement';
 import rootScope from '@lib/rootScope';
 import {useAppState} from '@stores/appState';
+import {useHasFolders} from '@stores/foldersSidebar';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import showDeleteDialogPopup from '@components/popups/deleteDialog';
 import {i18n, LangPackKey, _i18n} from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import showMutePopup from '@components/popups/mute';
 import {TabManagers} from '@lib/managers';
-import {CAN_HIDE_TOPIC, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, REAL_FOLDER_ID, REAL_FOLDERS, REPLIES_PEER_ID, SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
+import {CAN_HIDE_TOPIC, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, REAL_FOLDER_ID, REPLIES_PEER_ID, SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 import showPinLimitReached from '@components/showPinLimitReached';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import showChatPreviewPopup, {chatPreviewAnchorFromDialogRow} from '@components/popups/chatPreview';
@@ -19,7 +20,6 @@ import IS_SHARED_WORKER_SUPPORTED from '@environment/sharedWorkerSupport';
 import {isDialog, isForumTopic, isMonoforumDialog, isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import createSubmenuTrigger, {CreateSubmenuArgs} from '@components/createSubmenuTrigger';
 import type AddToFolderDropdownMenu from '@components/addToFolderDropdownMenu';
-import memoizeAsyncWithTTL from '@helpers/memoizeAsyncWithTTL';
 import {MonoforumDialog} from '@lib/storages/monoforumDialogs';
 import {openRemoveFeePopup} from '@components/chat/removeFee';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -173,6 +173,7 @@ export default class DialogsContextMenu {
     }
 
     const [appState] = useAppState();
+    const [hasFolders] = useHasFolders();
     this.buttons = [{
       icon: 'newtab',
       text: 'OpenInNewTab',
@@ -270,7 +271,7 @@ export default class DialogsContextMenu {
         onClose: () => {
           this.addToFolderMenu?.controls.closeTooltip?.();
         },
-        verify: () => !!this.dialog && isDialog(this.dialog) && (this.hasFilters() ?? false)
+        verify: () => !!this.dialog && isDialog(this.dialog) && hasFolders()
       },
       createSubmenu: this.createAddToFolderSubmenu
     }), {
@@ -539,12 +540,6 @@ export default class DialogsContextMenu {
       this.communityChatKind === 'joined' ||
       this.communityChatKind === 'viewable';
   };
-
-  private hasFilters = memoizeAsyncWithTTL(async() => {
-    const filters = await this.managers.filtersStorage.getDialogFilters();
-    return !!filters.filter(filter => !REAL_FOLDERS.has(filter.id)).length
-  }, () => 1, 5_000);
-
 
   private async checkIfCanDelete() {
     const {dialog, peerId} = this;

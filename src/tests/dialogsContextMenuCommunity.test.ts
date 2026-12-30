@@ -1,6 +1,9 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
+import {useHasFolders} from '@stores/foldersSidebar';
+import makeFiltersStorage from '@/tests/helpers/filtersStorage';
+import isFolderListKnown from '@appManagers/utils/dialogs/isFolderListKnown';
 import type {
   CommunityLinkedPeerKind
 } from '@appManagers/utils/communities/getCommunityLinkedPeerKind';
@@ -116,6 +119,7 @@ const communityId = 10 as ChatId;
 const communityPeerId = communityId.toPeerId(true);
 const chatId = 20 as ChatId;
 const peerId = chatId.toPeerId(true);
+const [, setHasFolders] = useHasFolders();
 
 const managers = {
   appUsersManager: {
@@ -172,8 +176,8 @@ function makeRow(options: {
   return li;
 }
 
-async function openMenu(li: HTMLElement, options: ConstructorParameters<typeof DialogsContextMenu>[1] = {}) {
-  const menu = new DialogsContextMenu(managers, options);
+async function openMenu(li: HTMLElement, options: ConstructorParameters<typeof DialogsContextMenu>[1] = {}, menuManagers = managers) {
+  const menu = new DialogsContextMenu(menuManagers, options);
   menu.attach(document.createElement('ul'));
   await mocks.contextMenuOptions.onOpen(undefined, li);
   const buttons: any[] = [];
@@ -213,11 +217,8 @@ describe('DialogsContextMenu on a Community chat row', () => {
     managers.appCommunitiesManager.isCommunityMuted.mockResolvedValue(false);
     mocks.isDialogUnread.mockResolvedValue(true);
     mocks.isPeerLocalMuted.mockResolvedValue(true);
-    mocks.getDialogFilters.mockResolvedValue([
-      {id: 0},
-      {id: 1},
-      {id: 2}
-    ]);
+    mocks.getDialogFilters.mockResolvedValue([{id: 0}, {id: 1}, {id: 2}]);
+    setHasFolders(true);
     mocks.getDeleteButtonText.mockResolvedValue('DeleteChat');
   });
 
@@ -437,8 +438,25 @@ describe('DialogsContextMenu on a private chat row', () => {
     mocks.isDialogUnread.mockResolvedValue(false);
     mocks.isPeerLocalMuted.mockResolvedValue(false);
     mocks.getDialogFilters.mockResolvedValue([{id: 0}, {id: 1}]);
+    setHasFolders(false);
     mocks.getDeleteButtonText.mockResolvedValue('DeleteChat');
     mocks.isUserKnownBlocked.mockResolvedValue(false);
+  });
+
+  it('opens the menu without asking again for a known empty folder list', async() => {
+    const storage = makeFiltersStorage();
+    const invokeApiSingle = vi.fn(async() => ({
+      _: 'messages.dialogFilters', pFlags: {}, filters: [{_: 'dialogFilterDefault'}]
+    }));
+    storage.apiManager = {invokeApiSingle};
+    const filters = await storage.getDialogFiltersToStart();
+    expect(isFolderListKnown(filters)).toBe(true);
+    invokeApiSingle.mockClear();
+
+    const items = texts(await openMenu(makeRow({peerId: userPeerId}), {}, {...managers, filtersStorage: storage}));
+    expect(items).toContain('ChatList.Context.Pin');
+    expect(items).not.toContain('AddToFolder');
+    expect(invokeApiSingle).not.toHaveBeenCalled();
   });
 
   it('blocks someone who is not a contact with the confirmation the chat\'s menu shows', async() => {
