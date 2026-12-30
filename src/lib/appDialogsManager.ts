@@ -2119,12 +2119,13 @@ export class AppDialogsManager {
       const lastMsgId = Number(elem.dataset.mid) || undefined;
       const chat = getDialogElementChat(elem);
       const {threadId} = chat;
+      const isSaved = !!threadId && chat.peerId === rootScope.myId;
       const searchQuery = lastMsgId ? elem.dataset.searchQuery : undefined;
 
       const openChat = () => setPeerFunc({
         ...chat,
         // * the chat itself, not its pinned or scheduled messages that may be open over it
-        type: threadId && chat.peerId === rootScope.myId ? ChatType.Saved : ChatType.Chat,
+        type: isSaved ? ChatType.Saved : ChatType.Chat,
         lastMsgId,
         highlight: searchQuery ? {type: 'search', query: searchQuery} : undefined
       });
@@ -2217,7 +2218,8 @@ export class AppDialogsManager {
         return;
       }
 
-      const isForum = !!elem.querySelector('.is-forum');
+      // A saved dialog shows the source's avatar, which can belong to a forum.
+      const isForum = !isSaved && !!elem.querySelector('.is-forum');
       if(isForum && !e.shiftKey && !lastMsgId) {
         this.toggleForumTabByPeerId(peerId, showForum, false);
         return;
