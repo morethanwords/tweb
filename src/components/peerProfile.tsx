@@ -1845,6 +1845,7 @@ PeerProfile.Actions = () => {
       container: element,
       listenerSetter,
       direction: 'bottom-left',
+      floatingDirection: 'bottom-end',
       buttons: moreButtons
     });
   };
