@@ -43,7 +43,7 @@ export default function wrapAlbum({messages, media, attachmentDiv, middleware, u
     items.push({size, media: media as any, message: isMessage ? message as Message.message : undefined});
   }
 
-  prepareAlbum({
+  const {width: containerWidth, height: containerHeight} = prepareAlbum({
     container: attachmentDiv,
     items: items.map((i) => ({w: i.size.w, h: i.size.h})),
     maxWidth: mediaSizes.active.album.width,
@@ -53,9 +53,8 @@ export default function wrapAlbum({messages, media, attachmentDiv, middleware, u
     noGroupedItem: !messages
   });
 
-  const {width, height} = attachmentDiv.style;
-  const containerWidth = parseInt(width);
-  const containerHeight = parseInt(height);
+  attachmentDiv.classList.add('media-container-responsive');
+  attachmentDiv.style.aspectRatio = `${containerWidth} / ${containerHeight}`;
 
   items.forEach((item, idx) => {
     const {size, media, message} = item;

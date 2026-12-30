@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {constructChatBubbles, constructListeningChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
+import {constructChatBubbles, constructListeningChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, makeRenderMessageHarness, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
 import '@lib/polyfill';
 import '@helpers/peerIdPolyfill';
 import pause from '@helpers/schedulers/pause';
@@ -1620,6 +1620,51 @@ describe('bubble updates', () => {
         media: {_: 'messageMediaPhoto', pFlags: {}, photo: {_: 'photoEmpty', id: photoId}}
       };
     }
+
+    describe('a photo album in the chat', () => {
+      const {openMedia} = useMockAppMediaViewer();
+
+      async function renderAlbum() {
+        const {default: wrapAlbum} = await vi.importActual<typeof import('@components/wrappers/album')>('@components/wrappers/album');
+        const messages = [11, 12, 13].map((mid) => {
+          const message = photoMessage(mid, String(mid), 'g');
+          const photo = referencePhoto(String(mid), []);
+          Object.assign(photo.sizes[0], {w: 1600, h: 900});
+          message.media = {_: 'messageMediaPhoto', pFlags: {}, photo};
+          return message;
+        });
+        const bubble = makeMessageBubble(PEER_ID, 11);
+        bubble.classList.add('photo', 'is-album', 'is-grouped');
+        const attachmentDiv = bubble.appendChild(document.createElement('div'));
+        attachmentDiv.className = 'attachment';
+        const harness = makeRenderMessageHarness(ChatBubbles, {
+          type: ChatType.Chat, peerId: PEER_ID,
+          getMessage: (id: FullMid) => messages.find((message) => makeFullMid(message) === id)
+        }, {getRenderedHistory: () => [makeFullMid(messages[0])], getBubble: () => bubble});
+        const loadPromises: Promise<unknown>[] = [];
+        await vi.mocked(apiManagerProxy.getCacheContext).withImplementation(() => generateEmptyThumb('x'), async() => {
+          wrapAlbum({
+            messages, attachmentDiv, chat: harness.chat, middleware: getMiddleware().get(), isOut: false,
+            lazyLoadQueue: {push: vi.fn()} as any, loadPromises
+          });
+          await Promise.all(loadPromises);
+        });
+        return {attachmentDiv, harness};
+      }
+
+      test('opening the only loaded photo keeps its neighbours in album order', async() => {
+        const {attachmentDiv, harness} = await renderAlbum();
+        const [first, second] = attachmentDiv.querySelectorAll('.album-item-media');
+        first.append(document.createElement('canvas'));
+        const image = second.appendChild(document.createElement('img'));
+        expect(harness.checkTargetForMediaViewer(image, new MouseEvent('click'))).toBe(true);
+
+        const [{message, prevTargets, nextTargets}] = openMedia.mock.lastCall!;
+        expect(message.mid).toBe(12);
+        expect(nextTargets).toMatchObject([{mid: 13}]);
+        expect(prevTargets).toMatchObject([{mid: 11}]);
+      });
+    });
 
     describe('a render asked for while the same message is being rendered', () => {
       function setup() {

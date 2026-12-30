@@ -4870,14 +4870,12 @@ export default class ChatBubbles {
         let selector: string;
         if(documentDiv) {
           selector = '.document-container';
+        } else if(bubble.classList.contains('is-album')) {
+          // The first loaded image in the attachment can belong to a later tile.
+          selector = '.album-item';
         } else {
           const withTail = bubble.classList.contains('with-media-tail');
-          selector = '.album-item, .webpage-preview, ';
-          if(withTail) {
-            selector += '.bubble__media-container';
-          } else {
-            selector += '.attachment';
-          }
+          selector = '.webpage-preview, ' + (withTail ? '.bubble__media-container' : '.attachment');
         }
 
         const elements = Array.from(bubble.querySelectorAll(selector)) as HTMLElement[];
