@@ -580,7 +580,8 @@ export class EmoticonsDropdown extends DropdownHover {
         return;
       }
 
-      emoticons.scrollable.scrollPosition = tab.elements.container.offsetTop + 1;
+      const {container} = tab.elements;
+      scrollable.scrollPosition = container.previousElementSibling ? getOffsetTopIn(container, scrollable.container) + 1 : 0;
       const s = emoticons.menuScroll.container;
       const e = tab.elements.menuTab;
       s.scrollLeft = e.offsetLeft - s.clientWidth / 2 + e.offsetWidth / 2;

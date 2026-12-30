@@ -62,3 +62,44 @@ test.each(['header', 'section'])('scrolling from Recent to smileys and back (fir
   scrollable.destroy();
   menuScroll.destroy();
 });
+
+test.each([
+  {search: 42, recent: 446, expected: 489},
+  {search: 0, recent: 446, expected: 447},
+  {search: 42, recent: 0, expected: 0}
+])('reopening a promoted sticker pack with $search px of search and $recent px of Recent above it', async({search, recent, expected}) => {
+  const {EmoticonsDropdown} = await import('@components/emoticonsDropdown');
+  const {default: Scrollable, ScrollableX} = await import('@components/scrollable');
+  const {default: StickersTabCategory, EmoticonsTabStyles} = await import('@components/emoticonsDropdown/category');
+  const content = document.createElement('div');
+  const scrollable = new Scrollable(content);
+  const menuScroll = new ScrollableX();
+  const tab = {content, scrollable, menuScroll} as unknown as EmojiTab;
+  const pack = new StickersTabCategory({
+    id: '11',
+    overflowElement: content,
+    styles: EmoticonsTabStyles.Stickers!,
+    getContainerSize: () => ({width: 380, height: 371})
+  });
+  const {container, menuTab} = pack.elements;
+  const categories = document.createElement('div');
+  scrollable.append(categories);
+  if(recent) {
+    categories.append(document.createElement('div'));
+    menuScroll.append(document.createElement('div'));
+  }
+  categories.append(container);
+  menuScroll.append(menuTab);
+  Object.defineProperties(categories, {offsetParent: {value: scrollable.container}, offsetTop: {value: search}});
+  Object.defineProperties(container, {offsetParent: {value: search ? categories : scrollable.container}, offsetTop: {value: recent}});
+
+  const {setActiveStatic, stickyIntersector} = EmoticonsDropdown.menuOnClick(tab, menuScroll.container, scrollable);
+  setActiveStatic(pack);
+  expect(scrollable.scrollPosition).toBe(expected);
+  expect(menuTab.classList.contains('active')).toBe(true);
+
+  stickyIntersector.disconnect();
+  pack.middlewareHelper.destroy();
+  scrollable.destroy();
+  menuScroll.destroy();
+});
