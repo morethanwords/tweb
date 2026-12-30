@@ -49,6 +49,11 @@
     background-color: var(--chatlist-search-highlight-background, transparent);
     color: var(--chatlist-search-highlight-color, var(--primary-color));
   }
+
+  // Safari leaves the text of a highlight in its old colour where the text cannot be selected
+  html.is-safari.no-touch & .tg-search {
+    user-select: text;
+  }
 }
 
 @include respond-to(not-handhelds) {

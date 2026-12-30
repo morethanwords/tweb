@@ -1,4 +1,5 @@
-// @vitest-environment ./src/tests/domEnv.ts
+// @vitest-environment jsdom
+// The shared DOM removes the window listeners jsdom uses to track :hover between files.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';

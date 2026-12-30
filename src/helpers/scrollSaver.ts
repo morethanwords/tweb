@@ -142,8 +142,10 @@ export default class ScrollSaver {
     this.scrollable.setScrollPositionSilently(this.scrollTop = newScrollTop);
 
     if(IS_SAFARI) {
+      const {scrollSize} = this.scrollable;
       fastRaf(() => {
-        if(this.scrollTop === newScrollTop) {
+        // the loader put in above since then has moved the list by its own height: the old number would undo that
+        if(this.scrollTop === newScrollTop && this.scrollable.scrollSize === scrollSize) {
           this.scrollable.setScrollPositionSilently(this.scrollTop = newScrollTop);
         }
       });
