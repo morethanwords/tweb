@@ -1058,6 +1058,7 @@ export default class ChatBubbles {
   private reflowAnchor?: {element: HTMLElement, offset: number};
   private reflowWasAtEnd = true;
   private reflowWasWidth?: number;
+  private reflowAnchorWidth?: number;
   private layoutMembership?: {peerId: PeerId, action?: ChatMembershipAction};
   private scrollableSize?: {width: number, height: number};
   private saveReflowScrollDebounced: ReturnType<typeof afterQuietPeriod>;
@@ -1172,18 +1173,21 @@ export default class ChatBubbles {
       const win = getAppWindow();
       win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
         this.restoreReflowScroll();
-        this.reflowWasWidth = this.scrollable?.container.offsetWidth;
+        this.reflowWasWidth = this.chatInner?.offsetWidth;
       }));
     }));
-    // re-pin only when the container's width changed (what rewraps the bubbles); height changes are tracked by the ResizeObserver
-    this.listenerSetter.add(mediaSizes)('resize', () => {
-      const width = this.scrollable?.container.offsetWidth;
+    // re-pin only when the column's width changed (what rewraps the bubbles); height changes are tracked by the ResizeObserver
+    const onWidthChange = () => {
+      const width = this.chatInner?.offsetWidth;
       if(!width) return;
       if(this.reflowWasWidth !== undefined && width !== this.reflowWasWidth) {
         this.restoreReflowScroll();
       }
       this.reflowWasWidth = width;
-    });
+    };
+    this.listenerSetter.add(mediaSizes)('resize', onWidthChange);
+    // * only the column inside gets narrower then, neither the window nor the container
+    this.listenerSetter.add(rootScope)('resizing_left_sidebar', onWidthChange);
 
     const myPhone = apiManagerProxy.getUser(rootScope.myId.toUserId())?.phone;
     this.myCountryCode = myPhone ? formatPhoneNumber(myPhone).code?.country_code : undefined;
@@ -3334,6 +3338,9 @@ export default class ChatBubbles {
     if(!scrollable) return;
     this.reflowWasAtEnd = scrollable.isScrolledToEnd;
     this.reflowAnchor = undefined;
+    // * a chat whose history was not at hand is measured before its list is in the page, and has no width then
+    this.reflowAnchorWidth = this.chatInner.offsetWidth;
+    this.reflowWasWidth ||= this.reflowAnchorWidth;
     if(this.reflowWasAtEnd) return;
     this.reflowAnchor = this.getTopBubble();
   };
@@ -3594,7 +3601,7 @@ export default class ChatBubbles {
     }
 
     const container = this.scrollable.container;
-    let wasHeight = 0;
+    let wasHeight = 0, wasInnerWidth = 0;
     let resizing = false;
     let skip = false;
     let scrolled = 0;
@@ -3633,6 +3640,9 @@ export default class ChatBubbles {
       const {width: containerWidth, height: containerHeight} = entries[0].contentRect;
       this.scrollableSize = {width: containerWidth, height: containerHeight};
       this.updateAgentAnswerRoom();
+      const innerWidth = this.chatInner.offsetWidth;
+      const isRewrapped = innerWidth !== (wasInnerWidth || this.reflowAnchorWidth || innerWidth);
+      wasInnerWidth = innerWidth;
 
       if(skip) {
         setEndRAF(false);
@@ -3644,6 +3654,13 @@ export default class ChatBubbles {
 
       if(!wasHeight) {
         wasHeight = height;
+        return;
+      }
+
+      // * turned or resized both ways: the re-pin by the same width has put the place back for the new height as well
+      if(isRewrapped) {
+        wasHeight = height;
+        part = 0;
         return;
       }
 
@@ -7307,6 +7324,13 @@ export default class ChatBubbles {
         }
       } else {
         scrollable.setScrollPositionSilently(99999);
+
+        // A single unread message opens the chat at its end: one taller than the screen is read from its start, as in the other clients.
+        const unread = samePeer ? undefined : this.firstUnreadBubble;
+        if(unread?.parentElement && unread.getBoundingClientRect().top < this.chat.bubblesViewport.getBoundingClientRect().top) {
+          unread.classList.add('is-first-unread');
+          void this.scrollToBubble(unread, 'start', FocusDirection.Static);
+        }
       }
 
       scrollable.updateThumb(scrollable.lastScrollPosition);
@@ -7318,6 +7342,8 @@ export default class ChatBubbles {
       }
 
       this.onScroll();
+      // * the place is set silently, and the listener that keeps it for a re-pin hears nothing
+      this.saveReflowScrollDebounced();
       void this.loadEphemeralHistory();
 
       afterSetPromise.then(() => pause(1000)).then(() => fastRaf(() => middleware() && this.rememberLayout())).catch(noop);
@@ -7701,7 +7727,8 @@ export default class ChatBubbles {
       // read in the next frame: a read right before the new bubbles are mounted laid out the list on its way out
       fastRaf(() => {
         if(!middleware()) return;
-        this.reflowWasWidth = this.scrollable.container.offsetWidth || this.reflowWasWidth;
+        this.reflowAnchorWidth = this.chatInner.offsetWidth;
+        this.reflowWasWidth = this.reflowAnchorWidth || this.reflowWasWidth;
       });
     };
   }

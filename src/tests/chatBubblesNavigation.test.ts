@@ -733,6 +733,7 @@ describe('chat preview unread mark', () => {
       destroyResizeObserver: noop,
       startHeldLadder: noop,
       onRenderScrollSet: noop,
+      saveReflowScrollDebounced: noop,
       onScroll: noop,
       rememberLayout: noop,
       setFetchReactionsInterval: async() => {},
