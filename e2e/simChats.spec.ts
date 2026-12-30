@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {addPhoto} from '../src/tests/sim/index.ts';
 import {postStory} from '../src/tests/sim/methods/stories.ts';
-import {bubble, composer, expect, openIn, sendText, test} from './sim.helpers';
+import {bubble, chatRow, composer, expect, openIn, sendText, test} from './sim.helpers';
 
 const USERS = {me: {contacts: ['bob']}, bob: {contacts: ['me']}, carol: {}};
 
@@ -27,6 +27,21 @@ test('reactions come, go out and are taken back', async({simWorld}) => {
   await bubble(page, 'Seven!').locator('.reaction').click();
   await expect.poll(given).toEqual([]);
   await expect(bubble(page, 'Seven!').locator('.reaction')).toHaveCount(0);
+});
+
+test('the drag handle of a pinned chat is seen on the open one, and its words stop before it', async({simWorld}) => {
+  const text = 'A message far too long for the one line that a row of the list has for it';
+  const world = await simWorld({users: USERS, messages: [{from: 'me', to: 'bob', text}], pinnedDialogs: {me: ['bob']}});
+  const page = await openIn(world, 'Bob');
+  const row = chatRow(page, 'Bob');
+  await row.click({button: 'right'});
+  await page.locator('.btn-menu.active .btn-menu-item', {hasText: 'Select'}).click();
+
+  const handle = row.locator('.row-sortable-icon');
+  await expect(handle).toHaveCSS('opacity', '1');
+  await expect(handle).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const words = (await row.locator('.row-subtitle').boundingBox())!;
+  expect(words.x + words.width).toBeLessThanOrEqual((await handle.boundingBox())!.x);
 });
 
 test('a poll is voted in, counted and closed', async({simWorld}) => {

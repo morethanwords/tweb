@@ -81,6 +81,17 @@ async function mountAndSubmit() {
 }
 
 describe('sign-up card', () => {
+  it('opens with the keyboard in the first name', async() => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    dispose = render(() => (
+      <SignUpCard spec={{name: 'signUp', payload: {phone_number: '+10000000000', phone_code_hash: 'hash'}}} />
+    ), container);
+    const focus = vi.spyOn(container.querySelector<HTMLElement>('.input-field-input')!, 'focus');
+
+    await vi.waitFor(() => expect(focus).toHaveBeenCalledOnce());
+  });
+
   it.each(['PHONE_CODE_EXPIRED', 'PHONE_CODE_INVALID', 'PHONE_CODE_EMPTY'])(
     'asks for the number again once the code it signs up with is dead (%s)',
     async(type) => {

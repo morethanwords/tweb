@@ -24,7 +24,7 @@ const TwoStepVerificationReEnterPassword: Component = () => {
 
   const verifyInput = () => {
     if(newPassword !== passwordInputField.value) {
-      passwordInputField.setError();
+      passwordInputField.setError('PasswordRecovery.Mismatch');
       return false;
     }
 

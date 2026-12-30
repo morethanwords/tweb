@@ -2,6 +2,7 @@
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
+import pressKey from '@/tests/helpers/pressKey';
 
 vi.mock('@lib/accounts/switchAccount', () => ({}));
 vi.mock('@lib/accounts/addAccount', () => ({}));
@@ -97,6 +98,18 @@ test.each(['ltr', 'rtl'])('a mouse pick of a global search filter or tab keeps t
   helper.append(peer);
   clickWithMouse(peer);
   expect(peer.parentElement).toBe(sidebarEl);
+  clickWithMouse(peer);
+  expect(peer.isConnected).toBe(false);
+
+  helper.append(peer);
+  clickWithMouse(peer);
+  expect(peer.parentElement).toBe(sidebarEl);
+  sidebar.inputSearch.value = 'a';
+  pressKey(input, 'Backspace');
+  expect(peer.isConnected).toBe(true);
+  sidebar.inputSearch.value = '';
+  pressKey(input, 'Backspace');
+  expect(peer.isConnected).toBe(false);
 
   tab.tabIndex = 0;
   tab.focus();

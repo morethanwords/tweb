@@ -45,7 +45,10 @@ const CREATED: Created = {chatId: 5 as ChatId, missingInvitees: []};
 let NewGroup: typeof import('@components/sidebarLeft/tabs/newGroup')['default'];
 beforeAll(async() => {
   stubBrowserGlobals();
-  registerHotReloadGuard({appDialogsManager: {createChatList: () => document.createElement('ul')}} as any);
+  registerHotReloadGuard({appDialogsManager: {
+    createChatList: () => document.createElement('ul'),
+    addDialogNew: () => ({dom: {lastMessageSpan: document.createElement('span')}})
+  }} as any);
   NewGroup = (await import('@components/sidebarLeft/tabs/newGroup')).default;
 }, 120e3);
 
@@ -55,7 +58,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function open(title?: string) {
+function open(title?: string, peerIds: PeerId[] = []) {
   const created = deferred<Created>();
   const createChat = vi.fn(() => created.promise);
   const editPhoto = vi.fn().mockResolvedValue(undefined);
@@ -63,11 +66,14 @@ function open(title?: string) {
   const content = document.createElement('div'), scrollable = document.createElement('div');
   content.append(scrollable);
   const tab = mocks.tab = {
-    shown: Promise.resolve(),
-    payload: {peerIds: [], title, onCreate},
+    shown: pause(0),
+    payload: {peerIds, title, onCreate},
     managers: {
       appChatsManager: {createChat, editPhoto},
-      appUsersManager: {getSelf: async() => ({_: 'user', id: 1, first_name: 'Me'})}
+      appUsersManager: {
+        getSelf: async() => ({_: 'user', id: 1, first_name: 'Me'}),
+        getUser: async(id: UserId) => ({_: 'user', id, pFlags: {}, first_name: 'Ann'})
+      }
     },
     container: document.createElement('div'),
     content,
@@ -101,6 +107,18 @@ describe('a new group', () => {
     const focus = vi.spyOn(name, 'focus');
     await tab.shown;
     expect(focus).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ['suggested from its members is replaced by typing', undefined, 'Me & Ann'],
+    ['given by the caller is only added to', 'Group', '']
+  ])('a name %s', async(_, title, selected) => {
+    const {tab, name} = open(title, [2 as PeerId]);
+    name.tabIndex = 0; // * jsdom does not focus a contenteditable by itself
+    await tab.shown;
+    expect(document.activeElement).toBe(name);
+    expect(name.textContent).toBe(title ?? selected);
+    expect(getSelection()!.toString()).toBe(selected);
   });
 
   test('a popup opened during the transition keeps the keyboard', async() => {

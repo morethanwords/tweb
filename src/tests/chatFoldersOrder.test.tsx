@@ -133,6 +133,15 @@ test('a folder added first stands first, though its row is drawn after the order
   expect(rowTitles()).toEqual(['FilterAllChats', 'New', 'A', 'B', 'C', 'D']);
 });
 
+test('without Premium the card of folders goes with the last of them: the row of all chats is hidden', async() => {
+  const card = () => document.querySelector('.row-sortable')!.closest('.sidebar-left-section-container')!;
+  expect(card().classList.contains('hide')).toBe(false);
+
+  FILTERS.slice(2).forEach((filter) => emit('filter_delete', filter));
+  expect(rowTitles()).toEqual(['FilterAllChats']);
+  expect(card().classList.contains('hide')).toBe(true);
+});
+
 test('a new order moves the rows drawn to their places', () => {
   emit('filter_order', [0, 1, 5, 4, 3, 2]);
   expect(rowTitles()).toEqual(['FilterAllChats', 'D', 'C', 'B', 'A']);

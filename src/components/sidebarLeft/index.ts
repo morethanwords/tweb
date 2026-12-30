@@ -1462,9 +1462,10 @@ export class AppSidebarLeft extends SidebarSlider {
       removeLabel.classList.add('sr-only');
       removeLabel.append(i18n('Search.RemoveFilter'), ' ');
       element.querySelector('.selector-user-title')?.before(removeLabel);
-      attachClickEvent(element, () => {
+      attachClickEvent(element, (e) => {
         unselectEntity(element);
-      });
+        focusAfterPick(e);
+      }, {pressOnClick: true}); // * a press would take the focus back from the search
 
       this.inputSearch.input.before(element);
       pickedElements.push(element);
@@ -1910,6 +1911,12 @@ export class AppSidebarLeft extends SidebarSlider {
     };
 
     searchListenerSetter.add(this.inputSearch.input)('focus', onFocus);
+    searchListenerSetter.add(this.inputSearch.input)('keydown', (e) => {
+      // * as in the search inside a chat
+      if(e.key === 'Backspace' && !this.inputSearch.value && pickedElements.length) {
+        unselectEntity(lastItem(pickedElements)!);
+      }
+    });
     onFocus();
 
     attachClickEvent(this.backBtn, (e) => {

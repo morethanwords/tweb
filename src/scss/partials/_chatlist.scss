@@ -203,6 +203,11 @@ ul.chatlist {
       .dialog-subtitle-badge {
         opacity: 0;
       }
+
+      // no more than a hidden badge holds already
+      .dialog-subtitle .row-subtitle {
+        max-width: calc(100% - 1.75rem);
+      }
     }
 
     &.has-select-checkbox .dialog-subtitle-badge-bot-app {
@@ -323,7 +328,8 @@ ul.chatlist {
         .dialog-subtitle-ico,
         .dialog-subtitle-badge-mention,
         .dialog-subtitle-badge-reaction,
-        .dialog-subtitle-badge-pollvote {
+        .dialog-subtitle-badge-pollvote,
+        .row-sortable-icon {
           color: #fff !important;
         }
 

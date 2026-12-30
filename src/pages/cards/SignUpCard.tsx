@@ -1,4 +1,5 @@
 import {createSignal, JSX, onCleanup, onMount} from 'solid-js';
+import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
 import Button from '@components/buttonTsx';
@@ -6,6 +7,7 @@ import InputField from '@components/inputField';
 import MediaHeader from '@components/mediaHeader';
 import {toast} from '@components/toast';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
+import focusWhenSettled from '@helpers/dom/focusWhenSettled';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
@@ -154,16 +156,21 @@ export default function SignUpCard(props: {spec: Spec}) {
     });
   }
 
+  let cancelFocus: (() => void) | undefined;
   onMount(() => {
     managers.appStateManager.pushToState('authState', {
       _: 'authStateSignUp',
       authCode: props.spec.payload
     });
 
-    blurActiveElement();
+    if(IS_TOUCH_SUPPORTED) blurActiveElement();
+    else cancelFocus = focusWhenSettled(nameInputField.input);
   });
 
-  onCleanup(() => avatarEdit.clear());
+  onCleanup(() => {
+    cancelFocus?.();
+    avatarEdit.clear();
+  });
 
   return (
     <AuthCard

@@ -32,6 +32,17 @@ vi.mock('@components/inputFieldTsx', () => ({
     return input;
   }
 }));
+vi.mock('@components/passwordInputField', () => ({default: class {
+  public container = document.createElement('div');
+  public input = document.createElement('input');
+  public value = 'another';
+  public setError = mocks.setError;
+}}));
+vi.mock('@components/monkeys/tracking', () => ({default: class {
+  public container = document.createElement('div');
+  public load() {}
+}}));
+vi.mock('@components/solidJsTabs/promiseCollector', () => ({usePromiseCollector: () => ({collect: () => {}})}));
 vi.mock('@components/putPreloader', () => ({putPreloader: (): any => ({remove: mocks.preloaderRemove})}));
 vi.mock('@components/popups/peer', () => ({
   default: (_name: string, options: {buttons: any[]}) => {
@@ -58,6 +69,7 @@ import TwoStepVerification from '@components/sidebarLeft/tabs/2fa/index';
 import TwoStepVerificationEmail from '@components/sidebarLeft/tabs/2fa/email';
 import TwoStepVerificationHint from '@components/sidebarLeft/tabs/2fa/hint';
 import TwoStepVerificationEmailConfirmation from '@components/sidebarLeft/tabs/2fa/emailConfirmation';
+import TwoStepVerificationReEnterPassword from '@components/sidebarLeft/tabs/2fa/reEnterPassword';
 
 const tabs = {AppTwoStepVerificationEmailTab: class {}, AppTwoStepVerificationSetTab: class {}};
 registerHotReloadGuard({tabs} as any);
@@ -119,6 +131,13 @@ describe('two-step verification errors', () => {
     await flush();
 
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
+  });
+
+  it('says that the password typed again is another one', () => {
+    const container = mount(TwoStepVerificationReEnterPassword, {state: {pFlags: {}}, newPassword: 'x'});
+    container.querySelector<HTMLButtonElement>('[data-text="Continue"]')!.click();
+
+    expect(mocks.setError).toHaveBeenCalledExactlyOnceWith('PasswordRecovery.Mismatch');
   });
 
   it('sends the email once when Enter is pressed again while it is being sent', async() => {

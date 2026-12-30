@@ -260,7 +260,8 @@ const NewGroup: Component = () => {
 
     promiseCollector.collect(Promise.all([a, setTitlePromise]));
 
-    focusNewChatField(tab, groupNameInputField.input);
+    // * a name made of the members is only suggested: typing replaces it, as on Android and iOS
+    focusNewChatField(tab, groupNameInputField.input, !title);
   });
 
   onCleanup(() => {

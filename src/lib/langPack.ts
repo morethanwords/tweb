@@ -654,6 +654,8 @@ namespace I18n {
 
           if(a instanceof DocumentFragment) {
             a = a.firstChild as any;
+          } else if(Array.isArray(a)) {
+            a = a[0];
           }
 
           // a string whose link carries its own placeholder ("[x](%1$@)", the macOS packs) or arguments ordered differently from the call (a stored pack from before a reorder) leaves nothing to hang the link on: render the label rather than throwing
@@ -777,6 +779,14 @@ namespace I18n {
     abstract update(options?: Options): void;
   }
 
+  // * a fragment is empty once it is put in, so its nodes are kept for the next language; its text is kept as strings, since
+  // * `normalize` glues the words of this language to the text nodes
+  function keepFragmentNodes(arg: FormatterArgument): FormatterArgument {
+    return arg instanceof DocumentFragment ?
+      Array.from(arg.childNodes, (node) => node.nodeType === Node.TEXT_NODE ? (node as Text).data : node) :
+      arg;
+  }
+
   function isolateUntranslated(element: HTMLElement) {
     const isolate = document.createElement('span');
     isolate.dir = 'ltr';
@@ -875,6 +885,7 @@ namespace I18n {
 
       const property = this.property ?? 'innerHTML';
       if(property === 'innerHTML') {
+        this.args = this.args?.map(keepFragmentNodes);
         this.element.replaceChildren(...format(this.key, false, this.args) as any);
         if(this.args?.length) {
           this.element.normalize();

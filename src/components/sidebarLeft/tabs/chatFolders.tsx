@@ -300,7 +300,8 @@ const ChatFolders: Component = () => {
   };
 
   const onFiltersContainerUpdate = () => {
-    setFoldersHidden(!Object.keys(filtersRendered).length);
+    // * without Premium the row of all chats is hidden, and alone it would leave an empty card
+    setFoldersHidden(!Object.keys(filtersRendered).some((filterId) => rootScope.premium || +filterId !== FOLDER_ID_ALL));
   };
 
   (tab as any)._onOpenAfterTimeout = () => {
@@ -389,6 +390,7 @@ const ChatFolders: Component = () => {
 
     tab.listenerSetter.add(rootScope)('premium_toggle', () => {
       toggleAllChats();
+      onFiltersContainerUpdate();
     });
 
     loadAnimationPromise = p.animationData.then(async(cb) => {
