@@ -7,6 +7,8 @@ import findRichText from '@lib/richTextProcessor/findRichText';
 import {MATH_MARKER_RE, decodeInlineMath} from '@helpers/math/mathMarker';
 import lastItem from '@helpers/array/lastItem';
 import growth from '@/tests/helpers/growth';
+import {MASKS_BEFORE_BOLD} from '@/tests/helpers/markdown';
+import {bold, concat, plain} from '@/tests/helpers/richText';
 
 const tablesOf = (blocks: PageBlock[]) => blocks.filter((b): b is PageBlock.pageBlockTable => b._ === 'pageBlockTable');
 
@@ -72,6 +74,18 @@ describe('inlineMarkdownToRichText: emphasis', () => {
       _: 'textBold',
       text: {_: 'textItalic', text: {_: 'textPlain', text: 'bi'}}
     });
+  });
+
+  test('italic at either edge of bold', () => {
+    const end = bold(concat(plain('a '), {_: 'textItalic', text: plain('b')}));
+    const start = bold(concat({_: 'textItalic', text: plain('a')}, plain(' b')));
+    expect(inlineMarkdownToRichText('**a *b***')).toEqual(end);
+    expect(inlineMarkdownToRichText('***a* b**')).toEqual(start);
+    expect(inlineMarkdownToRichText('**a *b*** and ***a* b**')).toEqual(concat(end, plain(' and '), start));
+  });
+
+  test.each(MASKS_BEFORE_BOLD)('keeps the mask %s before bold text', (mask) => {
+    expect(inlineMarkdownToRichText(mask + '**a**')).toEqual(concat(plain(mask), bold(plain('a'))));
   });
 
   test('___bold + italic___ → bold containing italic', () => {

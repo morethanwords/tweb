@@ -267,11 +267,12 @@ function preprocess(raw: string, refs?: Map<string, string>, footnoteNumbers?: M
   // Must run before single `__X__` so the inserted inner `__` markers stay paired.
   const tripleReplacement = `${SOH}**${SOH}__${SOH}$1${SOH}__${SOH}**${SOH}`;
   s = s.replace(/___([^\n_\x00\x01]+?)___/g, tripleReplacement);
-  s = s.replace(/\*\*\*([^\n*\x00\x01]+?)\*\*\*/g, tripleReplacement);
+  s = s.replace(/\*\*\*(?!\s)([^\n*\x00\x01]+?)(?<!\s)\*\*\*/g, tripleReplacement);
 
   s = s.replace(/__([^\n_\x00\x01]+?)__/g, `${SOH}**$1**${SOH}`);
 
-  s = s.replace(/(?<![*\\\x00\x01])\*(?![\s*\x00\x01])([^\n*\x00\x01]+?)(?<![\s\x00\x01])\*(?![*\x00\x01])/g, `${SOH}__$1__${SOH}`);
+  // At either edge of bold, the other two stars belong to the outer span (`**a *b***`, `***a* b**`).
+  s = s.replace(/(?<![*\\\x00\x01])(\*\*)?\*(?![\s*\x00\x01])([^\n*\x00\x01]+?)(?<![\s\x00\x01])\*(\*\*)?(?![*\x00\x01])/g, `$1${SOH}__$2__${SOH}$3`);
 
   s = s.replace(/(?<![_\\\w\x00\x01])_(?![_\s\x00\x01])([^\n_\x00\x01]+?)(?<![\s\x00\x01])_(?![_\w\x00\x01])/g, `${SOH}__$1__${SOH}`);
 

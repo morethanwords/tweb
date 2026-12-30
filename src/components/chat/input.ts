@@ -1914,6 +1914,9 @@ export default class ChatInput {
     this.btnAutoDeletePeriod = ButtonIcon('auto_delete_circle_clock hide', {ariaLabel: 'AutoDeleteMessages'});
     attachClickEvent(this.btnAutoDeletePeriod, wrapAsyncClickHandler(() => this.openAutoDeletePopup()));
 
+    this.btnSilentPosting = this.createButtonIcon('unmute float hide', {noRipple: true, ariaLabel: 'ChannelSilentBroadcast'});
+    attachClickEvent(this.btnSilentPosting, wrapAsyncClickHandler(() => this.toggleSilentPosting()), {listenerSetter: this.listenerSetter});
+
     this.fileInput = document.createElement('input');
     this.fileInput.type = 'file';
     this.fileInput.multiple = true;
@@ -1924,6 +1927,7 @@ export default class ChatInput {
       this.btnToggleReplyMarkup,
       this.btnSuggestPost,
       this.btnAutoDeletePeriod,
+      this.btnSilentPosting,
       this.btnSendGift,
       this.btnReaction,
       this.btnToggleEmoticons,
@@ -2308,6 +2312,7 @@ export default class ChatInput {
     this.listenerSetter.add(rootScope)('peer_full_update', (peerId) => {
       if(peerId === this.chat?.peerId) {
         this.updateGiftButtonVisibility();
+        this.updateSilentPosting();
         this.updateEphemeralComposer();
         this.profileChangedPeerId = peerId;
         this.profileLayouts.clean();
@@ -2432,6 +2437,7 @@ export default class ChatInput {
     this.listenerSetter.add(rootScope)('dialog_notify_settings', (dialog) => {
       if(this.chat.peerId === dialog.peerId) {
         this.updateChannelMuteButton();
+        this.updateSilentPosting();
       }
     });
 
@@ -3113,6 +3119,8 @@ export default class ChatInput {
       canSendWhenOnline,
       initRepeatPeriod,
       initSilent: this.sendSilent,
+      // * a channel's silent posts go without a sound whatever is picked here
+      canSendSilently: this.btnSilentPosting?.ariaPressed === 'true' ? false : undefined,
       ...silence
     });
   }
@@ -3946,6 +3954,13 @@ export default class ChatInput {
           if(canManageAutoDelete && period) this.btnAutoDeletePeriod.replaceChildren(createAutoDeleteIcon(period));
           this.btnAutoDeletePeriod.classList.toggle('hide', !(canManageAutoDelete && period));
         });
+      }
+
+      if(this.btnSilentPosting) {
+        this.btnSilentPosting.classList.toggle('hide', !isBroadcast || !canSend || (this.chat.type !== ChatType.Chat && this.chat.type !== ChatType.Scheduled));
+        this.setSilentPosting(silentPosting);
+        // it was read before the chat was drawn, and changes since then had no button to show themselves on
+        this.updateSilentPosting();
       }
 
       if(this.btnSendGift) {
@@ -5931,6 +5946,8 @@ export default class ChatInput {
     if(this.btnScheduled) {
       this.btnScheduled.classList.toggle('show', isInputEmpty && this.chat.type !== ChatType.Scheduled && !this.isWelcomeComposer);
     }
+
+    this.btnSilentPosting?.classList.toggle('show', isInputEmpty && !this.editMsgId);
 
     this.updateReplyMarkupToggle(isInputEmpty);
 

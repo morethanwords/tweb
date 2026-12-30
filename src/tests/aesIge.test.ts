@@ -1,6 +1,9 @@
 import {createCipheriv, createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {IGE} from '@cryptography/aes';
+import bytesFromWordss from '@helpers/bytes/bytesFromWordss';
+import bytesToWordss from '@helpers/bytes/bytesToWordss';
 import bytesXor from '@helpers/bytes/bytesXor';
 import aesSync from '@lib/crypto/utils/aesIGE';
 import aesIgeWasm from '@lib/crypto/utils/aesIgeWasm';
@@ -42,6 +45,22 @@ describe('AES-IGE in WebAssembly', () => {
     const encrypted = igeByDefinition(plain, key, iv);
     expect(aesIgeWasm(plain, key, iv, true)).toEqual(encrypted);
     expect(aesIgeWasm(encrypted, key, iv, false)).toEqual(plain);
+  });
+
+  test('the same bytes as the library before it, at any length and offset', () => {
+    const random = createSeededRandom(4);
+    for(let i = 0; i < 100; ++i) {
+      const key = makeBytes(32, i + 100), iv = makeBytes(32, i + 1000);
+      const offset = random(64);
+      const plain = makeBytes(offset + random(300) * 16, i).subarray(offset);
+      const byLibrary = (bytes: Uint8Array, method: 'encrypt' | 'decrypt') => (
+        bytesFromWordss(new IGE(bytesToWordss(key), bytesToWordss(iv))[method](bytesToWordss(bytes)))
+      );
+      const encrypted = igeByDefinition(plain, key, iv);
+      expect(aesIgeWasm(plain, key, iv, true)).toEqual(encrypted);
+      expect(byLibrary(plain, 'encrypt')).toEqual(encrypted);
+      expect(aesIgeWasm(encrypted, key, iv, false)).toEqual(byLibrary(encrypted, 'decrypt'));
+    }
   });
 
   test('neither the key nor the message stays in the memory of the module', async() => {

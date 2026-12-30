@@ -244,6 +244,22 @@ describe('a phone link', () => {
     expect(digits).not.toBe('');
     expect(asks(phone(text, '+' + digits))).toBe(true);
   });
+
+  test('names its menu only when there is one to open: a press on a handler nobody has set throws', () => {
+    const draws = () => {
+      const link = phone('+1 (900) 555-0189', '+19005550189');
+      expect(link.getAttribute('href')).toBe('tel:+19005550189');
+      return [link.getAttribute('onclick'), link.getAttribute('aria-haspopup')];
+    };
+    expect(draws()).toEqual([null, null]);
+
+    vi.stubGlobal('onPhoneClick', () => {});
+    try {
+      expect(draws()).toEqual(['onPhoneClick(this, event)', 'menu']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('a formatted date inside a link', () => {

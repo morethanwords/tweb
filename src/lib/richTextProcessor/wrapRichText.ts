@@ -495,7 +495,8 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           (element as HTMLAnchorElement).href = 'tel:' + target;
           const masked = replaceNonNumber(target) !== replaceNonNumber(fullEntityText) || !isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText);
           askBeforeOpening(element, masked);
-          if(!masked && !options.wrappingDraft) {
+          // a link to call, as before, while nothing handles it: with no menu a press would only throw
+          if(!masked && !options.wrappingDraft && (window as any).onPhoneClick) {
             element.setAttribute('aria-haspopup', 'menu');
             element.setAttribute('aria-expanded', 'false');
             element.setAttribute('onclick', 'onPhoneClick(this, event)');
