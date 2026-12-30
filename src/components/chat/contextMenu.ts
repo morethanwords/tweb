@@ -22,6 +22,7 @@ import {isRichMessageActionTarget} from '@components/chat/bubbles/richMessageTar
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import isSelectionEmpty from '@helpers/dom/isSelectionEmpty';
+import SelectionSaver from '@helpers/selectionSaver';
 import {getWidgetSelectedText} from '@lib/widgetSandbox/selection';
 import {Message, Poll, Chat as MTChat, MessageEntity, MessageMedia, InputStickerSet, StickerSet, Document, Reaction, Photo, SponsoredMessage, TextWithEntities, TodoItem, TodoCompletion, MessageReplyHeader, PollAnswer} from '@layer';
 import showSponsoredPopup from '@components/popups/sponsored';
@@ -1254,6 +1255,8 @@ export default class ChatContextMenu {
       icon: 'copy',
       text: 'Chat.CopySelectedText',
       welcome: true,
+      // Safari clears the selection on mousedown, before Copy and Search can read it on click.
+      options: {cancelMouseDown: true},
       onClick: this.onCopyClick,
       verify: () => (this.isWidgetTextSelected && this.canCopyText()) || canCopySelectedText()
     }, this.copyMediaButton = {
@@ -1273,6 +1276,7 @@ export default class ChatContextMenu {
     }, {
       icon: 'search',
       text: 'Chat.SearchSelected',
+      options: {cancelMouseDown: true},
       onClick: () => {
         const selection = getAppWindow().getSelection();
         if(selection) this.chat.initSearch({query: selection.toString()});
@@ -2167,6 +2171,15 @@ export default class ChatContextMenu {
     }));
     element.id = 'bubble-contextmenu';
     element.classList.add('contextmenu');
+
+    // Safari also clears the selection when the menu takes focus in accessibility mode.
+    if(Modes.a11y && this.isTextSelected && filteredButtons.some(({text}) => text === 'Chat.CopySelectedText')) {
+      const selection = new SelectionSaver();
+      selection.save();
+      this.listenerSetter.add(element)('focusin', () => {
+        if(isSelectionEmpty()) selection.restore();
+      });
+    }
 
     const viewsButton = filteredButtons.find((button) => button.localName === 'views');
     if(viewsButton?.element && viewsButton.textElement) {

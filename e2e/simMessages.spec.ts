@@ -35,6 +35,70 @@ test('the reply bar exposes Cancel only when visible and returns focus to the me
   await expect(chat.locator('.reply-cancel')).not.toBeFocused();
 });
 
+async function checkSelectedTextAction(page: Page, action: string, selected: string, keyboard = false) {
+  const item = page.locator('#bubble-contextmenu.active .btn-menu-item', {hasText: `${action} Selected Text`});
+  await expect(item).toBeVisible();
+  if(!keyboard) expect(await page.evaluate(() => getSelection()?.toString())).toBe(selected);
+
+  const copied = action === 'Copy' ? await page.evaluateHandle(() => {
+    const values: string[] = [];
+    document.addEventListener('copy', (event) => values.push(event.clipboardData!.getData('text/plain')), {once: true});
+    return values;
+  }) : undefined;
+
+  if(keyboard) await item.press('Enter');
+  else await item.click();
+
+  if(copied) {
+    expect(await copied.jsonValue()).toEqual([selected]);
+  } else {
+    await expect(page.locator('.topbar-search-input')).toHaveValue(selected);
+  }
+}
+
+for(const action of ['Copy', 'Search']) {
+  test(`${action} Selected Text uses just the words selected in the message`, async({simWorld}) => {
+    const text = 'The gate is number fourteen today, come early';
+    const selected = 'number fourteen';
+    const world = await simWorld({users: USERS, messages: [{from: 'bob', to: 'me', text}]});
+    const me = await openIn(world, 'Bob');
+    const {left, right, y} = await bubble(me, text).locator('.message').evaluate((element, selected) => {
+      const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!;
+      const start = node.textContent!.indexOf(selected);
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + selected.length);
+      const rect = range.getBoundingClientRect();
+      return {left: rect.left, right: rect.right, y: rect.top + rect.height / 2};
+    }, selected);
+    await me.mouse.move(left + 1, y);
+    await me.mouse.down();
+    await me.mouse.move(right, y, {steps: 10});
+    await me.mouse.up();
+    await me.mouse.click((left + right) / 2, y, {button: 'right'});
+    await checkSelectedTextAction(me, action, selected);
+  });
+
+  test(`${action} Selected Text works with Enter in RTL`, async({simWorld}) => {
+    const selected = 'number fourteen';
+    const prefix = 'The gate is ';
+    const text = prefix + selected + ' today';
+    const world = await simWorld({users: USERS, messages: [{
+      from: 'bob', to: 'me', text,
+      entities: [{_: 'messageEntityBold', offset: prefix.length, length: selected.length}]
+    }]});
+    const me = await world.open('me', {params: '?a11y=1&rtl=1'});
+    await expect(chatRow(me, 'Bob')).toBeVisible({timeout: 90_000});
+    await openChat(me, 'Bob');
+    await expect(me.locator('html')).toHaveAttribute('dir', 'rtl');
+    const part = bubble(me, text).locator('.message strong');
+    await part.selectText();
+    expect(await me.evaluate(() => getSelection()?.toString())).toBe(selected);
+    await part.click({button: 'right'});
+    await checkSelectedTextAction(me, action, selected, true);
+  });
+}
+
 test('a message answered, corrected and deleted for both', async({simWorld}) => {
   const world = await simWorld({users: USERS, messages: [{from: 'bob', to: 'me', text: 'Where?'}, {from: 'me', to: 'bob', text: 'At the staton'}]});
   const [me, bob] = await Promise.all([openIn(world, 'Bob'), openIn(world, 'Me', 'bob')]);
