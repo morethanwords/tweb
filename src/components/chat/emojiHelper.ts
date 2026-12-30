@@ -124,7 +124,8 @@ export default class EmojiHelper extends AutocompleteHelper {
     }
 
     if(!emojis.length) {
-      this.toggle(true);
+      // Sticker suggestions for the same emoji may still be loading or already visible.
+      this.toggle(true, true);
       return;
     }
 

@@ -5,14 +5,18 @@ import ChatInput from '@components/chat/input';
 import {ChatType} from '@components/chat/chatType';
 import AutocompleteHelperController from '@components/chat/autocompleteHelperController';
 import EmojiHelper from '@components/chat/emojiHelper';
+import StickersHelper from '@components/chat/stickersHelper';
 import type {RichMessageInputController} from '@components/richMessageInput';
 import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {setAppSettingsSilent} from '@stores/appSettings';
 import {useChatInputEditorHarness} from '@/tests/helpers/chatInputEditorHarness';
+import deferred from '@/tests/helpers/deferred';
 import pressKey from '@/tests/helpers/pressKey';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
+vi.mock('@helpers/preloadAnimatedEmojiSticker', () => ({default: () => {}}));
+vi.mock('@components/wrappers/sticker', () => ({default: async() => ({})}));
 
 useChatInputEditorHarness();
 
@@ -61,7 +65,7 @@ function composer() {
     editor.focusAtEnd();
     await host.checkAutocomplete();
   };
-  return {panel, editor, input, send, type, helper};
+  return {host, panel, editor, input, send, type, helper};
 }
 
 test.each([
@@ -101,4 +105,43 @@ test.each([
   }
   tile.click();
   expect(editor.getRichValue().value).toBe(move === 'unchanged' ? prefix + ' 🔥' : text);
+});
+
+test.each([
+  ['emoji', 'Escape'],
+  ['stickers', 'typing']
+])('picking 🔥 keeps sticker suggestions when %s arrive first until %s', async(first, dismiss) => {
+  const {host, panel, editor, input, type, helper} = composer();
+  const variants = deferred<{document_id: string[]}>();
+  const stickers = deferred<{id: string}[]>();
+  const getStickersByEmoticon = vi.fn(() => stickers.promise);
+  host.chat.appSettings.stickers.suggest = 'all';
+  host.managers.appStickersManager = {getStickersByEmoticon};
+  host.managers.appEmojiManager.searchCustomEmoji = () => variants.promise;
+  host.emoticonsDropdown.canUseEmoji = (emoji: AppEmoji) => !emoji.docId;
+  host.stickersHelper = new StickersHelper(panel, host.autocompleteHelperController, host.chat, host.managers);
+  helper.addSibling(host.stickersHelper);
+  helper.attachStickersHelper(host.stickersHelper);
+
+  await type(':fire');
+  const tile = await vi.waitUntil(() => panel.querySelector<HTMLElement>('.emoji-helper.forwards .super-emoji'));
+  tile.click();
+  expect(editor.getRichValue().value).toBe('🔥');
+  await host.checkAutocomplete();
+  expect(getStickersByEmoticon).toHaveBeenCalledWith(expect.objectContaining({emoticon: '🔥'}));
+
+  const sticker = () => panel.querySelector('.stickers-helper.forwards [data-doc-id="7"]');
+  const showStickers = async() => {
+    stickers.resolve([{id: '7'}]);
+    await vi.waitFor(() => expect(sticker()).toBeTruthy());
+  };
+  if(first === 'stickers') await showStickers();
+  variants.resolve({document_id: ['123']});
+  await vi.waitFor(() => expect(helper.container.classList.contains('forwards')).toBe(false));
+  if(first === 'emoji') await showStickers();
+  expect(sticker()).toBeTruthy();
+
+  if(dismiss === 'Escape') pressKey(input, 'Escape');
+  else await type('🔥!');
+  expect(sticker()).toBeNull();
 });
