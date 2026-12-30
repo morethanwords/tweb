@@ -468,6 +468,13 @@ describe('DialogsContextMenu on a private chat row', () => {
     expect(mocks.blockUserWithConfirmation).toHaveBeenCalledWith({peerId: userPeerId});
   });
 
+  it('calls a bot a bot', async() => {
+    mocks.peers.set(+userPeerId, {_: 'user', id: userId, pFlags: {bot: true}});
+    const buttons = await openMenu(makeRow({peerId: userPeerId}));
+    expect(texts(buttons)).toContain('BotStop');
+    expect(texts(buttons)).not.toContain('BlockUser');
+  });
+
   it('unblocks someone already blocked', async() => {
     mocks.isUserKnownBlocked.mockResolvedValue(true);
     const buttons = await openMenu(makeRow({peerId: userPeerId}));

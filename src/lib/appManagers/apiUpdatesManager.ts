@@ -934,7 +934,8 @@ class ApiUpdatesManager {
           fwdHeader.from_id && !hasPeer(fwdHeader.from_id) && (reason = 'fwdAuthor') ||
           toPeerId.isUser() && !this.appUsersManager.hasUser(toPeerId) && (reason = 'toPeer User') ||
           toPeerId.isAnyChat() && !this.appChatsManager.hasChat(toPeerId.toChatId()) && (reason = 'toPeer Chat') ||
-          message.via_bot_id && !this.appUsersManager.hasUser(message.via_bot_id, true) && (reason = 'viaBot')) {
+          message.via_bot_id && !this.appUsersManager.hasUser(message.via_bot_id, true) && (reason = 'viaBot') ||
+          message.entities?.some((entity) => entity._ === 'messageEntityMentionName' && !this.appUsersManager.hasUser(entity.user_id, true)) && (reason = 'mention')) {
         log.warn('not enough data for message update', toPeerId, reason, message);
         if(channelId && this.appChatsManager.hasChat(channelId)) {
           this.getChannelDifference(channelId);

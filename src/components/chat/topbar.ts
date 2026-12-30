@@ -727,18 +727,18 @@ export default class ChatTopbar {
 
         return isPeerTranslationHidden(await this.managers.appProfileManager.getCachedProfileByPeerId(this.peerId));
       }
-    }, {
+    }, ...(['BlockUser', 'BotStop'] as const).map((text): ButtonMenuItemOptionsVerifiable => ({
       icon: 'lock',
-      text: 'BlockUser',
+      text,
       onClick: () => {
         this.blockUser();
       },
       verify: async() => {
-        if(!this.peerId.isUser()) return false;
+        if(!this.peerId.isUser() || !!this.chat.isBot !== (text === 'BotStop')) return false;
         const userFull = await this.managers.appProfileManager.getCachedFullUser(this.peerId.toUserId());
         return this.peerId !== rootScope.myId && userFull && !userFull.pFlags?.blocked;
       }
-    }, {
+    })), {
       icon: 'lockoff',
       text: 'Unblock',
       onClick: () => unblockUser(this.peerId),

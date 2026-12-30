@@ -380,6 +380,28 @@ test('saves an effect chosen while the reply of a received draft is read', async
   expect(syncDraft.mock.calls[0][0].localDraft!.effect).toBe('42');
 });
 
+test('counts the page of a received draft\'s link as received, though it comes after the text', async() => {
+  const {host, editor, flush, fromElsewhere, syncDraft} = setup();
+  const url = 'https://telegram.org/';
+  const entities: MessageEntity[] = [{_: 'messageEntityUrl', offset: 0, length: url.length}];
+  const page = deferredPromise<any>();
+  host.chat.canSend = async() => true;
+  host.managers.appWebPagesManager = {getWebPage: () => page};
+  host.setTopInfo = host.setCurrentHover = vi.fn();
+  host.onMessageInput = () => host.processWebPage(host.processingDraftMessage ? url : '', entities);
+  await fromElsewhere({_: 'draftMessage', date: 0, pFlags: {}, message: url, entities});
+  flush();
+  page.resolve({_: 'webPage', id: '1', pFlags: {}, url});
+  await pause(0);
+  expect(host.willSendWebPage).toMatchObject({url});
+  host.saveDraft();
+  expect(syncDraft).not.toHaveBeenCalled();
+
+  // sent or erased on another device
+  await host.setDraft(undefined, true);
+  expect(editor.isEmpty()).toBe(true);
+});
+
 test('a clear that comes while the reply of a received draft is read leaves no text behind', async() => {
   const {host, editor, flush} = setup();
   const asked = deferredPromise<void>(), read = deferredPromise<void>();

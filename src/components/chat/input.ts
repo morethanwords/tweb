@@ -5086,6 +5086,7 @@ export default class ChatInput {
       return;
     }
 
+    const isOfDraft = !!this.processingDraftMessage;
     const promise = this.getWebPagePromise = Promise.all([
       previewText && !oldWebPage ?
         this.managers.appWebPagesManager.getWebPagePreview(previewText).then((media) => media?.webpage, () => undefined) :
@@ -5125,6 +5126,12 @@ export default class ChatInput {
             largeMedia: mediaFlags.force_large_media
           } : {})
         };
+
+        // * the page of a received draft comes after its text: it is no change of the user's, or the untouched draft
+        // * would be saved back over its sending or erasing on another device
+        const applied = isOfDraft ? this.appliedInputDraft?.value : undefined;
+        const current = applied && this.getCurrentInputAsDraft();
+        if(current && deepEqual(current, applied, ['date', 'media'])) this.appliedInputDraft = {value: current};
       } else if(this.willSendWebPage) {
         this.dropWebPagePreview();
       }

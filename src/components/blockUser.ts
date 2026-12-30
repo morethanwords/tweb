@@ -46,13 +46,14 @@ export default async function blockUserWithConfirmation(options: {
   ];
   const shown = checkboxes.filter((checkbox): checkbox is PopupPeerCheckboxOptions => !!checkbox);
 
+  const blockLangKey = await managers.appPeersManager.isBot(peerId) ? 'BotStop' : 'BlockUser';
   const checked = await confirmationPopup({
     peerId,
-    titleLangKey: 'BlockUser',
+    titleLangKey: blockLangKey,
     descriptionLangKey: 'AreYouSureBlockContact2',
     descriptionLangArgs: [new PeerTitle({peerId}).element],
     button: {
-      langKey: 'BlockUser',
+      langKey: blockLangKey,
       isDanger: true
     },
     checkboxes: shown

@@ -451,14 +451,14 @@ export default class DialogsContextMenu {
       communityChat: 'only',
       onClick: this.onRemoveFromCommunityClick,
       verify: () => this.canRemoveFromCommunity
-    }, {
-      icon: 'lock',
-      text: 'BlockUser',
+    }, ...(['BlockUser', 'BotStop'] as const).map((text) => ({
+      icon: 'lock' as const,
+      text,
       onClick: () => {
         if(this.peerId) blockUserWithConfirmation({peerId: this.peerId});
       },
-      verify: () => this.verifyBlock(false)
-    }, {
+      verify: () => this.verifyBlock(false, text === 'BotStop')
+    })), {
       icon: 'lockoff',
       text: 'Unblock',
       onClick: () => {
@@ -691,7 +691,7 @@ export default class DialogsContextMenu {
    * is blocked is known from their full profile, a block update or the blocked list: one not known yet reads as not
    * blocked, as in tdesktop (the menu waits for no request), and the manager looks them up for the next opening.
    */
-  private verifyBlock = async(blocked: boolean) => {
+  private verifyBlock = async(blocked: boolean, isBot?: boolean) => {
     const {peerId, dialog} = this;
     if(
       !peerId ||
@@ -707,7 +707,7 @@ export default class DialogsContextMenu {
     }
 
     const user = apiManagerProxy.getUser(peerId.toUserId());
-    if(!user || user.pFlags.contact || user.pFlags.deleted) {
+    if(!user || user.pFlags.contact || user.pFlags.deleted || (isBot !== undefined && !!user.pFlags.bot !== isBot)) {
       return false;
     }
 

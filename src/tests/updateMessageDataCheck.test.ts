@@ -1,5 +1,6 @@
 import createUpdatesManager, {newChannelMessageUpdate, newMessageUpdate, push} from '@/tests/helpers/updatesManager';
-import {Message, Peer, Update} from '@layer';
+import outputPeer from '@/tests/helpers/outputPeer';
+import {Message, Peer, Update, Updates} from '@layer';
 
 const groupId = 50 as ChatId;
 const otherChannelId = 60 as ChatId;
@@ -93,6 +94,20 @@ describe('a message naming a peer the client does not know waits for a differenc
     chats.delete(otherChannelId);
 
     push(manager, forwardedFrom({_: 'peerChannel', channel_id: otherChannelId}));
+
+    expect(saved).toEqual([]);
+    expect(getDifference).toHaveBeenCalled();
+  });
+
+  // a private text comes short, with nobody it mentions
+  test('a mention of an unknown user without a username', () => {
+    const {manager, saved, getDifference} = setup();
+    manager.appPeersManager.getOutputPeer = outputPeer;
+
+    manager.processUpdateMessage({
+      _: 'updateShortMessage', pFlags: {}, id: 5, user_id: userId, message: 'ask Zoe', pts: 2, pts_count: 1, date: 2,
+      entities: [{_: 'messageEntityMentionName', offset: 4, length: 3, user_id: 8}]
+    } as Updates.updateShortMessage);
 
     expect(saved).toEqual([]);
     expect(getDifference).toHaveBeenCalled();
