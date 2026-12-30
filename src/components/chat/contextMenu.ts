@@ -58,6 +58,7 @@ import getMediaFromMessage, {getDocumentFromMessage} from '@appManagers/utils/me
 import isMessageRestricted from '@appManagers/utils/messages/isMessageRestricted';
 import canSaveMessageMedia, {hasMessageFile} from '@appManagers/utils/messages/canSaveMessageMedia';
 import {addToProfileMusic, getSavedMusicDocument, removeFromProfileMusic} from '@components/savedMusicActions';
+import {getRingtoneDocument, saveRingtone} from '@components/ringtoneActions';
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
 import getShownAlbum from '@appManagers/utils/messages/getShownAlbum';
 import confirmationPopup, {PopupConfirmationOptions} from '@components/confirmationPopup';
@@ -1494,6 +1495,14 @@ export default class ChatContextMenu {
       },
       verify: () => this.verifySavedMusic(true)
     }, {
+      icon: 'unmute',
+      text: 'Ringtones.SaveForNotifications',
+      onClick: () => {
+        const docId = this.getRingtoneDocId();
+        if(docId) saveRingtone(this.managers, docId);
+      },
+      verify: () => this.verifySaveRingtone()
+    }, {
       icon: 'checkretract',
       text: 'Chat.Poll.Unvote',
       onClick: this.onRetractVote,
@@ -2075,6 +2084,15 @@ export default class ChatContextMenu {
       this.message,
       this.contentNoForwards
     )?.id;
+  }
+
+  private getRingtoneDocId() {
+    return this.isWithheld() ? undefined : getRingtoneDocument(this.message, this.contentNoForwards)?.id;
+  }
+
+  private async verifySaveRingtone() {
+    const docId = this.getRingtoneDocId();
+    return !!docId && !useIsFrozen() && await this.managers.appRingtonesManager.canSaveRingtone(docId);
   }
 
   private async verifySavedMusic(inProfile: boolean) {
