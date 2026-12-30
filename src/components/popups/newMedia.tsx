@@ -814,7 +814,7 @@ export default function showNewMediaPopup(
 
     if(chat.type !== ChatType.Scheduled && !isEditing()) {
       createRoot((dispose) => {
-        chat.destroyMiddlewareHelper.onDestroy(dispose);
+        context.middlewareHelper.onDestroy(dispose);
         const [effect, setEffect] = createSignal<DocId | undefined>(wasDraft?.effect);
         effectAccessor = effect;
         setEffectAccessor = setEffect;
