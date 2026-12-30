@@ -614,6 +614,7 @@ export const STATE_INIT: State = {
   contactsListCachedTime: 0,
   updates: {},
   filtersArr: [],
+  filtersTagsEnabled: undefined,
   maxSeenMsgId: 0,
   stateCreatedTime: Date.now(),
   recentEmoji: [],

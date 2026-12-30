@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {AUTH_KEY, SIGNED_IN, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
+import {AUTH_KEY, SIGNED_IN, storage, states, common, harness, load, resetLoadState, signInTwoAccounts} from '@/tests/helpers/loadStateHarness';
 import {SETTINGS_INIT} from '@config/state';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 
@@ -58,6 +58,16 @@ test('a stored value whose default is unset is kept: the birthdays hidden for th
   const loaded = await load();
 
   expect(loaded[1].state.birthdayContactsDismissedDayKey).toBe('2026-11-24');
+});
+
+test.each([true, false])('loading account state restores the saved folder tag setting (%s)', async(enabled) => {
+  signInTwoAccounts();
+  states[1].filtersTagsEnabled = enabled;
+
+  const loaded = await load();
+
+  expect(loaded[1].state.filtersTagsEnabled).toBe(enabled);
+  expect(loaded[2].state.filtersTagsEnabled).toBeUndefined();
 });
 
 test('a stored setting whose default is null is kept', async() => {
