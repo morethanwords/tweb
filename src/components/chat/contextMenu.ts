@@ -488,7 +488,7 @@ export default class ChatContextMenu {
     chat.sendReaction(quickReaction);
   }
 
-  public onContextMenu = (e: MouseEvent | Touch | TouchEvent) => {
+  public onContextMenu = (e: MouseEvent | Touch | TouchEvent, link?: HTMLAnchorElement) => {
     if(this.chat.type === ChatType.Static) return;
 
     let bubble: HTMLElement | null | undefined, contentWrapper: HTMLElement | undefined, avatar: HTMLElement | undefined;
@@ -512,6 +512,9 @@ export default class ChatContextMenu {
 
     let mid = avatar ? 0 : +(bubble?.dataset.mid ?? NaN);
     if(!mid && mid !== 0) {
+      return;
+    }
+    if(link && (mid < 0 || this.chat.type === ChatType.Logs)) {
       return;
     }
 
@@ -572,7 +575,7 @@ export default class ChatContextMenu {
       this.isSelectable = !!(bubble && this.chat.selection.canSelectBubble(bubble));
       const messagePeerId = this.messagePeerId = bubble?.dataset.peerId ? bubble.dataset.peerId.toPeerId() : undefined;
       const peerId = this.peerId = messagePeerId ?? this.chat.peerId;
-      const target = this.target = e.target as HTMLElement;
+      const target = this.target = link || e.target as HTMLElement;
       this.isWidgetTextSelected = !!(bubble && getWidgetSelectedText(bubble));
       this.isTextSelected = !this.isWidgetTextSelected && !isSelectionEmpty();
       this.isAnchorTarget = target.tagName === 'A' && (
@@ -748,6 +751,7 @@ export default class ChatContextMenu {
     };
 
     openMenu().catch(ignoreCancelled);
+    return true;
   };
 
   private async openReactionContextMenu(

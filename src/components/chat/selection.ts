@@ -22,6 +22,8 @@ import blurActiveElement from '@helpers/dom/blurActiveElement';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {getAppWindow} from '@helpers/appWindow';
 import cancelSelection from '@helpers/dom/cancelSelection';
+import {isUnderHiddenSpoiler} from '@helpers/dom/linkPress';
+import {RICH_BUTTON_LINK_CLASS} from '@components/wrappers/urlButtonAnchor';
 import getSelectedText from '@helpers/dom/getSelectedText';
 import replaceContent from '@helpers/dom/replaceContent';
 import type AppSearchSuper from '@components/appSearchSuper';
@@ -92,7 +94,7 @@ export class AppSelection extends EventListenerBase<{
   protected managers: ReadingManagers;
   protected dragThreshold = 0;
 
-  protected onTouchLongPress: () => void;
+  protected onTouchLongPress: (event?: TouchEvent | MouseEvent) => boolean;
 
   constructor(options: {
     managers: ReadingManagers,
@@ -138,7 +140,7 @@ export class AppSelection extends EventListenerBase<{
       attachContextMenuListener({
         element: listenElement,
         callback: (e) => {
-          if(this.holdOn(e.target as HTMLElement)) cancelEvent(e as any);
+          if(this.holdOn(e.target as HTMLElement, e)) cancelEvent(e);
         },
         listenerSetter
       });
@@ -165,12 +167,10 @@ export class AppSelection extends EventListenerBase<{
   }
 
   /**
-   * A finger held on `target` — the touch screen's long press, or one a widget's renderer gave the bubble at the
-   * shared gesture policy's moment: the selection starts with its message, or toggles it. The finger is still down.
-   * Returns what ends the hold (none: it selects nothing), for a press let go where this document does not see it (in a
-   * widget's frame); one it sees ends it by itself.
+   * A widget can pass the hold to the bubble without a DOM event. It needs the release callback too:
+   * this document sees the end of an ordinary touch, but not a finger lifted inside the widget's frame.
    */
-  public holdOn(target: HTMLElement): (() => void) | undefined {
+  public holdOn(target: HTMLElement, event?: TouchEvent | MouseEvent): (() => void) | undefined {
     const listenElement = this.listenElement;
     if(
       !listenElement ||
@@ -178,8 +178,6 @@ export class AppSelection extends EventListenerBase<{
       target.closest('reaction-element') ||
       (this.verifyTouchLongPress && !this.verifyTouchLongPress(target))
     ) return;
-
-    this.onTouchLongPress?.();
 
     // * these two lines will fix instant text selection on iOS Safari
     const doc = listenElement.ownerDocument;
@@ -207,6 +205,8 @@ export class AppSelection extends EventListenerBase<{
     }
 
     cancelSelection();
+    // A link menu needs the same touchend cancellation as selection, even while the menu is still opening.
+    if(this.onTouchLongPress?.(event)) return release;
     const element = this.getElementFromTarget(target);
     if(element) {
       this.toggleByElement?.(element);
@@ -925,9 +925,15 @@ export default class ChatSelection extends AppSelection {
       targetLookupClassName: 'bubble',
       lookupBetweenParentClassName: 'bubbles-inner',
       lookupBetweenElementsQuery: '.bubble:not(.is-multiple-documents), .grouped-item',
-      onTouchLongPress: () => {
-        const {replySwipeHandler} = this.chat.bubbles;
-        replySwipeHandler?.reset();
+      onTouchLongPress: (event) => {
+        this.chat.bubbles.replySwipeHandler?.reset();
+        if(!event) return false;
+
+        const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href]:is(.anchor-url, .mention, .anchor-hashtag, [href^="mailto:"])');
+        if(!link || link.classList.contains(RICH_BUTTON_LINK_CLASS) ||
+          link.closest('[data-hidden-links]') || isUnderHiddenSpoiler(link)) return false;
+
+        return this.chat.contextMenu.onContextMenu(event, link) === true;
       }
     });
   }
