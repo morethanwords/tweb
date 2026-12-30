@@ -4525,9 +4525,9 @@ export default class ChatBubbles {
         const {peerId, mid} = splitFullMid(savedFrom);
         this.chat.appImManager.setInnerPeer({
           ...additionalSetPeerProps,
-          peerId: peerId.toPeerId(),
-          lastMsgId: +mid,
-          monoforumThreadId: this.chat.type === ChatType.Pinned ? this.chat.monoforumThreadId : undefined
+          // * the chat the pinned list is of, and the message's own: they differ for a pin of the group it was before
+          ...(this.chat.type === ChatType.Pinned ? {...getChatTarget(this.chat), lastMsgPeerId: peerId} : {peerId}),
+          lastMsgId: mid
         });
         return;
       } else if(target.classList.contains('forward')) {

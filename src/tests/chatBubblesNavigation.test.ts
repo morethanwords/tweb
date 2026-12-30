@@ -2193,3 +2193,29 @@ describe('what is taken for the first screen', () => {
     expect(getOnScreen(posts, [5, 4, 3, 2, 1])).toEqual([5, 4, 3]);
   });
 });
+
+test('the arrow of a pinned message opens its own chat or topic, at a message of the group it was before too', async() => {
+  const peerId = (100 as ChatId).toPeerId(true);
+  const oldGroup = (50 as ChatId).toPeerId(true);
+  const setInnerPeer = vi.fn();
+  const bubbles = constructChatBubbles(ChatBubbles, {
+    type: ChatType.Pinned,
+    peerId,
+    threadId: 7,
+    container: document.createElement('div'),
+    log: makeChatLogMock(),
+    isPreview: false,
+    selection: {isSelecting: false},
+    getMessage: (): undefined => undefined,
+    appImManager: {getStackFromElement: noop, setInnerPeer, clickIfSponsoredMessage: noop}
+  });
+  for(const from of [peerId, oldGroup]) {
+    const bubble = makeMessageBubble(peerId, 37);
+    bubble.dataset.savedFrom = makeFullMid(from, 37);
+    const arrow = document.createElement('div');
+    arrow.className = 'goto-original';
+    bubble.append(arrow);
+    await bubbles.onBubblesClick({target: arrow, preventDefault: noop, stopPropagation: noop} as any);
+    expect(setInnerPeer).toHaveBeenLastCalledWith(expect.objectContaining({peerId, threadId: 7, lastMsgId: 37, lastMsgPeerId: from}));
+  }
+});
