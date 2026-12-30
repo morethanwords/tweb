@@ -103,7 +103,8 @@ export default function showPeerPopup(className: string, options: PopupPeerOptio
 
     const Buttons = (props: {buttons: PopupPeerButton[]}) => {
       const {buttons} = props;
-      const confirmButton = buttons.length === 2 ? buttons.find((button) => !button.isCancel) : undefined;
+      const confirmButton = buttons.length === 1 ? buttons[0] :
+        buttons.length === 2 ? buttons.find((button) => !button.isCancel) : undefined;
       const inputButton = inputField && buttons.find((button) => !button.isCancel);
 
       const renderButton = (button: PopupPeerButton) => {
