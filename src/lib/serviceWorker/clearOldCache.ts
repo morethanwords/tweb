@@ -25,7 +25,7 @@ type CollectedResponse = {
 };
 
 async function clearOldCacheInWatchedStorages({onStorageError}: ClearOldCacheInWatchedStoragesArgs) {
-  const settings = await commonStateStorage.get('settings');
+  const settings = await commonStateStorage.get('settings', false);
   const cacheTTLSeconds = settings?.cacheTTL;
 
   if(typeof cacheTTLSeconds !== 'number' || !cacheTTLSeconds) return;
