@@ -43,7 +43,10 @@ import toastError from '@components/toastError';
 import noop from '@helpers/noop';
 import clearHistoryWithConfirmation from '@components/clearHistory';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
-import blockUserWithConfirmation, {unblockUser} from '@components/blockUser';
+import blockUserWithConfirmation from '@components/blockUser';
+import blockUserMenu from '@components/blockUserMenu';
+import isNonSupportBot from '@appManagers/utils/bots/isNonSupportBot';
+import canSendToUser from '@appManagers/utils/users/canSendToUser';
 import shareContact, {canShareContact} from '@components/shareContact';
 import addContact from '@components/addContact';
 import openTabOf from '@components/openTabOf';
@@ -727,26 +730,14 @@ export default class ChatTopbar {
 
         return isPeerTranslationHidden(await this.managers.appProfileManager.getCachedProfileByPeerId(this.peerId));
       }
-    }, ...(['BlockUser', 'BotStop'] as const).map((text): ButtonMenuItemOptionsVerifiable => ({
-      icon: 'lock',
-      text,
-      onClick: () => {
-        this.blockUser();
-      },
-      verify: async() => {
-        if(!this.peerId.isUser() || !!this.chat.isBot !== (text === 'BotStop')) return false;
-        const userFull = await this.managers.appProfileManager.getCachedFullUser(this.peerId.toUserId());
-        return this.peerId !== rootScope.myId && userFull && !userFull.pFlags?.blocked;
-      }
-    })), {
-      icon: 'lockoff',
-      text: 'Unblock',
-      onClick: () => unblockUser(this.peerId),
-      verify: async() => {
-        const userFull = await this.managers.appProfileManager.getCachedFullUser(this.peerId.toUserId());
-        return !!userFull?.pFlags?.blocked;
-      }
-    }, {
+    }, ...blockUserMenu(() => this.peerId, async(blocked, bot) => {
+      const peerId = this.peerId;
+      const user = this.chat.peer as User.user;
+      if(!peerId.isUser() || peerId === rootScope.myId || isNonSupportBot(user) !== bot) return false;
+      if(bot && !canSendToUser(user)) return false;
+      const full = await this.managers.appProfileManager.getCachedFullUser(peerId.toUserId());
+      return !!full && !!full.pFlags.blocked === blocked;
+    }, () => this.managers), {
       icon: 'sharingoff',
       text: 'DisableSharing',
       onClick: () => {

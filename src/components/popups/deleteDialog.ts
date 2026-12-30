@@ -1,5 +1,6 @@
 import type {PeerType} from '@appManagers/appPeersManager';
 import isNonSupportBot from '@appManagers/utils/bots/isNonSupportBot';
+import canSendToUser from '@appManagers/utils/users/canSendToUser';
 import {FormatterArguments, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
@@ -7,6 +8,7 @@ import showPeerPopup, {PopupPeerButtonCallbackCheckboxes, PopupPeerOptions} from
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import type {AppManagers} from '@lib/managers';
 import showLeaveAsCreatorPopup from '@components/popups/leaveAsCreator';
+import {toggleBotBlocked} from '@components/blockUserMenu';
 
 /**
  * Leaves a group or a channel, and with `flush` clears what is left of it here as well: a basic
@@ -65,7 +67,8 @@ export default async function showDeleteDialogPopup(
     } else if(threadId) {
       promise = managers.appMessagesManager.flushHistory({peerId, justClear: false, revoke: true, threadOrSavedId: threadId});
     } else if(peerId.isUser()) {
-      promise = managers.appMessagesManager.flushHistory({peerId, justClear: false, revoke: checkboxes ? !!checked?.size : undefined});
+      promise = managers.appMessagesManager.flushHistory({peerId, justClear: false, revoke: checkboxes ? !!checked?.has('DeleteMessagesOptionAlso') : undefined});
+      if(checked?.has('lng_profile_block_bot')) toggleBotBlocked(peerId, true, managers);
     } else {
       if(checked?.size) {
         promise = managers.appChatsManager.delete(peerId.toChatId());
@@ -149,7 +152,11 @@ export default async function showDeleteDialogPopup(
       }];
 
       const user = await managers.appUsersManager.getUser(peerId.toUserId());
-      if(isNonSupportBot(user) || user.pFlags.deleted) break;
+      if(user.pFlags.deleted) break;
+      if(isNonSupportBot(user)) {
+        if(canSendToUser(user)) checkboxes = [{text: 'lng_profile_block_bot'}];
+        break;
+      }
 
       checkboxes = [{
         text: 'DeleteMessagesOptionAlso',

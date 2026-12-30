@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   getDeleteButtonText: vi.fn(),
   blockUserWithConfirmation: vi.fn(),
   unblockUser: vi.fn(),
+  toggleBlock: vi.fn(),
+  startBot: vi.fn(),
   isUserKnownBlocked: vi.fn(),
   moveDialogsToFolder: vi.fn()
 }));
@@ -66,6 +68,7 @@ vi.mock('@lib/rootScope', () => ({
 }));
 
 vi.mock('@stores/appState', () => ({
+  useIsFrozen: () => false,
   useAppState: () => [{savedAsForum: false}]
 }));
 
@@ -123,6 +126,7 @@ const [, setHasFolders] = useHasFolders();
 
 const managers = {
   appUsersManager: {
+    toggleBlock: mocks.toggleBlock,
     pushRecentSearch: vi.fn(),
     removeRecentSearch: vi.fn()
   },
@@ -137,6 +141,7 @@ const managers = {
     getChat: async(id: ChatId) => mocks.chats.get(+id)
   },
   appMessagesManager: {
+    startBot: mocks.startBot,
     toggleDialogPin: vi.fn().mockResolvedValue(undefined),
     getDialogOnly: async(id: PeerId) => mocks.dialogs.get(+id),
     isDialogUnread: mocks.isDialogUnread
@@ -468,11 +473,19 @@ describe('DialogsContextMenu on a private chat row', () => {
     expect(mocks.blockUserWithConfirmation).toHaveBeenCalledWith({peerId: userPeerId});
   });
 
-  it('calls a bot a bot', async() => {
+  it.each([
+    [false, 'lng_profile_block_bot'],
+    [true, 'BotRestart']
+  ] as const)('offers the bot action for blocked=%s', async(blocked, action) => {
     mocks.peers.set(+userPeerId, {_: 'user', id: userId, pFlags: {bot: true}});
+    mocks.isUserKnownBlocked.mockResolvedValue(blocked);
     const buttons = await openMenu(makeRow({peerId: userPeerId}));
-    expect(texts(buttons)).toContain('BotStop');
-    expect(texts(buttons)).not.toContain('BlockUser');
+    expect(texts(buttons).filter((text) => ['lng_profile_block_bot', 'BotRestart', 'BlockUser', 'Unblock'].includes(text))).toEqual([action]);
+    await buttons.find((button) => button.text === action).onClick();
+    if(blocked) expect(mocks.startBot).toHaveBeenCalledWith(userId);
+    else expect(mocks.toggleBlock).toHaveBeenCalledWith(userPeerId, true);
+    expect(mocks.blockUserWithConfirmation).not.toHaveBeenCalled();
+    expect(mocks.unblockUser).not.toHaveBeenCalled();
   });
 
   it('unblocks someone already blocked', async() => {

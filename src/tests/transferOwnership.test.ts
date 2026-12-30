@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@lib/langPack', async() => ({default: {}, i18n: (await import('@/tests/mocks/langPack')).i18nKey}));
+vi.mock('@components/blockUserMenu', () => ({toggleBotBlocked: () => {}}));
 vi.mock('@components/popups/peer', () => ({
   default: (_className: string, options: any) => {
     mocks.popups.push({options, closed: false});

@@ -5,6 +5,7 @@ import '@/tests/mocks/appImManagerUi';
 import {mobileEnv} from '@/tests/mocks/userAgent';
 import '@helpers/peerIdPolyfill';
 import lang from '@/lang';
+import {VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 import contextMenuController from '@helpers/contextMenuController';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
@@ -99,6 +100,16 @@ describe('a link in the description, its site not among the known ones,', () => 
     expect(title.textContent).toBe('See https://example.com/about');
     expect(!!title.querySelector('a[href="https://example.com/about"]')).toBe(isLink);
   });
+});
+
+test.each([
+  [8, false, 'lng_profile_block_bot'],
+  [8, true, 'BotRestart'],
+  [VERIFICATION_CODES_BOT_ID, false, undefined]
+] as const)('profile action for bot %s, blocked=%s', (id, blocked, label) => {
+  using _section = vi.spyOn(PeerProfile, 'MainSection').mockImplementation(PeerProfile.ContactActions);
+  const title = renderProfile({_: 'user', id, pFlags: {bot: true}}, {pFlags: {blocked}});
+  expect(title?.textContent).toBe(label);
 });
 
 test('a skipped story gets a profile preview only once its photo arrives', async() => {

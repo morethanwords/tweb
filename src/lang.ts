@@ -2872,6 +2872,7 @@ const lang = {
   'BotStart': 'START',
   'BotUnblock': 'RESTART',
   'BotStop': 'Block bot',
+  'lng_profile_block_bot': 'Stop and block bot',
   'BotRestart': 'Restart bot',
   'ShareYouPhoneNumberTitle': 'Share your phone number?',
   'ShareYouLocationTitle': 'Share your location?',

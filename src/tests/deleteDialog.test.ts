@@ -2,25 +2,32 @@ import '@helpers/peerIdPolyfill';
 import {AppPeersManager} from '@appManagers/appPeersManager';
 import showDeleteDialogPopup from '@components/popups/deleteDialog';
 import type {PopupPeerOptions} from '@components/popups/peer';
+import {VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
+import type {LangPackKey} from '@lib/langPack';
+import type {User} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   managers: {},
+  toggleBotBlocked: vi.fn(),
   showPopup: vi.fn<(name: string, options: PopupPeerOptions) => void>()
 }));
 
 vi.mock('@lib/rootScope', () => ({default: {myId: 1, managers: mocks.managers}}));
 vi.mock('@components/popups/peer', () => ({default: mocks.showPopup}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: async() => 'Sam'}));
+vi.mock('@components/blockUserMenu', () => ({toggleBotBlocked: mocks.toggleBotBlocked}));
 vi.mock('@components/popups/leaveAsCreator', () => ({default: vi.fn()}));
 vi.mock('@lib/mainWorker/mainMessagePort', () => ({default: {}}));
 
+beforeEach(() => mocks.toggleBotBlocked.mockClear());
+
 test.each([
-  ['a bot', {bot: true}, false],
-  ['a support bot', {bot: true, support: true}, true],
-  ['a deleted account', {deleted: true}, false],
-  ['a person', {}, true]
-] as const)('deleting a chat with %s', async(_, pFlags, canRevoke) => {
-  const peerId = 42;
+  ['a bot', {bot: true}, 'lng_profile_block_bot'],
+  ['a service bot nobody writes to', {bot: true}, undefined, VERIFICATION_CODES_BOT_ID],
+  ['a support bot', {bot: true, support: true}, 'DeleteMessagesOptionAlso'],
+  ['a deleted account', {deleted: true}, undefined],
+  ['a person', {}, 'DeleteMessagesOptionAlso']
+] as [string, User.user['pFlags'], LangPackKey | undefined, number?][])('deleting a chat with %s', async(_, pFlags, checkbox, peerId = 42) => {
   const user = {_: 'user', id: peerId, pFlags};
   const appUsersManager = {userId: 1, getUser: async() => user, isBotforum: () => false};
   const appPeersManager = Object.assign(Object.create(AppPeersManager.prototype), {appUsersManager});
@@ -31,10 +38,15 @@ test.each([
   const options = mocks.showPopup.mock.lastCall![1];
   expect(options.titleLangKey).toBe('DeleteChatUser');
   expect(options.descriptionLangKey).toBe('DeleteChat.HistoryWithUser');
-  expect(options.checkboxes?.map(({text}) => text) ?? []).toEqual(canRevoke ? ['DeleteMessagesOptionAlso'] : []);
+  expect(options.checkboxes?.map(({text}) => text) ?? []).toEqual(checkbox ? [checkbox] : []);
 
-  options.buttons![0].callback!({} as MouseEvent, canRevoke ? new Set(['DeleteMessagesOptionAlso']) : undefined);
-  expect(flushHistory).toHaveBeenCalledWith({peerId, justClear: false, revoke: canRevoke || undefined});
+  options.buttons![0].callback!({} as MouseEvent, checkbox && new Set([checkbox]));
+  expect(flushHistory).toHaveBeenCalledWith({peerId, justClear: false, revoke: checkbox && checkbox === 'DeleteMessagesOptionAlso'});
+  if(checkbox === 'lng_profile_block_bot') {
+    expect(mocks.toggleBotBlocked).toHaveBeenCalledExactlyOnceWith(peerId, true, expect.anything());
+    options.buttons![0].callback!({} as MouseEvent, new Set());
+  }
+  expect(mocks.toggleBotBlocked).toHaveBeenCalledTimes(checkbox === 'lng_profile_block_bot' ? 1 : 0);
 });
 
 test.each([

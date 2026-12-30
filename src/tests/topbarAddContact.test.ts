@@ -29,3 +29,21 @@ it('offers Add Contact for a stranger but not for myself in Saved Messages', asy
     rootScope.myId = previous;
   }
 });
+
+it.each([
+  [false, 'lng_profile_block_bot'],
+  [true, 'BotRestart']
+] as const)('shows the bot menu action for blocked=%s', async(blocked, action) => {
+  const chat = {peerId: (2 as UserId).toPeerId(), type: ChatType.Chat, isBot: true, peer: {_: 'user', id: 2, pFlags: {bot: true}}};
+  const managers = {appProfileManager: {getCachedFullUser: async() => ({pFlags: {blocked}})}};
+  const bar = new ChatTopbar(chat as any, {} as any, managers as any);
+  onTestFinished(() => bar.destroy());
+  bar.constructUtils();
+  const shown = async(text: string) => {
+    const button = bar['menuButtons'].find((item) => item.text === text);
+    return !!button && verifyMenuItem(button);
+  };
+  expect(await shown(action)).toBe(true);
+  expect(await shown('Unblock')).toBe(false);
+  expect(await shown('BlockUser')).toBe(false);
+});

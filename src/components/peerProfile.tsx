@@ -83,6 +83,9 @@ import type {BroadcastEvents} from '@lib/rootScope';
 import type SidebarSlider from '@components/slider';
 import type {CallType} from '@lib/calls/types';
 import blockUserWithConfirmation, {unblockUser} from '@components/blockUser';
+import {toggleBotBlocked} from '@components/blockUserMenu';
+import isNonSupportBot from '@appManagers/utils/bots/isNonSupportBot';
+import canSendToUser from '@appManagers/utils/users/canSendToUser';
 import shareContact, {canShareContact} from '@components/shareContact';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import ButtonMenuToggle, {filterButtonMenuItems} from '@components/buttonMenuToggle';
@@ -1444,6 +1447,7 @@ PeerProfile.BotReport = () => {
 PeerProfile.ContactActions = () => {
   const context = usePeerProfileContext();
   const {i18n, rootScope} = useHotReloadGuard();
+  const managers = bindManagersToSession(rootScope.managers);
   const user = () => context.peer as User.user;
   const userFull = () => context.fullPeer as UserFull.userFull;
   const isStranger = createMemo(() => {
@@ -1454,6 +1458,7 @@ PeerProfile.ContactActions = () => {
       !pFlags.bot &&
       !pFlags.deleted;
   });
+  const isBot = () => isNonSupportBot(user()) && canSendToUser(user());
   const isBlocked = () => context.peerId.isUser() && !!userFull()?.pFlags.blocked;
 
   return (
@@ -1469,17 +1474,17 @@ PeerProfile.ContactActions = () => {
       <Show
         when={isBlocked()}
         fallback={
-          <Show when={isStranger() && !user().pFlags.support && userFull()}>
-            <Row color="danger" clickable={() => blockUserWithConfirmation({peerId: context.peerId})}>
+          <Show when={(isBot() || isStranger() && !user().pFlags.support) && userFull()}>
+            <Row color="danger" clickable={() => isBot() ? toggleBotBlocked(context.peerId, true, managers) : blockUserWithConfirmation({peerId: context.peerId})}>
               <Row.Icon icon="lock_filled" />
-              <Row.Title class="danger">{i18n('BlockUser')}</Row.Title>
+              <Row.Title class="danger">{i18n(isBot() ? 'lng_profile_block_bot' : 'BlockUser')}</Row.Title>
             </Row>
           </Show>
         }
       >
-        <Row clickable={() => unblockUser(context.peerId)}>
+        <Row clickable={() => isBot() ? toggleBotBlocked(context.peerId, false, managers) : unblockUser(context.peerId)}>
           <Row.Icon icon="lockoff" />
-          <Row.Title>{i18n('Unblock')}</Row.Title>
+          <Row.Title>{i18n(isBot() ? 'BotRestart' : 'Unblock')}</Row.Title>
         </Row>
       </Show>
     </>

@@ -10,7 +10,7 @@ import showDeleteDialogPopup from '@components/popups/deleteDialog';
 import {i18n, LangPackKey, _i18n} from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import showMutePopup from '@components/popups/mute';
-import {TabManagers} from '@lib/managers';
+import type {AppManagers, TabManagers} from '@lib/managers';
 import {CAN_HIDE_TOPIC, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, REAL_FOLDER_ID, REPLIES_PEER_ID, SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 import showPinLimitReached from '@components/showPinLimitReached';
 import createContextMenu from '@helpers/dom/createContextMenu';
@@ -45,7 +45,8 @@ import {
 } from '@components/communities/communityMute';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
-import blockUserWithConfirmation, {unblockUser} from '@components/blockUser';
+import blockUserMenu from '@components/blockUserMenu';
+import isNonSupportBot from '@appManagers/utils/bots/isNonSupportBot';
 
 type CommunityChatMode = 'only' | 'expanded';
 
@@ -70,6 +71,7 @@ export default class DialogsContextMenu {
   private communityChatKind?: CommunityLinkedPeerKind;
   private isCommunityCollapsed = false;
   private li?: HTMLElement;
+  private menuManagers?: AppManagers;
   private addToFolderMenu?: InstanceType<typeof AddToFolderDropdownMenu>;
 
   constructor(private managers: TabManagers, private options: {recentSearch?: boolean, useDialogFolder?: boolean} = {}) {
@@ -81,7 +83,7 @@ export default class DialogsContextMenu {
       listenTo: element,
       buttons: this.getButtons(),
       onOpen: async(e, li) => {
-        const managers = bindManagersToSession(this.managers);
+        const managers = this.menuManagers = bindManagersToSession(this.managers);
         this.li = li;
         li.classList.add('menu-open');
         const peerId = li.dataset.peerId?.toPeerId();
@@ -144,6 +146,7 @@ export default class DialogsContextMenu {
         }
       },
       onClose: () => {
+        this.menuManagers = undefined;
         this.buttons?.forEach(button => button?.onClose?.());
         this.li?.classList.remove('menu-open');
 
@@ -451,21 +454,7 @@ export default class DialogsContextMenu {
       communityChat: 'only',
       onClick: this.onRemoveFromCommunityClick,
       verify: () => this.canRemoveFromCommunity
-    }, ...(['BlockUser', 'BotStop'] as const).map((text) => ({
-      icon: 'lock' as const,
-      text,
-      onClick: () => {
-        if(this.peerId) blockUserWithConfirmation({peerId: this.peerId});
-      },
-      verify: () => this.verifyBlock(false, text === 'BotStop')
-    })), {
-      icon: 'lockoff',
-      text: 'Unblock',
-      onClick: () => {
-        if(this.peerId) unblockUser(this.peerId);
-      },
-      verify: () => this.verifyBlock(true)
-    }, {
+    }, ...blockUserMenu(() => this.peerId, this.verifyBlock, () => this.menuManagers), {
       icon: 'crossround',
       text: 'DeleteFromRecent',
       onClick: () => {
@@ -691,7 +680,7 @@ export default class DialogsContextMenu {
    * is blocked is known from their full profile, a block update or the blocked list: one not known yet reads as not
    * blocked, as in tdesktop (the menu waits for no request), and the manager looks them up for the next opening.
    */
-  private verifyBlock = async(blocked: boolean, isBot?: boolean) => {
+  private verifyBlock = async(blocked: boolean, isBot: boolean) => {
     const {peerId, dialog} = this;
     if(
       !peerId ||
@@ -707,11 +696,11 @@ export default class DialogsContextMenu {
     }
 
     const user = apiManagerProxy.getUser(peerId.toUserId());
-    if(!user || user.pFlags.contact || user.pFlags.deleted || (isBot !== undefined && !!user.pFlags.bot !== isBot)) {
+    if(!user || user.pFlags.contact || user.pFlags.deleted || isNonSupportBot(user) !== isBot) {
       return false;
     }
 
-    return await this.managers.appProfileManager.isUserKnownBlocked(peerId.toUserId()) === blocked;
+    return await this.menuManagers?.appProfileManager.isUserKnownBlocked(peerId.toUserId()) === blocked;
   };
 
   private onToggleFeeClick = async(requirePayment: boolean) => {
