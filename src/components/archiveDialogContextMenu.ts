@@ -74,8 +74,8 @@ export const getArchiveContextMenuButtons = (): ButtonMenuItemOptionsVerifiable[
       icon: 'readchats',
       text: 'MarkAllAsRead',
       onClick: async() => {
-        const unreadCount = await getUnreadCount();
-        if(unreadCount > showConfirmationWhenAbove) {
+        const unreadMessages = await rootScope.managers.dialogsStorage.getFolderUnreadMessagesCount(FOLDER_ID_ARCHIVE, true);
+        if(unreadMessages > showConfirmationWhenAbove) {
           confirmationPopup({
             titleLangKey: 'Archive.MarkAllAsRead.ConfirmationTitle',
             descriptionLangKey: 'Archive.MarkAllAsRead.ConfirmationDescription',
