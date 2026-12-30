@@ -7,10 +7,12 @@ import deferred from '@/tests/helpers/deferred';
 import deferredPromise from '@helpers/cancellablePromise';
 import liteMode from '@helpers/liteMode';
 import {getMiddleware} from '@helpers/middleware';
+import {SliceEnd} from '@helpers/slicedArray';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import windowSize from '@helpers/windowSize';
 import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
+import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
 import {EPHEMERAL_MESSAGE_ID_OFFSET, NULL_PEER_ID} from '@appManagers/constants';
 import {ChatType} from '@components/chat/chatType';
 import type {TextHighlightMatch} from '@helpers/dom/textHighlight';
@@ -620,6 +622,46 @@ describe('chat other chats search bubbles', () => {
     expect(harness.canReplyToBubble(bubbleOf(ownPost))).toBe(true);
     expect(harness.canReplyToBubble(bubbleOf(otherPost))).toBe(false);
   });
+});
+
+test.each([3, 80])('reopening a bot chat with %i cached messages shows the answer still being written', async(count) => {
+  const peerId = 10 as PeerId;
+  const storage = createHistoryStorage({type: 'history', peerId});
+  storage._maxId = 100;
+  storage.count = count === 3 ? count : 100;
+  storage.history.unshift(...Array.from({length: count}, (_, i) => 100 - i));
+  if(count === storage.count) storage.history.first.setEnd(SliceEnd.Top);
+  const draft = {_: 'message', peerId, mid: 100.0001, pFlags: {currentlyTyping: true}, message: 'First lines'};
+  storage.history.unshift(draft.mid);
+
+  const manager = new AppMessagesManager();
+  Object.assign(manager, {appPeersManager: {isPeerRestricted: () => false}, historiesStorage: {[peerId]: storage}});
+  const rendered: number[] = [];
+  const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+    chat: {
+      type: ChatType.Chat, peerId, isBot: true,
+      getHistoryStorage: () => storage,
+      requestHistoryOptionsPart: {peerId},
+      getMessage: (id: number | FullMid) => (typeof id === 'number' ? id : splitFullMid(id).mid) === draft.mid ? draft : undefined
+    },
+    log: makeChatLogMock(),
+    middlewareHelper: getMiddleware(),
+    getRenderedHistory: () => [],
+    managers: {acknowledged: {appMessagesManager: {
+      getHistory: async(options: Parameters<typeof manager.getHistory>[0]) => ({
+        cached: true,
+        result: Promise.resolve(manager.getHistory(options))
+      })
+    }}},
+    performHistoryResult: async({history}: {history: number[]}) => rendered.push(...history)
+  });
+
+  const question = makeFullMid(peerId, storage.maxId);
+  const page = await harness.getHistory(question, true, false, question);
+  await Promise.all([page.promise, page.waitPromise]);
+  expect(rendered.slice(0, 3)).toEqual([draft.mid, 100, 99]);
+  expect(new Set(rendered).size).toBe(rendered.length);
+  expect(storage.maxId).toBe(100);
 });
 
 describe('chat preview unread mark', () => {

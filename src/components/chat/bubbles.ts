@@ -15105,6 +15105,12 @@ export default class ChatBubbles {
         const historyStorage = this.chat.getHistoryStorage();
         const slicedArray = historyStorage?.history;
         const slice = slicedArray?.slice;
+        // * a reply still being written is newer than the dialog's last message, the exclusive offset would skip it
+        const newest = slice?.isEnd(SliceEnd.Bottom) && slice.includes(splitFullMid(additionalFullMid).mid) ?
+          this.chat.getMessage(makeFullMid(peerId, slice[0])) :
+          undefined;
+        if(newest?._ === 'message' && newest.pFlags.currentlyTyping) maxId = additionalFullMid = makeFullMid(newest);
+
         if(slicedArray && slice && slice.isEnd(SliceEnd.Bottom) && !slice.isEnd(SliceEnd.Both)) {
           const {mid, peerId} = splitFullMid(additionalFullMid);
           const sliced = slicedArray.sliceMe(mid, 0, loadCount);
