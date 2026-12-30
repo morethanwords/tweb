@@ -330,8 +330,11 @@ export default class DialogsStorage extends AppManager {
       // the message a hint named may never have come: a fresh session waits for the difference instead
       this.appMessagesManager.clearChannelTopMessageHint(dialog);
 
-      if(dialog.topMessage) {
-        this.appMessagesManager.saveMessages([dialog.topMessage]);
+      const {topMessage, topAlbumCaptions} = dialog;
+      if(topMessage) {
+        // The caption may have been cached before the dialog's read cursor was known.
+        topAlbumCaptions?.forEach((part) => this.appMessagesManager.setMessageUnreadByDialog(part, dialog));
+        this.appMessagesManager.saveMessages(topAlbumCaptions ? [...topAlbumCaptions, topMessage] : [topMessage]);
       }
 
       for(let i = 0; i <= 21; ++i) {
@@ -1294,8 +1297,19 @@ export default class DialogsStorage extends AppManager {
 
     const {peerId, pts} = dialog;
     const incomingMessage = this.getDialogMessageForState(dialog);
+    if(dialog.topAlbumCaptions) delete dialog.topAlbumCaptions;
     if(incomingMessage) {
       const peerIds = getPeerIdsFromMessage(incomingMessage);
+      // The row shows a caption only if it is the album's only one, even when it belongs to an earlier photo.
+      if(incomingMessage._ === 'message' && incomingMessage.grouped_id) {
+        const captions = this.appMessagesManager.getMessagesByGroupedId(incomingMessage.grouped_id).filter((part) =>
+          part.mid !== incomingMessage.mid && part.message && part.peerId === peerId && !part.pFlags.is_outgoing && !part.pFlags.is_scheduled
+        );
+        if(captions.length) {
+          dialog.topAlbumCaptions = captions;
+          for(const part of captions) getPeerIdsFromMessage(part).forEach((id) => peerIds.add(id));
+        }
+      }
       this.peersStorage.requestPeersForKey(peerIds, `topMessage_${peerId}`);
     }
 

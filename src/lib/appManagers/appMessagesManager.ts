@@ -278,7 +278,7 @@ export type HistoryResult = {
   flood?: SearchPostsFlood
 };
 
-export type Dialog = MTDialog.dialog;
+export type Dialog = MTDialog.dialog & {topAlbumCaptions?: Message.message[]};
 export type ForumTopic = MTForumTopic.forumTopic;
 export type SavedDialog = MTSavedDialog.savedDialog;
 
@@ -12414,7 +12414,7 @@ export class AppMessagesManager extends AppManager {
       message
     });
 
-    if(isTopMessage) {
+    if(isTopMessage || (message._ === 'message' && message.grouped_id && message.grouped_id === dialog?.topMessage?.grouped_id)) {
       this.dialogsStorage.setDialogToState(dialog);
     }
 
