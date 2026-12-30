@@ -74,5 +74,5 @@ export default function wrapReply(options: WrapReplyOptions) {
     replyContainer.subtitle.remove();
   }
 
-  return {container: replyContainer.container, fillPromise};
+  return {container: replyContainer.container, fillPromise, fill: replyContainer.fill!};
 }

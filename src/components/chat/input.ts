@@ -528,6 +528,7 @@ export default class ChatInput {
 
   private replyElements: {
     container: HTMLElement,
+    preview: ReturnType<typeof wrapReply>,
     cancelBtn: HTMLButtonElement,
     iconBtn: HTMLButtonElement,
     menuContainer: HTMLElement,
@@ -635,7 +636,7 @@ export default class ChatInput {
   private draftRestoring?: Promise<unknown>;
 
   public helperType?: Exclude<ChatInputHelperType, 'webpage'>;
-  private helperFunc?: () => void | Promise<void>;
+  private helperFunc?: (edited?: MyMessage) => void | Promise<void>;
   private helperWaitingForward: boolean;
   private helperWaitingReply: boolean;
 
@@ -2336,6 +2337,12 @@ export default class ChatInput {
       if(this.chat.type === ChatType.Scheduled && this.chat.peerId === peerId && this.editMsgId !== undefined && mids.includes(this.editMsgId)) {
         this.onEditedMessageDeleted();
       }
+    });
+
+    this.listenerSetter.add(rootScope)('message_edit', ({storageKey, peerId, mid, message}) => {
+      if(this.helperType !== 'reply' || this.replyToMsgId !== mid || this.replyToQuote || this.replyToPollOption) return;
+      if((this.replyToPeerId ?? this.chat.peerId) !== peerId || !storageKey.endsWith('_history')) return;
+      this.helperFunc?.(message);
     });
 
     this.listenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
@@ -7256,13 +7263,28 @@ export default class ChatInput {
 
     this.setSavedReplyToPollOption(replyToMsgId, replyToPollOption, message);
 
-    const f = () => {
-      let title: HTMLElement, subtitle: string | HTMLElement | undefined;
+    let title: HTMLElement;
+    const f = (edited?: MyMessage) => {
+      if(edited) {
+        const hadMessage = !!message;
+        // Closing a link preview calls f() again with the message kept here.
+        message = edited;
+        if(this.willSendWebPage) return;
+        if(hadMessage) {
+          const preview = this.replyElements.preview;
+          // A thumbnail can still be loading from the previous fill.
+          return preview.fillPromise = preview.fillPromise.then(() => {
+            if(message !== edited || this.helperFunc !== f || this.replyElements.preview !== preview) return;
+            return preview.fill({title, message, animationGroup: this.chat.animationGroup, textColor: 'secondary-text-color'});
+          });
+        }
+      }
+
       if(!message) {
         title = i18n('Loading');
 
         this.managers.appMessagesManager.reloadMessage(replyToPeerId, replyToMsgId).then((_message) => {
-          if(!deepEqual(this.getReplyTo(), replyTo)) {
+          if(message || !deepEqual(this.getReplyTo(), replyTo)) {
             return;
           }
 
@@ -7307,7 +7329,6 @@ export default class ChatInput {
         type: 'reply',
         callerFunc: f,
         title,
-        subtitle,
         message,
         setColorPeerId: message?.fromId,
         quote
@@ -7606,7 +7627,7 @@ export default class ChatInput {
     quote
   }: {
     type: ChatInputHelperType,
-    callerFunc: () => void,
+    callerFunc: NonNullable<ChatInput['helperFunc']>,
     input?: Parameters<InputFieldAnimated['setValueSilently']>[0],
     richMessage?: RichMessage,
     message?: any
@@ -7647,7 +7668,7 @@ export default class ChatInput {
     }));
     this.replyElements.iconBtn.tabIndex = -1;
     this.replyElements.iconBtn.setAttribute('aria-hidden', 'true');
-    const {container} = wrapReply({
+    const {container} = this.replyElements.preview = wrapReply({
       title,
       subtitle,
       setColorPeerId,
