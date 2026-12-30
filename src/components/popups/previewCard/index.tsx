@@ -108,7 +108,10 @@ export const Original = (props: {
         // #click1
         onClick={() => isActuallyCollapsible() && setIsCollapsed((p) => !p)}
       >
-        <Show when={props.title} fallback={<I18nTsx key='AiEditor.Original' />}>
+        <Show
+          when={props.title}
+          fallback={props.title !== null || isActuallyCollapsible() ? <I18nTsx key='AiEditor.Original' /> : undefined}
+        >
           {props.title}
         </Show>
         <Transition name='fade-2' onBeforeExit={(el) => {if(Modes.a11y) (el as HTMLElement).inert = true;}}>

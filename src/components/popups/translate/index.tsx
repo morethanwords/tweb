@@ -10,7 +10,7 @@ export type TranslatePopupOptions = {
   peerId: PeerId,
   message?: Message.message,
   textWithEntities?: TextWithEntities,
-  detectedLanguage: TranslatableLanguageISO,
+  detectedLanguage?: TranslatableLanguageISO,
   noForwards?: boolean
 };
 

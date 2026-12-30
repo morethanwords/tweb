@@ -138,11 +138,12 @@ export function TranslatePopupBodyContent(props: {
               }}
             >
               <Original
-                title={
+                title={options.detectedLanguage ?
                   <I18nTsx
                     key='AiEditor.TranslateFrom'
                     args={[<I18nTsx key={`Language.${options.detectedLanguage}`} />]}
-                  />
+                  /> :
+                  null
                 }
                 text={originalTextWithEntities}
                 interactive

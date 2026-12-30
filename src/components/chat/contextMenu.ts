@@ -323,7 +323,7 @@ export default class ChatContextMenu {
   private messagePeerId: number | undefined;
 
   private canViewReadTime: boolean | undefined;
-  private messageLanguage: TranslatableLanguageISO | undefined;
+  private messageLanguage: Awaited<ReturnType<typeof detectLanguageForTranslation>>;
   private bubble?: HTMLElement;
 
   constructor(
@@ -1368,7 +1368,7 @@ export default class ChatContextMenu {
 
         if(!this.chat.peerTranslation.canTranslate(true)) {
           hotReloadGuard.showPremiumPopup({feature: 'translations'});
-        } else if(messageLanguage) {
+        } else if(messageLanguage !== undefined) {
           let textWithEntities: TextWithEntities | undefined;
           if(isTextSelected) {
             const {text, entities = []} = this.getQuotedText();
@@ -1390,13 +1390,13 @@ export default class ChatContextMenu {
             peerId: resolvedPeerId,
             textWithEntities,
             message: textWithEntities ? undefined : message as Message.message,
-            detectedLanguage: messageLanguage,
+            detectedLanguage: messageLanguage || undefined,
             noForwards
           }, SolidJSHotReloadGuardProvider);
         }
       },
       // * a rich message is translated by its id alone
-      verify: () => !!this.messageLanguage &&
+      verify: () => this.messageLanguage !== undefined &&
         (this.isHistoryMessage() || this.isTextSelected || !(this.message as Message.message).rich_message)
     }, {
       icon: 'wallet',
@@ -3160,11 +3160,11 @@ export default class ChatContextMenu {
       const text = (await this.getPollTextWithEntities(this.message))?.text;
       if(!text) return;
 
-      return detectLanguageForTranslation(text);
+      return detectLanguageForTranslation(text, true);
     }
 
     // deliberately wider than desktop, which gates this on the plain `message` field and never offers it for a rich message
-    return detectLanguageForTranslation(getMessageSourceText(this.message as Message.message));
+    return detectLanguageForTranslation(getMessageSourceText(this.message as Message.message), true);
   }
 
   private async getPollTextWithEntities(message: MyMessage) {
