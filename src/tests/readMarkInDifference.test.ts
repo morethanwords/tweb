@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {useOfflineTestClient} from './api/harness';
 import {push} from '@/tests/helpers/updatesManager';
+import pause from '@helpers/schedulers/pause';
 import {Peer} from '@layer';
 
 const TOP = 21;
@@ -81,6 +82,19 @@ describe('a read made on another device, among what this one has missed', () => 
       expect(state().isReadTo(readTo)).toBe(true);
       // the count of another pts is not taken
       expect(it.asked).toEqual(count === left ? [] : [[peer]]);
+    });
+
+    test('is asked about once, though the answer is still behind it', async() => {
+      const channelId = 990001504;
+      const peer: Peer = {_: 'peerChannel', channel_id: channelId};
+      const difference = vi.fn(() => ({_: 'updates.channelDifferenceEmpty', pFlags: {final: true}, pts: 10}));
+      const it = setup(peer, {'updates.getChannelDifference': difference});
+      const state = it.keep(peer);
+
+      push(it.apiUpdatesManager, {_: 'updateReadChannelInbox', channel_id: channelId, max_id: TOP, still_unread_count: 0, pts: 11});
+      await vi.waitFor(() => expect(state().isReadTo(TOP)).toBe(true));
+      await pause(100);
+      expect(difference).toHaveBeenCalledTimes(1);
     });
   });
 

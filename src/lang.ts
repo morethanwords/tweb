@@ -2349,7 +2349,6 @@ const lang = {
   'AreYouSureDeleteSingleMessageMega': 'Are you sure you want to delete this message for everyone?',
   'AreYouSureDeleteFewMessagesMega': 'Are you sure you want to delete these messages for everyone?',
   'AreYouSureDeleteAndExitName': 'Are you sure you want to delete and leave the group **%1$s**?',
-  'AreYouSureDeleteThisChatSavedMessages': 'Are you sure you want to delete **Saved Messages**?',
   'AreYouSureDeleteThisChatWithUser': 'Are you sure you want to delete the chat with **%1$s**?',
   'DeleteChat.AllSavedMessages': 'Are you sure you want to delete all your saved messages?\n\nThis action cannot be undone.',
   'DeleteChat.HistoryWithUser': 'Are you sure you want to delete all message history with %1$s?\n\nThis action cannot be undone.',

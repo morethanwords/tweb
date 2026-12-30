@@ -653,6 +653,7 @@ class ApiUpdatesManager {
     if(!wasSyncing) {
       this.setDifferencePromise(channelState, guardedPromise.then(() => {
         // not before the messages it reads: their mentions would not be counted (tdlib's pending_read_channel_inbox_pts)
+        // * and not through `processUpdate`: an answer still behind the read's pts would be asked for again without end
         if(this.channelStates[channelId] === channelState) {
           reads.forEach((update) => this.saveUpdate(update));
         }
