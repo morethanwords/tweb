@@ -42,37 +42,40 @@ export function createTimeInputs(options: TimeInputsOptions): TimeInputs {
     max: number,
     inputField: InputField,
     setStateValue: (value: string) => void,
-    onInput: (length: number) => void,
-    onOverflow?: (digit: number) => void
+    onInput: (length: number, overflow: string) => void
   ) => {
     const maxString = '' + max;
     options.listenerSetter.add(inputField.input)('input', () => {
       let value = inputField.value.replace(/\D/g, '');
+      let overflow = '';
       if(value.length > maxString.length) {
         value = value.slice(0, maxString.length);
       } else if(
         (value.length === 1 && maxString.length === 2 && +value[0] > +maxString[0]) ||
         (value.length === 2 && +value > max)
       ) {
-        if(value.length === 2 && onOverflow) {
-          onOverflow(+value[1]);
-        }
+        overflow = value.slice(1);
         value = '0' + value[0];
       }
 
       inputField.setValueSilently(value);
       setStateValue(value);
-      onInput(value.length);
+      onInput(value.length, overflow);
       options.onChange?.(minutesOfDay());
     });
   };
 
-  handle(maxHours, hoursInputField, setHours, (length) => {
-    if(length === 2) minutesInputField.input.focus();
-  }, (digit) => {
-    const next = (digit + minutesInputField.value).slice(0, 2);
-    minutesInputField.setValueSilently(next);
-    setMinutes(next);
+  handle(maxHours, hoursInputField, setHours, (length, overflow) => {
+    if(length !== 2) return;
+    if(overflow) {
+      const next = (overflow + minutesInputField.value).slice(0, 2);
+      minutesInputField.setValueSilently(next);
+      setMinutes(next);
+    }
+
+    const input = minutesInputField.input as HTMLInputElement;
+    input.focus();
+    input.setSelectionRange(overflow.length, input.value.length);
   });
 
   handle(59, minutesInputField, setMinutes, (length) => {
