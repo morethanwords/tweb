@@ -270,6 +270,12 @@ $corner-button-size: 2.5rem;
   :global(.input-field) {
     text-align: initial;
   }
+
+  // sized by the canvas inside otherwise, which is twice as wide as it is high
+  :global(.avatar-edit) {
+    width: 100%;
+    height: 100%;
+  }
 }
 
 .pageAuthCode {

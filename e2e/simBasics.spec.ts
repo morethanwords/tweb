@@ -90,6 +90,19 @@ for(const name of ['me', undefined]) {
   });
 }
 
+test('registering a new number: the photo to choose is a circle', async({simWorld}) => {
+  const world = await simWorld({users: PEOPLE});
+  const page = await world.open();
+  await page.getByRole('button', {name: /phone number/i}).click({timeout: 90_000});
+  await page.locator('.input-field-phone .input-field-input').fill('+9996620099');
+  await page.getByRole('button', {name: /^next$/i}).click();
+  await page.locator('input[autocomplete="one-time-code"]').first().pressSequentially('12345');
+  const photo = page.locator('#auth-pages .avatar-edit');
+  await expect(photo).toBeVisible();
+  // not its box: the card may still be scaled by its entrance
+  expect(await photo.evaluate((element: HTMLElement) => [element.offsetWidth, element.offsetHeight])).toEqual([120, 120]);
+});
+
 test('the topics of a forum and what is read in them', async({simWorld}) => {
   const world = await simWorld({
     users: PEOPLE,
