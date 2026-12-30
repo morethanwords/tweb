@@ -113,6 +113,7 @@ import countEmojiOnly from '@lib/richTextProcessor/countEmojiOnly';
 import {MESSAGE_LINK_ENTITY_SELECTOR} from '@lib/richTextProcessor/filterDisabledEntities';
 import wrapMessageActionTextNew from '@components/wrappers/messageActionTextNew';
 import {isMentionReadOnSight} from '@appManagers/utils/messages/isMentionUnread';
+import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import getReadMaxIdIfUnread from '@appManagers/utils/messages/getReadMaxIdIfUnread';
 import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
@@ -1348,6 +1349,7 @@ export default class ChatBubbles {
     this.listenerSetter.add(rootScope)('dialog_flush', ({peerId}) => {
       if(this.peerId === peerId) {
         this.deleteMessagesByIds(this.getRenderedHistory('asc'));
+        this.checkIfEmptyPlaceholderNeeded(true);
       }
     });
 
@@ -3200,7 +3202,12 @@ export default class ChatBubbles {
   public getScrollPosition(): ChatSavedPosition | undefined {
     const {scrollable} = this;
     if(
-      (scrollable.loadedAll.bottom && (scrollable.getDistanceToEnd() <= 16 || !this.isReadingAboveEnd())) ||
+      (scrollable.loadedAll.bottom && (
+        scrollable.getDistanceToEnd() <= 16 ||
+        // * left as a message was scrolling in
+        (this.scrolledDown && this.isScrollingToEnd()) ||
+        !this.isReadingAboveEnd()
+      )) ||
       !this.getRenderedLength()
     ) {
       return;
@@ -3212,6 +3219,15 @@ export default class ChatBubbles {
       top: scrollable.scrollPosition,
       anchor: this.getScrollAnchor()
     };
+  }
+
+  private isScrollingToEnd() {
+    const {scrollingToBubble} = this;
+    return !!scrollingToBubble && (
+      scrollingToBubble === this.getLastBubble() ||
+      scrollingToBubble === this.chatInner ||
+      scrollingToBubble === this.agentAnswerRoom
+    );
   }
 
   private isReadingAboveEnd() {
@@ -5962,12 +5978,7 @@ export default class ChatBubbles {
     if(isSponsored) {
       scrolledDown = false;
     } else if(!scrolledDown) {
-      scrolledDown = this.scrolledDown && (
-        !this.scrollingToBubble ||
-        this.scrollingToBubble === this.getLastBubble() ||
-        this.scrollingToBubble === this.chatInner ||
-        this.scrollingToBubble === this.agentAnswerRoom
-      );
+      scrolledDown = this.scrolledDown && (!this.scrollingToBubble || this.isScrollingToEnd());
     }
 
     const middleware = this.getMiddleware();
@@ -15096,7 +15107,7 @@ export default class ChatBubbles {
     });
   }
 
-  public async checkIfEmptyPlaceholderNeeded() {
+  public async checkIfEmptyPlaceholderNeeded(cleared?: boolean) {
     if(this.scrollable.loadedAll.top &&
       this.scrollable.loadedAll.bottom &&
       !this.pendingEphemeralHistory &&
@@ -15105,6 +15116,7 @@ export default class ChatBubbles {
       !shouldShowUnknownUserPlaceholder(this.peerSettings) &&
       (!this.chat.isBotforum || this.chat.canManageBotforumTopics) &&
       (
+        cleared ||
         this.chat.isRestricted ||
         this.chat.type === ChatType.Logs ||
         (
@@ -15477,7 +15489,8 @@ export default class ChatBubbles {
     const useMirror = this.chat.type === ChatType.Chat && !threadId && !monoforumThreadId && !this.chat.isMonoforum &&
       historyStorage?.type === 'history' && !historyStorage.searchHistory &&
       Number.isFinite(mirroredReadMaxId) && Number.isFinite(mirroredMaxId) &&
-      // * whether there are unread messages above an own one is the dialog's to say
+      // * whether there are unread messages in a chat never read or above an own one is the dialog's to say
+      !!getServerMessageId(mirroredReadMaxId!) &&
       !this.chat.getMessageByPeer(peerId, mirroredMaxId!)?.pFlags?.out;
     const readMaxId = useMirror ? getReadMaxIdIfUnread({
       readMaxId: mirroredReadMaxId!,

@@ -209,6 +209,18 @@ describe('bubble agent answer room', () => {
     expect(harness.getScrollPosition()).toBeUndefined();
   });
 
+  test('a chat left while a new message scrolls in is at its end: no position is kept', () => {
+    const {harness} = makeLongLastMessage(-900, 1100);
+    harness.chatInner = harness.scrollingToBubble = document.createElement('div');
+    harness.scrolledDown = true;
+    harness.getLastBubble = (): undefined => undefined;
+    expect(harness.getScrollPosition()).toBeUndefined();
+
+    // * turned back by hand on the way
+    harness.scrolledDown = false;
+    expect(harness.getScrollPosition()).toBeDefined();
+  });
+
   test('the bottom of a page with newer messages still loading keeps the reading position', () => {
     const {harness} = makeLongLastMessage(-1900, 700);
     harness.scrollable.loadedAll.bottom = false;

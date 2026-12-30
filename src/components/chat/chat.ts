@@ -499,23 +499,22 @@ export default class Chat extends EventListenerBase<{
       !this.bubbles.scrollable.isScrolledToEnd
     ) return;
     this.preservePaddingScrollAbort?.();
-    let finished = false;
-    const timeout = setTimeout(() => {
-      finished = true;
-    }, 250);
+    let aborted = false;
+    const {scrollable, paddingBottom} = this.bubbles;
+    const until = Date.now() + 250;
     this.preservePaddingScrollAbort = () => {
-      finished = true;
-      clearTimeout(timeout);
+      aborted = true;
       this.preservePaddingScrollAbort = undefined;
     };
     animateSingle(() => {
-      if(finished) {
+      if(aborted) {
         return false;
       }
 
-      this.bubbles.scrollable.setScrollPositionSilently(99999);
-      return true;
-    }, this.bubbles.scrollable.container);
+      scrollable.setScrollPositionSilently(99999);
+      // on a slow computer the padding is still growing by then
+      return Date.now() < until || !!paddingBottom.getAnimations().length;
+    }, scrollable.container);
   }
 
   // hands scroll control to an imminent new-message reveal: the pin would otherwise swallow its animation

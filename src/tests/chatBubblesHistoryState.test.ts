@@ -654,8 +654,6 @@ describe('chat unread delimiter', () => {
     {cursor: readMaxId, out: false, expected: true},
     {cursor: maxId, out: false, expected: false},
     {cursor: maxId + 1, out: false, expected: false},
-    {cursor: MESSAGE_ID_OFFSET, out: false, expected: false},
-    {cursor: 0, out: false, expected: false},
     {cursor: readMaxId, out: undefined, expected: true}
   ])('uses the mirrored root cursor with the manager semantics: %s', async({cursor, out, expected}) => {
     const {harness, bubble, historyStorage, getReadMaxIdIfUnread} = makeHarness();
@@ -665,6 +663,15 @@ describe('chat unread delimiter', () => {
     expect(getReadMaxIdIfUnread).not.toHaveBeenCalled();
     expect(bubble.classList.contains('is-first-unread')).toBe(expected);
     if(expected) expect(harness.findFirstUnreadFullMid).toHaveBeenCalledExactlyOnceWith(cursor);
+  });
+
+  test.each([0, MESSAGE_ID_OFFSET])('asks the manager about a chat never read, which may be unread from its first message: %s', async(cursor) => {
+    const {harness, bubble, historyStorage, getReadMaxIdIfUnread} = makeHarness();
+    historyStorage.readMaxId = cursor;
+    getReadMaxIdIfUnread.mockResolvedValue(cursor + 1);
+    await harness.setUnreadDelimiter();
+    expect(harness.findFirstUnreadFullMid).toHaveBeenCalledExactlyOnceWith(cursor + 1);
+    expect(bubble.classList.contains('is-first-unread')).toBe(true);
   });
 
   test('asks the manager when the top message is an own one: there may be unread ones above it', async() => {
@@ -759,7 +766,7 @@ describe('chat unread delimiter', () => {
 describe('chat padding agent room', () => {
   function makeHarness(roomTakes: () => number) {
     const writtenBefore: string[] = [];
-    const paddingBottom = document.createElement('div');
+    const paddingBottom = Object.assign(document.createElement('div'), {getAnimations: (): Animation[] => []});
     const scrollable = {container: document.createElement('div'), isScrolledToEnd: true, scrollPosition: 1000, setScrollPositionSilently: vi.fn()};
     const harness: any = Object.assign(Object.create(Chat.prototype), {
       chatPaddingTop: createSignal(0),
@@ -800,6 +807,23 @@ describe('chat padding agent room', () => {
     expect(harness.bubbles.followChatPadding).toHaveBeenCalledTimes(1);
     expect(harness.bubbles.followChatPadding).toHaveBeenCalledWith(true);
     expect(writtenBefore).toEqual(['']);
+  });
+
+  test('the list is held at its end for as long as the padding grows, however late that begins', async() => {
+    const {harness, scrollable} = makeHarness(() => 0);
+    const isHeld = async() => {
+      await pause(50);
+      scrollable.setScrollPositionSilently.mockClear();
+      await pause(100);
+      return scrollable.setScrollPositionSilently.mock.calls.length > 0;
+    };
+    let growing: object[] = [{}];
+    harness.bubbles.paddingBottom.getAnimations = () => growing;
+    harness.updateChatInputHeight(48);
+    await pause(300);
+    expect(await isHeld()).toBe(true);
+    growing = [];
+    expect(await isHeld()).toBe(false);
   });
 
   test('a padding that does not change asks nothing of the room', () => {

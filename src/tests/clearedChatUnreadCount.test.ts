@@ -99,6 +99,14 @@ describe('the unread counters of a chat whose history is cleared', () => {
     reloadConversation.mockRestore();
   });
 
+  test('leave the chat\'s row to the server, which keeps "history was cleared" in it', async() => {
+    const {messagesManager} = setup(777165);
+    const reloadConversation = vi.spyOn(messagesManager, 'reloadConversation').mockResolvedValue(undefined);
+    await messagesManager.flushHistory({peerId: 777165, justClear: true});
+    expect(reloadConversation).toHaveBeenCalledExactlyOnceWith(777165);
+    reloadConversation.mockRestore();
+  });
+
   test('stay when only some days of it are cleared', async() => {
     const {messagesManager, invokeApi, getCounts} = setup(777162);
 

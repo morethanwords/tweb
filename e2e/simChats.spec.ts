@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {addPhoto} from '../src/tests/sim/index.ts';
 import {postStory} from '../src/tests/sim/methods/stories.ts';
-import {bubble, chatRow, composer, expect, openIn, sendText, test} from './sim.helpers';
+import {bubble, chatRow, composer, expect, openChat, openIn, sendText, test} from './sim.helpers';
 
 const USERS = {me: {contacts: ['bob']}, bob: {contacts: ['me']}, carol: {}};
 
@@ -132,4 +132,58 @@ test('a story is seen, liked and gone when its author takes it back', async({sim
   await expect(ring).toBeVisible();
   world.as('bob', 'stories.deleteStories', {peer: 'bob', id: [id]});
   await expect(ring).toHaveCount(0);
+});
+
+test('a chat never read opens at the first of its messages', async({simWorld}) => {
+  const world = await simWorld({
+    users: USERS,
+    messages: [{from: 'me', to: 'bob', text: 'Before'}, ...Array.from({length: 40}, (_, i) => ({from: 'carol', to: 'me', text: `Carol writes ${i + 1}.`, ago: 3600 - i}))]
+  });
+  const page = await openIn(world, 'Carol');
+  await expect(page.locator('.chat.active .is-first-unread')).toContainText('writes 1.');
+  await expect(bubble(page, 'writes 1.')).toBeInViewport();
+  await expect(bubble(page, 'writes 40.')).not.toBeInViewport();
+});
+
+test('a message that comes to a chat opened at its unread ones leaves the reader there', async({simWorld}) => {
+  // * several chats: what went wrong was a race of the messages below the first ones with the end of the opening
+  const names = ['ann', 'ben', 'cat', 'dan'];
+  const world = await simWorld({
+    users: {me: {}, bob: {}, ...Object.fromEntries(names.map((name) => [name, {firstName: name}]))},
+    messages: [
+      ...names.flatMap((name) => Array.from({length: 50}, (_, i) => ({from: name, to: 'me', text: `${name} writes ${i + 1}.`, ago: 3600 - i}))),
+      {from: 'bob', to: 'me', text: 'Hi'}
+    ]
+  });
+  names.forEach((name, i) => world.as('me', 'messages.readHistory', {peer: name, max_id: i * 50 + 15}));
+  const page = await openIn(world, 'Bob');
+  await page.setViewportSize({width: 1100, height: 713});
+  for(const name of names) {
+    await openChat(page, name);
+    await expect(page.locator('.chat.active .is-first-unread')).toContainText(`${name} writes 16.`);
+    await expect(bubble(page, `${name} writes 50.`)).toBeAttached();
+    await page.waitForTimeout(1000);
+
+    world.as(name, 'messages.sendMessage', {peer: 'me', message: `One more of ${name}.`});
+    const last = bubble(page, `One more of ${name}.`);
+    await expect(last).toBeAttached();
+    await page.waitForTimeout(1000);
+    await expect(bubble(page, `${name} writes 16.`)).toBeInViewport();
+    await expect(last).not.toBeInViewport();
+    await expect(page.locator('.chat.active .bubbles-go-down')).toBeVisible();
+  }
+});
+
+test('a chat cleared while it is open says so, in the list too', async({simWorld}) => {
+  const world = await simWorld({users: USERS, messages: [{from: 'bob', to: 'me', text: 'One'}, {from: 'me', to: 'bob', text: 'Two'}]});
+  const page = await openIn(world, 'Bob');
+  await page.locator('.chat.active .topbar').getByRole('button', {name: 'More'}).first().click();
+  await page.locator('.btn-menu.active .btn-menu-item', {hasText: 'Clear history'}).click();
+  await page.locator('.popup.active').getByRole('button', {name: 'Clear history'}).click();
+  const empty = page.locator('.chat.active .empty-bubble-placeholder');
+  await expect(empty).toBeVisible();
+  await expect(chatRow(page, 'Bob')).toContainText('History was cleared');
+  world.as('bob', 'messages.sendMessage', {peer: 'me', message: 'Three'});
+  await expect(bubble(page, 'Three')).toBeVisible();
+  await expect(empty.locator('.bubble-content-wrapper')).toHaveCSS('opacity', '0');
 });

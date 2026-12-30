@@ -6389,7 +6389,8 @@ export class AppMessagesManager extends AppManager {
       this.monoforumDialogsStorage.getDialogByParentIfExists(peerId, threadId) :
       this.dialogsStorage.getAnyDialog(peerId, threadId) as Dialog | ForumTopic | undefined;
     return getReadMaxIdIfUnread({
-      readMaxId,
+      // * a chat never read is unread from its first message, as on Android; without the count it is a chat one is not in
+      readMaxId: !threadId && dialog?.unread_count && !getServerMessageId(readMaxId) ? readMaxId + 1 : readMaxId,
       maxId,
       // * forwarded here without opening the chat, it reads none of the messages above it; one being sent is what the chat goes to
       topMessageOut: message?.pFlags?.out && (isTempId(maxId) || !dialog?.unread_count),
@@ -7962,11 +7963,14 @@ export class AppMessagesManager extends AppManager {
         }
 
         this.flushStoragesByPeerId(peerId);
-        if(hasNewMessage) {
-          this.reloadConversation(peerId);
-        } else {
+        if(!hasNewMessage) {
           // after the messages went: it saves the last one with the dialog
           this.dialogsStorage.setDialogToState(dialog);
+        }
+
+        if(dialog) {
+          // the last message is kept as "history was cleared", which the answer does not say
+          this.reloadConversation(peerId);
         }
 
         // here, not in flushStoragesByPeerId: that one also runs when a channel only reloads (a deleted chat's go with

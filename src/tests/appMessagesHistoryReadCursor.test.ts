@@ -218,6 +218,19 @@ describe('inbox read cursor', () => {
     });
   });
 
+  describe('a chat never read', () => {
+    it.each([['private chat or basic group', 0], ['channel', MESSAGE_ID_OFFSET]])('is unread from its first message: %s', (_, readMaxId) => {
+      const chat = {readMaxId, maxId: MESSAGE_ID_OFFSET + 40};
+      const cursor = makeManager({chat, unreadCount: 40}).getReadMaxIdIfUnread(PEER_ID);
+      expect(cursor).toBe(readMaxId + 1);
+      expect(getServerMessageId(cursor)).toBe(1);
+    });
+
+    it('has nothing to go to when the server counts nothing unread, as in a channel one is not in', () => {
+      expect(makeManager({chat: {readMaxId: MESSAGE_ID_OFFSET, maxId: MESSAGE_ID_OFFSET + 40}}).getReadMaxIdIfUnread(PEER_ID)).toBe(0);
+    });
+  });
+
   describe('isUnreadByReadCursor', () => {
     const mid = MESSAGE_ID_OFFSET + 40;
 
