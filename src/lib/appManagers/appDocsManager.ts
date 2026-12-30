@@ -33,6 +33,8 @@ export type MyDocument = Document.document;
 
 type WallPaperId = WallPaper.wallPaper['id'];
 
+const docPartId = (docId: DocId, offset: number, limit: number) => `${docId}_${offset}_${limit}`;
+
 let uploadWallPaperTempId = 0;
 const FIXED_CHROMIUM_MP4_CACHE_LIMIT = 2;
 // An HLS quality file lists the segments and grows by only a few hundred bytes per minute of video.
@@ -437,7 +439,7 @@ export class AppDocsManager extends AppManager {
     this.thumbsStorage.deleteCacheContext(uploading.document);
   }
 
-  public requestDocPart(docId: DocId, dcId: number, offset: number, limit: number) {
+  public requestDocPart(docId: DocId, dcId: number, offset: number, limit: number, priority?: number) {
     const doc = this.getDocById(docId);
     if(!doc) {
       return Promise.reject(makeError('NO_DOC'));
@@ -467,9 +469,11 @@ export class AppDocsManager extends AppManager {
       // The caller's dcId can come from the service worker's `stream/` URL, which any
       // page can craft; the saved document already knows which DC it lives on.
       dcId: doc.dc_id ?? dcId,
+      id: docPartId(doc.id, offset, limit),
       location: getDocumentInputFileLocation(doc),
       offset,
       limit,
+      priority,
       checkCancel: () => {
         if(canceled) {
           throw makeError('DOWNLOAD_CANCELED');
@@ -480,6 +484,11 @@ export class AppDocsManager extends AppManager {
     promise.finally(onFinish);
 
     return promise;
+  }
+
+  public prioritizeDocPart(docId: DocId, offset: number, limit: number, priority: number) {
+    const doc = this.getDocById(docId);
+    if(doc) this.apiFileManager.prioritizeDownload(doc.dc_id, docPartId(doc.id, offset, limit), priority);
   }
 
   public cancelDocPartsRequests(docId: DocId) {

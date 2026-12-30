@@ -1365,6 +1365,7 @@
 
     .audio {
       width: var(--max-content-width);
+      max-width: calc(100% + 1rem);
     }
   }
 

@@ -142,11 +142,11 @@ async function getButtonMenuQualityOptions(
 
   const levels = await deferredLevels;
 
-  const availableHeights = Array.from(new Set(levels.map((level) => snapQualityHeight(level.height))))
+  const availableHeights = Array.from(new Set(levels.map((level) => snapQualityHeight(level.width, level.height))))
   .sort((a, b) => b - a);
 
   const qualityButtons = availableHeights.map((height): ButtonMenuItemOptionsVerifiable => {
-    const levelsOfThisHeight = levels.filter((level) => snapQualityHeight(level.height) === height)
+    const levelsOfThisHeight = levels.filter((level) => snapQualityHeight(level.width, level.height) === height)
     .sort((a, b) => a.bitrate - b.bitrate);
 
     const onClick = () => {

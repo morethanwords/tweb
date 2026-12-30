@@ -4,13 +4,13 @@ import {snapQualityHeight} from '@lib/hls/snapQualityHeight';
 
 export default function getQualityLevels(altDocs: Document.document[]) {
   const entries = getQualityFilesEntries(altDocs);
-  const heights = Array.from(new Set(entries.map((entry) => snapQualityHeight(entry.h))))
+  const heights = Array.from(new Set(entries.map((entry) => snapQualityHeight(entry.w, entry.h))))
   .sort((a, b) => b - a);
 
   return heights.map((height) => {
     let chosen: (typeof entries)[number] | undefined;
     for(const entry of entries) {
-      if(snapQualityHeight(entry.h) !== height) continue;
+      if(snapQualityHeight(entry.w, entry.h) !== height) continue;
       if(!chosen || entry.bandwidth < chosen.bandwidth) chosen = entry;
     }
 

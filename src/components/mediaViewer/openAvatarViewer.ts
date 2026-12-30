@@ -15,7 +15,8 @@ export default async function openAvatarViewer(
   prevTargets?: {element: HTMLElement, item: AvatarViewerItem}[],
   nextTargets?: typeof prevTargets,
   cachedPhoto?: Photo.photo,
-  fallbackPhotoId?: Photo.photo['id']
+  fallbackPhotoId?: Photo.photo['id'],
+  count?: number
 ) {
   const managers = bindManagersToSession(rootScope.managers);
   let photo = cachedPhoto || await managers.appProfileManager.getFullPhoto(peerId);
@@ -75,7 +76,7 @@ export default async function openAvatarViewer(
       photoId: el.item as string
     }));
 
-    new AppMediaViewerAvatar(peerId, fallbackPhotoId).openMedia({
+    new AppMediaViewerAvatar(peerId, fallbackPhotoId, count).openMedia({
       photoId: photo.id,
       photo,
       target: getTarget(),

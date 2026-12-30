@@ -471,57 +471,52 @@ export class AppDownloadManager {
       options.thumb = (media as Photo.photo).sizes.slice().pop() as PhotoSize.photoSize;
     }
 
-    const USE_SW = this.canSaveViaServiceWorker();
+    // Automatic downloads have no iframe to consume a stream. Leave the streamed name free for an explicit save.
+    if(justAttach) return this.downloadMedia(options, 'disc');
 
-    let url: string, pingPromise: Promise<any> | undefined, iframe: HTMLIFrameElement | undefined;
-    if(USE_SW) {
+    let pingPromise: Promise<any> | undefined, iframe: HTMLIFrameElement | undefined;
+    if(this.canSaveViaServiceWorker()) {
       const id = '' + (Math.random() * 0x7FFFFFFF | 0);
-      url = `d/${id}`;
+      const url = `d/${id}`;
       options.downloadId = id;
 
       pingPromise = apiManagerProxy.pingServiceWorkerWithIframe();
 
-      if(!justAttach) {
-        const {iframe: _iframe, onSuccess, onError} = this.createDownloadIframe(url);
-        iframe = _iframe;
+      const {iframe: _iframe, onSuccess, onError} = this.createDownloadIframe(url);
+      iframe = _iframe;
 
-        pingPromise = pingPromise.then(() => {
-          const deferred = deferredPromise<void>();
+      pingPromise = pingPromise.then(() => {
+        const deferred = deferredPromise<void>();
 
-          const onFinish = (good: boolean) => {
-            clearTimeout(timeout);
-            apiManagerProxy.serviceMessagePort.removeEventListener('downloadRequestReceived', onDownloadRequestReceived);
-            if(good) deferred.resolve();
-            else deferred.reject();
-          };
+        const onFinish = (good: boolean) => {
+          clearTimeout(timeout);
+          apiManagerProxy.serviceMessagePort.removeEventListener('downloadRequestReceived', onDownloadRequestReceived);
+          if(good) deferred.resolve();
+          else deferred.reject();
+        };
 
-          const onDownloadRequestReceived = (downloadId: string) => {
-            if(downloadId === id) {
-              onFinish(true);
-            }
-          };
+        const onDownloadRequestReceived = (downloadId: string) => {
+          if(downloadId === id) {
+            onFinish(true);
+          }
+        };
 
-          apiManagerProxy.serviceMessagePort.addEventListener('downloadRequestReceived', onDownloadRequestReceived);
+        apiManagerProxy.serviceMessagePort.addEventListener('downloadRequestReceived', onDownloadRequestReceived);
 
-          const timeout = window.setTimeout(() => {
-            onFinish(false);
-          }, 1500);
+        const timeout = window.setTimeout(() => {
+          onFinish(false);
+        }, 1500);
 
-          onSuccess();
+        onSuccess();
 
-          return deferred;
-        }, (err) => {
-          onError();
-          throw err;
-        });
-      }
+        return deferred;
+      }, (err) => {
+        onError();
+        throw err;
+      });
     }
 
     const promise = this.downloadMedia(options, 'disc', pingPromise);
-
-    if(justAttach) {
-      return promise;
-    }
 
     let element: HTMLElement | undefined, hadProgress = false;
     const onProgress = () => {

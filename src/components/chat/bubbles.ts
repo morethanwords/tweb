@@ -4900,8 +4900,11 @@ export default class ChatBubbles {
         } else {
           const hasAspecter = !!bubble.querySelector('.media-container-aspecter');
           elements.forEach((element) => {
-            element = element.querySelector('video, img') || element;
-            if(hasAspecter && !findUpClassName(element, 'media-container-aspecter')) return;
+            // The fitted frame and its blurred backdrop can both be canvases until the cover loads.
+            const frame = hasAspecter ? element.querySelector<HTMLElement>('.media-container-aspecter') : element;
+            if(!frame) return;
+            element = frame.querySelector('video, img') ||
+              (hasAspecter && frame.querySelector('.canvas-thumbnail')) || frame;
             const albumItem = findUpClassName(element, 'album-item');
             const parent = albumItem || element.parentElement;
             if(!parent || parents.has(parent)) return;
@@ -11186,6 +11189,7 @@ export default class ChatBubbles {
                 lazyLoadQueue,
                 loadPromises,
                 sizeType: 'documentName',
+                playOnClick: true,
                 searchContext: {
                   useSearch: false,
                   peerId: chatPeerId,
@@ -11483,6 +11487,7 @@ export default class ChatBubbles {
                 lazyLoadQueue: this.lazyLoadQueue,
                 loadPromises,
                 sizeType: 'documentName',
+                playOnClick: true,
                 searchContext: {
                   useSearch: false,
                   peerId: chatPeerId,

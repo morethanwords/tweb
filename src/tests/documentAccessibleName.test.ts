@@ -3,10 +3,13 @@ import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
 import '@/tests/helpers/a11yLayer';
 import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixture';
 import I18n from '@lib/langPack';
+import {installLocalStrings} from '@/tests/helpers/localLangPack';
+import deferredPromise from '@helpers/cancellablePromise';
+import pause from '@helpers/schedulers/pause';
 import type {MyDocument} from '@appManagers/appDocsManager';
 
 vi.mock('@components/wrappers/photo', () => ({default: async() => ({images: {}})}));
-vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
+vi.mock('@lib/apiManagerProxy', () => ({default: {serviceMessagePort: undefined}}));
 // * whether the browser can show pages sized by CSS round(), which jsdom cannot tell: as each test says
 const pdfViewer = vi.hoisted(() => ({supported: true}));
 vi.mock('@environment/pdfViewerSupport', () => ({
@@ -21,6 +24,7 @@ let wrapDocument: typeof import('@components/wrappers/document').default;
 
 beforeAll(async() => {
   wrapDocument = await loadWrapDocument();
+  installLocalStrings();
 });
 
 async function nameOf(doc: Omit<Partial<MyDocument>, 'mime_type'> & {mime_type: string}) {
@@ -39,6 +43,45 @@ describe('the button of a file in a message', () => {
     expect(await nameOf({_: 'document', id: '1', file_name: 'archive.zip', mime_type: 'application/zip', size: 1000})).toBe(
       I18n.format('AccDescr.DownloadDocument', true, ['archive.zip'])
     );
+  });
+
+  test.each([
+    ['archive.zip', 'application/zip', 'Download'],
+    ['paper.pdf', 'application/pdf', 'Open']
+  ])('names the action of the focused button while downloading %s and after cancellation', async(file_name, mime_type, action) => {
+    const {default: downloads} = await import('@lib/appDownloadManager');
+    const cancelDownload = vi.fn();
+    const managers = {apiFileManager: {
+      isDownloading: async() => true, downloadMedia: () => deferredPromise<Blob>(), cancelDownload
+    }};
+    downloads.construct(managers as any);
+    const doc = {_: 'document', id: '256', file_name, mime_type, size: 32 * 1024 * 1024};
+    const row = await wrapDocument(fileInMessage(doc, {managers, withTime: true, cacheContext: {downloaded: 0}}));
+    document.body.append(row);
+    const button = row.querySelector<HTMLButtonElement>('button.document-ico')!;
+    button.focus();
+    const label = button.getAttribute('aria-label');
+    button.click();
+    await pause(0);
+    expect(cancelDownload).toHaveBeenCalledWith('document_256');
+    expect(label).toBe('Cancel download of ' + file_name);
+    expect(button.getAttribute('aria-label')).toBe(action + ' file ' + file_name);
+    expect(document.activeElement).toBe(button);
+  });
+
+  test('distinguishes an upload from a download and restores the action for a locally available file', async() => {
+    const {default: downloads} = await import('@lib/appDownloadManager');
+    const upload = deferredPromise<void>();
+    downloads.construct({appMessagesManager: {getUploadPromise: () => upload}} as any);
+    const doc = {_: 'document', id: '-3', file_name: 'picture.jpg', mime_type: 'image/jpeg', size: 25 * 1024 * 1024};
+    const row = await wrapDocument(fileInMessage(doc, {uploadingFileName: 'picture.jpg'}));
+    document.body.append(row);
+    const button = row.querySelector<HTMLButtonElement>('button.document-ico')!;
+    expect(button.getAttribute('aria-label')).toBe('Cancel upload of picture.jpg');
+    upload.resolve();
+    await pause(0);
+    expect(button.getAttribute('aria-label')).toBe('Download file picture.jpg');
+    expect(button.querySelector('.manual')).toBeNull();
   });
 
   test('says it opens a Markdown file, which opens in Instant View', async() => {

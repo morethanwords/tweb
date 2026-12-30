@@ -77,7 +77,7 @@ test('keeps both codecs at the same resolution with filenames only in TL attribu
 // Android VideoPlayer.java:1176 groups 704 and 736 as 720p. Desktop data_document.cpp:592–610 keeps the smaller file.
 test('offers one download per quality, highest first, and requires distinct qualities for HLS', () => {
   const levels = getQualityLevels(mixed);
-  expect(levels.map(({id, h, url}) => [id, snapQualityHeight(h), url])).toEqual([
+  expect(levels.map(({id, w, h, url}) => [id, snapQualityHeight(w, h), url])).toEqual([
     [high.id, 1080, stream1080.uri],
     [compact.id, 720, stream736.uri],
     [low.id, 480, stream480.uri]
@@ -86,4 +86,10 @@ test('offers one download per quality, highest first, and requires distinct qual
   const single = getQualityLevels([medium, compactList, mediumList, compact]);
   expect(single.map(({id}) => id)).toEqual([compact.id]);
   expect(playsOverHls(single)).toBe(false);
+});
+
+test('portrait video keeps 720p and 1080p distinct for HLS playback', () => {
+  const high = pair('3', '13', 1080, 1920, 3_900_000);
+  const medium = pair('2', '12', 720, 1280, 1_820_000);
+  expect(playsOverHls(getQualityLevels([...medium, ...high]))).toBe(true);
 });

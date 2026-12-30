@@ -100,7 +100,10 @@ class Stream {
       accountNumber: this.info.accountNumber
     };
 
+    // Playback and read-ahead share the same bytes, even when playback raises their priority.
     const taskId = JSON.stringify(payload);
+    const forPlayback = !fromPreload && preload;
+    if(forPlayback) payload.priority = 1;
 
     const mtprotoMessagePort = getMtprotoMessagePort();
     let promises = deferredPromises.get(mtprotoMessagePort);
@@ -110,6 +113,7 @@ class Stream {
 
     let deferred = promises[taskId];
     if(deferred) {
+      if(forPlayback) serviceMessagePort.invokeVoid('prioritizeFilePart', payload, mtprotoMessagePort);
       return deferred.then((uploadFile) => uploadFile.bytes);
     }
 
@@ -132,7 +136,7 @@ class Stream {
 
     if(USE_CACHE) {
       this.saveChunkToCache(bytesPromise, alignedOffset, limit);
-      !fromPreload && preload && this.preloadChunks(alignedOffset, PRELOAD_SIZE);
+      if(forPlayback) this.preloadChunks(alignedOffset, PRELOAD_SIZE);
     }
 
     return bytesPromise;

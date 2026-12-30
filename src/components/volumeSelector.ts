@@ -59,6 +59,9 @@ export default class VolumeSelector extends RangeSelector {
         }
 
         this.setVolume({volume: value, muted: false, eventType: 'click'});
+      },
+      onMouseUp: () => {
+        if(this.useGlobalVolume && this.value) appMediaPlaybackController.rememberedVolume = this.value;
       }
     });
 
@@ -113,6 +116,12 @@ export default class VolumeSelector extends RangeSelector {
     const {volume, muted} = this.media ?? {};
 
     if(this.useGlobalVolume) {
+      if(!this.readGlobalVolume()) {
+        this.writeGlobalVolume(Math.min(appMediaPlaybackController.rememberedVolume, this.max));
+        appMediaPlaybackController.muted = false;
+        return;
+      }
+
       this.modifyGlobal(() => {
         appMediaPlaybackController.muted = !globalMuted;
       });
@@ -166,6 +175,8 @@ export default class VolumeSelector extends RangeSelector {
     }
 
     if(!this.mousedown) {
+      // Another slider observes every intermediate step of a drag to zero.
+      if(volume && this.useGlobalVolume && eventType === 'click') appMediaPlaybackController.rememberedVolume = volume;
       this.setProgress(muted ? 0 : volume);
     }
 

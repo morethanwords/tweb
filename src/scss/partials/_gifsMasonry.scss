@@ -27,6 +27,11 @@
   }
 }
 
+// wrapVideo appends the ready video even after a manual retry. A late preview must not be captured by sendFlights.
+.gif.grid-item:has(> .media-video) .media-photo {
+  display: none;
+}
+
 /* a press on a GIF still loading sends it, as on Android: its ring takes no press and offers no cancel. The arrow of a
    download that failed (`manual`) keeps its own press, which starts it again */
 .gif.grid-item .preloader-container:not(.manual) {

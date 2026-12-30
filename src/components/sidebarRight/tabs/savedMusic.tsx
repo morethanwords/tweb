@@ -72,6 +72,7 @@ function SavedMusicContent(props: {
           fontWeight: 400,
           voiceAsMusic: true,
           clickable: true,
+          playOnClick: true,
           lazyLoadQueue,
           autoDownloadSize: 0,
           getSize: () => 320,

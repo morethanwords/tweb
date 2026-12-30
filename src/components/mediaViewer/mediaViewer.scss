@@ -24,6 +24,12 @@ $switcher-width: 7rem;
     background: #000;
   }
 
+  &-topbar-left,
+  &-author,
+  &-author-right {
+    min-width: 0;
+  }
+
   &-author {
     height: 100%;
     cursor: pointer;
@@ -36,6 +42,7 @@ $switcher-width: 7rem;
   }
 
   &-userpic {
+    flex-shrink: 0;
     margin-inline-end: 1rem;
 
     @include respond-to(handhelds) {
@@ -44,24 +51,28 @@ $switcher-width: 7rem;
   }
 
   &-name {
+    @include text-overflow();
     line-height: var(--line-height);
     font-weight: var(--font-weight-bold);
     margin: .0625rem 0;
 
     @include respond-to(not-handhelds) {
       margin: .0625rem 0 .125rem;
+
+      .media-viewer-whole:not(.live) & {
+        max-width: calc(100vw / 3);
+      }
     }
   }
   
   &-date {
+    @include text-overflow();
     line-height: var(--line-height);
     font-size: .875rem;
   }
 
   &-buttons {
-    position: absolute;
-    top: 0;
-    inset-inline-end: 0;
+    flex-shrink: 0;
     display: flex;
     flex-flow: row nowrap;
     padding: .5rem .75rem;
@@ -490,7 +501,11 @@ $switcher-width: 7rem;
     align-items: center;
     justify-content: space-between;
     z-index: 5;
-    padding: 0 1.25rem;
+    padding-inline-start: 1.25rem;
+
+    .btn-icon {
+      flex-shrink: 0;
+    }
 
     .btn-icon,
     .media-viewer-author {
@@ -784,6 +799,7 @@ $switcher-width: 7rem;
     & ~ .media-viewer-movers {
       .default__button--big {
         opacity: 0 !important;
+        visibility: hidden;
       }
     }
   }
@@ -815,7 +831,11 @@ $switcher-width: 7rem;
 .media-viewer-whole.live {
 
   .media-viewer-topbar {
-    padding: 0 .75rem;
+    padding-inline-start: .75rem;
+
+    @include respond-to(handhelds) {
+      padding-inline-end: .75rem;
+    }
   }
 
   .media-viewer-userpic {

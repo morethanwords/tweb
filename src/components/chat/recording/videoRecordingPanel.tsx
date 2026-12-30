@@ -42,6 +42,7 @@ export default function VideoRecordingPanel(props: {
         />
         <ProgressRing
           size={STAGE_SIZE}
+          ref={(svg) => svg.setAttribute('viewBox', `0 0 ${STAGE_SIZE} ${STAGE_SIZE}`)}
           strokeOpacity={0.9}
           class="video-recording-progress-ring"
           progress={props.progress()}

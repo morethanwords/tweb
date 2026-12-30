@@ -152,7 +152,7 @@ function createWaveformBars(waveform: Uint8Array, duration: number) {
     container.append(svg);
   }
 
-  return {svg, container, availW};
+  return {svg, container};
 }
 
 /** Every class the row puts on itself: Solid owns `class` on the root once rendered, so a `classList.add` there would be undone by the next reactive update */
@@ -195,6 +195,7 @@ function AudioRow(props: {
   state: AudioRowState,
   content: () => JSX.Element,
   clickable: boolean,
+  playOnClick: boolean,
   ref: (toggle: HTMLElement) => void,
   playIconRef: (container: HTMLElement) => void
 }) {
@@ -218,6 +219,7 @@ function AudioRow(props: {
       classList={{
         'audio': true,
         'audio-details': true,
+        'cursor-pointer': props.playOnClick,
         'is-voice': props.state.isVoice,
         'is-out': props.state.isOut,
         'can-transcribe': props.state.canTranscribe,
@@ -249,7 +251,7 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
   let waveform = getAudioAttribute(doc)?.waveform || new Uint8Array([]);
   waveform = decodeWaveform(waveform.slice(0, 63));
 
-  const {svg, container: svgContainer, availW} = createWaveformBars(waveform, doc.duration ?? 0);
+  const {svg, container: svgContainer} = createWaveformBars(waveform, doc.duration ?? 0);
 
   let fakeSvgContainer: HTMLElement | undefined;
   if(svgContainer) {
@@ -325,55 +327,30 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
     if(progress) {
       const progressEl = progress;
       ctx.whenReady(() => {
-        let mousedown = false, mousemove = false;
-        progressEl.addEventListener('mouseleave', (e) => {
-          if(mousedown) {
-            ctx.togglePlay(undefined, true);
-            mousedown = false;
-          }
-          mousemove = false;
-        });
-        progressEl.addEventListener('mousemove', (e) => {
-          mousemove = true;
-          if(mousedown) scrub(e);
-        });
-        progressEl.addEventListener('mousedown', (e) => {
+        // A touch starting on the waveform must still be able to scroll the chat.
+        ctx.listenerSetter.add(progressEl)('mousedown', (e) => {
+          if(e.button !== 0 || !audio) return;
           e.preventDefault();
-          if(e.button !== 0) return;
-          if(audio && !audio.paused) {
-            ctx.togglePlay(undefined, false);
-          }
+          const {ownerDocument} = progressEl;
+          const {left, width} = progressEl.getBoundingClientRect();
+          if(!audio.paused) ctx.togglePlay(undefined, false);
+
+          const scrub = (event: MouseEvent) => {
+            if(!audio) return;
+            const fraction = clamp((event.clientX - left) / width, 0, 1);
+            // Avoid firing ended when the pointer goes past the last bar.
+            setCurrentTime(audio, fraction === 1 ? audio.duration - 0.01 : fraction * audio.duration);
+          };
 
           scrub(e);
-          mousedown = true;
-        });
-        progressEl.addEventListener('mouseup', (e) => {
-          if(mousemove && mousedown) {
+          ctx.listenerSetter.add(ownerDocument)('mousemove', scrub);
+          ctx.listenerSetter.add(ownerDocument)('mouseup', (event) => {
+            ctx.listenerSetter.removeManual(ownerDocument, 'mousemove', scrub);
+            scrub(event);
             ctx.togglePlay(undefined, true);
-            mousedown = false;
-          }
+          }, {once: true, capture: true});
         });
-        attachClickEvent(progressEl, (e) => {
-          cancelEvent(e);
-          if(audio && !audio.paused) scrub(e);
-        });
-
-        function scrub(e: MouseEvent | TouchEvent) {
-          if(!audio) return;
-          let offsetX: number;
-          if(!('touches' in e)) {
-            offsetX = e.offsetX;
-          } else {
-            const rect = (e.target as HTMLElement).getBoundingClientRect();
-            offsetX = e.targetTouches[0].pageX - rect.left;
-          }
-
-          let scrubTime = offsetX / availW * audio.duration;
-          if(audio.duration && scrubTime >= audio.duration) {
-            scrubTime = audio.duration - 0.01;
-          }
-          setCurrentTime(audio, scrubTime);
-        }
+        attachClickEvent(progressEl, cancelEvent);
       });
     }
 
@@ -539,6 +516,8 @@ export type AudioElementOptions = {
   noAutoDownload?: boolean,
   /** Keeps the duration out of the subtitle until the row plays */
   clickable?: boolean,
+  /** A press on a song plays it. In a `clickable` row, which leads to the message, only one on the title does */
+  playOnClick?: boolean,
   lazyLoadQueue?: LazyLoadQueue,
   loadPromises?: Promise<any>[],
   canTranscribe?: boolean,
@@ -582,8 +561,10 @@ export default async function createAudioElement(options: AudioElementOptions): 
   const isVoice = !options.voiceAsMusic && isRealVoice;
   const isOutgoing = options.message.pFlags.is_outgoing;
   const uploadingFileName = options.uploadingFileName ?? options.message?.uploadingFileName?.[0];
+  const playOnClick = doc.type === 'audio' && !!options.playOnClick;
 
   let listenerSetter: ListenerSetter | undefined = new ListenerSetter();
+  let preloader: ProgressivePreloader | undefined;
   let onTypeDisconnect: (() => void) | undefined;
   let dispose: (() => void) | undefined;
   let load: ((shouldPlay: boolean, controlledAutoplay?: boolean) => void) | undefined;
@@ -647,6 +628,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
         state={state}
         content={content}
         clickable={!!options.clickable}
+        playOnClick={playOnClick && !options.clickable}
         ref={(el) => toggle = el}
         playIconRef={(el) => playIconContainer = el}
       />
@@ -747,6 +729,20 @@ export default async function createAudioElement(options: AudioElementOptions): 
       el.togglePlay(e);
     });
 
+    if(playOnClick) {
+      const title = options.clickable && el.querySelector<HTMLElement>('.audio-title');
+      if(title) title.classList.add('cursor-pointer');
+      attachClickEvent(title || el, (e) => {
+        if(el.closest('.is-selecting') || (e.target as HTMLElement).closest('.audio-toggle, .audio-download, .progress-line, .time')) return;
+        cancelEvent(e);
+        if(preloader && !audio.src) {
+          if(!preloader.isBusy()) preloader.onClick();
+          return;
+        }
+        toggle.click();
+      }, {pressOnClick: true, listenerSetter});
+    }
+
     ctx.addAudioListener('ended', () => {
       syncPlayState();
       timeText.textContent = getDurationStr();
@@ -846,8 +842,6 @@ export default async function createAudioElement(options: AudioElementOptions): 
   }
 
   if(!isOutgoing) {
-    let preloader: ProgressivePreloader | undefined;
-
     const autoDownload = doc.type !== 'audio';
     onLoad?.(autoDownload);
 
@@ -951,9 +945,10 @@ export default async function createAudioElement(options: AudioElementOptions): 
       if(autoDownload) {
         r(false);
       } else {
+        // A click forwarded from the title has no mousedown on the toggle, even on touch screens.
         attachClickEvent(toggle, () => {
           r(true);
-        }, {once: true, listenerSetter});
+        }, {once: true, listenerSetter, pressOnClick: options.playOnClick});
       }
     }
   } else if(uploadingFileName) {

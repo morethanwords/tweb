@@ -11,6 +11,8 @@ import noop from '@helpers/noop';
 import {MiddlewareHelper, getMiddleware} from '@helpers/middleware';
 import positionElementByIndex from '@helpers/dom/positionElementByIndex';
 
+type GifCell = HTMLElement & {videoMiddleware?: MiddlewareHelper};
+
 export default class GifsMasonry {
   public lazyLoadQueue: LazyLoadQueueRepeat2;
   private scrollPromise: CancellablePromise<void>;
@@ -71,7 +73,7 @@ export default class GifsMasonry {
     this.lazyLoadQueue.clear();
   }
 
-  private processVisibleDiv(div: HTMLElement) {
+  private processVisibleDiv(div: GifCell) {
     const video = div.querySelector('video');
     if(video) {
       return;
@@ -94,8 +96,10 @@ export default class GifsMasonry {
           return;
         }
 
-        middlewareHelper.clean();
-        const middleware = middlewareHelper.get().create().get();
+        // The cell's preview may still be downloading when playback starts.
+        div.videoMiddleware?.destroy();
+        div.videoMiddleware = middlewareHelper.get().create();
+        const middleware = div.videoMiddleware.get();
         const res = await wrapVideo({
           doc,
           container: div as HTMLDivElement,
@@ -106,22 +110,14 @@ export default class GifsMasonry {
           middleware
         });
 
-        const promise = res.loadPromise;
-        promise.finally(() => {
-          middleware.onDestroy(() => {
-            res.video?.remove();
-          });
-
-          if(!middleware() || !this.lazyLoadQueue.intersector.isVisible(div)) {
+        middleware.onDestroy(() => res.video?.remove());
+        try {
+          await res.loadPromise;
+        } finally {
+          if(!this.lazyLoadQueue.intersector.isVisible(div)) {
             this.processInvisibleDiv(div);
-            return;
           }
-
-          const thumb = div.querySelector('img, canvas');
-          thumb && thumb.classList.add('hide');
-        });
-
-        return promise;
+        }
       });
 
       return promise;
@@ -130,16 +126,13 @@ export default class GifsMasonry {
     this.lazyLoadQueue.push({div, load});
   }
 
-  public processInvisibleDiv = (div: HTMLElement) => {
+  public processInvisibleDiv = (div: GifCell) => {
     return this.scrollPromise.then(async() => {
       if(this.lazyLoadQueue.intersector.isVisible(div)) {
         return;
       }
 
-      const thumb = div.querySelector('img, canvas');
-
-      if(thumb) {
-        thumb.classList.remove('hide');
+      if(div.querySelector('img, canvas')) {
         await doubleRaf();
       }
 
@@ -147,7 +140,8 @@ export default class GifsMasonry {
         return;
       }
 
-      div.middlewareHelper?.clean();
+      div.videoMiddleware?.destroy();
+      div.videoMiddleware = undefined;
     });
   };
 

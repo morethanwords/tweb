@@ -30,6 +30,7 @@ export type ServiceRequestFilePartTaskPayload = {
   dcId: number,
   offset: number,
   limit: number,
+  priority?: number,
   accountNumber: ActiveAccountNumber
 };
 
@@ -96,6 +97,7 @@ export default class ServiceMessagePort<Master extends boolean = false> extends 
   clearCacheStoragesByNames: (payload: CacheStorageDbName[]) => void,
 
   requestFilePart: (payload: ServiceRequestFilePartTaskPayload) => MaybePromise<MyUploadFile>,
+  prioritizeFilePart: (payload: ServiceRequestFilePartTaskPayload) => void,
   cancelFilePartRequests: (payload: {docId: DocId, accountNumber: ActiveAccountNumber}) => void,
   requestRtmpState: (payload: {call: InputGroupCall.inputGroupCall, accountNumber: ActiveAccountNumber}) => MaybePromise<GroupCallRtmpState>,
   requestRtmpPart: (payload: ServiceRequestRtmpPartTaskPayload) => MaybePromise<VideoStreamInfo | undefined>,

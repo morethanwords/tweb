@@ -29,23 +29,29 @@
 }
 
 .video-recording-circle {
+  $max-size: min(90vw, 70vh);
+
   position: relative;
   border-radius: 50%;
   overflow: hidden;
   background-color: #000;
   box-shadow: 0 8px 40px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .04);
-  max-width: 90vw;
-  max-height: 70vh;
+  max-width: $max-size;
+  max-height: $max-size;
   // The stage is click-through; re-enable the circle so a click on the preview is caught by the recording dismiss-guard and does
   // not trigger the discard confirmation
   pointer-events: auto;
 }
 
-.video-recording-preview {
+.video-recording-preview,
+.video-recording-progress-ring {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+.video-recording-preview {
   object-fit: cover;
   // Front camera mirrored to feel natural (recorded file is not mirrored).
   transform: scaleX(-1);
@@ -56,7 +62,5 @@
 }
 
 .video-recording-progress-ring {
-  position: absolute;
-  inset: 0;
   pointer-events: none;
 }

@@ -93,6 +93,7 @@ export default class VideoPlayer extends ControlsHover {
   public emptyPipVideoSource: CanvasImageSource;
 
   protected listenKeyboardEvents?: 'always' | 'fullscreen';
+  private isCovered: () => boolean;
   private inline: boolean;
   private activity = false;
   protected useGlobalVolume?: VolumeSelector['useGlobalVolume'];
@@ -122,6 +123,7 @@ export default class VideoPlayer extends ControlsHover {
     onPip,
     onPipClose,
     listenKeyboardEvents,
+    isCovered = () => overlayCounter.overlaysActive > 1,
     useGlobalVolume,
     onVolumeChange,
     onFullScreen,
@@ -144,6 +146,7 @@ export default class VideoPlayer extends ControlsHover {
     onPip?: VideoPlayer['onPip'],
     onPipClose?: VideoPlayer['onPipClose'],
     listenKeyboardEvents?: VideoPlayer['listenKeyboardEvents'],
+    isCovered?: () => boolean,
     useGlobalVolume?: VolumeSelector['useGlobalVolume'],
     onVolumeChange?: VideoPlayer['onVolumeChange'],
     onFullScreen?: (active: boolean) => void,
@@ -171,6 +174,7 @@ export default class VideoPlayer extends ControlsHover {
     this.onFullScreen = onFullScreen;
 
     this.listenKeyboardEvents = listenKeyboardEvents;
+    this.isCovered = isCovered;
     this.inline = inline;
     this.useGlobalVolume = useGlobalVolume;
     this.shouldEnableSoundOnClick = shouldEnableSoundOnClick;
@@ -308,6 +312,7 @@ export default class VideoPlayer extends ControlsHover {
       return;
     }
 
+    const moveFocus = isPlaying && Modes.a11y && this.mainToggle?.matches(':focus-visible');
     this.wrapper.classList.toggle('is-playing', isPlaying);
     const icon: Icon = isPlaying ? 'pause_filled' : 'play_filled';
     const labelKey = getIconButtonLabelKey(icon);
@@ -315,6 +320,7 @@ export default class VideoPlayer extends ControlsHover {
       toggle.replaceChildren(Icon(icon));
       if(labelKey) _i18n(toggle, labelKey, undefined, 'aria-label');
     });
+    if(moveFocus) this.toggles[0].focus({preventScroll: true});
   }
 
   private stylePlayer(initDuration: number | undefined, subtitleSource?: SubtitleSource) {
@@ -335,6 +341,12 @@ export default class VideoPlayer extends ControlsHover {
     if(skin === 'default') {
       if(this.canPause && !inline) {
         const mainToggle = this.mainToggle = Button(`${skin}__button--big toggle`, {noRipple: true, icon: 'play_filled'});
+        attachClickEvent(mainToggle, (e) => {
+          // A tap on Play is not a tap on the video that hides the controls.
+          e.stopPropagation();
+          this.togglePlay(true);
+          if(IS_TOUCH_SUPPORTED) this.showControls();
+        }, {listenerSetter, pressOnClick: true});
         wrapper.firstElementChild?.after(mainToggle);
       }
 
@@ -429,14 +441,13 @@ export default class VideoPlayer extends ControlsHover {
         }, {listenerSetter: this.listenerSetter});
       }
 
-      if(this.listenKeyboardEvents && (!IS_TOUCH_SUPPORTED || subtitleSource)) {
+      if(this.listenKeyboardEvents) {
         listenerSetter.addCleanup(bindActiveWindowListener((win) => win.document, 'keydown', (e) => {
           if(
-            (IS_TOUCH_SUPPORTED && e.code !== 'KeyC') ||
-            overlayCounter.overlaysActive > 1 ||
-            // with the a11y layer a key a focused control or an open menu took is theirs, not the player's; Space on a focused button is a click, which cancelling the key would eat (the big play button has no click of its own, and a link opens with Enter: their Space is the player's)
+            this.isCovered() ||
+            // Cancelling Space on a focused button eats its click. Links open with Enter and leave Space to the player.
             (Modes.a11y && (e.defaultPrevented || contextMenuController.isOpened() || (
-              e.code === 'Space' && e.target !== this.mainToggle &&
+              e.code === 'Space' &&
               (e.target as HTMLElement).closest?.('button, select, textarea, input:not([type="range"])')
             ))) ||
             getAppWindow().document.pictureInPictureElement === video ||
@@ -458,16 +469,15 @@ export default class VideoPlayer extends ControlsHover {
           } else if(code === 'KeyF' && isAlone) {
             this.toggleFullScreen();
           } else if(code === 'KeyM' && isAlone) {
-            if(inline) volumeSelector.onMuteClick();
-            else appMediaPlaybackController.muted = !appMediaPlaybackController.muted;
+            volumeSelector.onMuteClick();
           } else if(code === 'Space' && this.canPause) {
             this.togglePlay();
           } else if(e.altKey && !IS_CHROMEOS && (code === 'Equal' || code === 'Minus') && this.canSeek) { // ChromeOS minimizes and maximizes windows with these
             const add = code === 'Equal' ? 1 : -1;
             this.playbackRateButton.controls.changeRateByAmount(add);
           } else if(isAlone && !e.shiftKey && this.canSeek && (key === 'ArrowLeft' || key === 'ArrowRight') && wrapper.classList.contains('ckin__fullscreen')) {
-            if(key === 'ArrowLeft') appMediaPlaybackController.seekBackward({action: 'seekbackward'}, video);
-            else appMediaPlaybackController.seekForward({action: 'seekforward'}, video);
+            if(key === 'ArrowLeft') appMediaPlaybackController.seekBackward({action: 'seekbackward', seekOffset: 5}, video);
+            else appMediaPlaybackController.seekForward({action: 'seekforward', seekOffset: 5}, video);
           } else {
             good = false;
           }

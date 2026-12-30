@@ -277,7 +277,7 @@
       }
 
       @include animation-level(1) {
-        transition: opacity var(--layer-transition);
+        transition: opacity var(--layer-transition), visibility var(--layer-transition);
       }
 
       @include respond-to(handhelds) {
@@ -384,6 +384,7 @@
   &.is-seeking {
     .default__button--big {
       opacity: 0;
+      visibility: hidden;
     }
   }
 
@@ -851,11 +852,19 @@ input[type=range] {
 }
 
 .bottom-controls {
+  $height: 2.25rem;
   padding: 0 .625rem;
-  height: 2.25rem;
+  height: $height;
   display: flex;
   justify-content: space-between;
   align-items: center;
+
+  @include respond-to(not-handhelds) {
+    // The 40px buttons would otherwise overlap the last 2px of the seek bar.
+    :where(.ckin__player:not(.media-video-mini)) .media-progress-line + & .default__button {
+      max-height: $height;
+    }
+  }
 
   @include respond-to(handhelds) {
     height: 3.625rem;

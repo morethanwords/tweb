@@ -23,12 +23,13 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
   private fallbackPhotoId?: Photo.photo['id'];
   private photoActions: ReturnType<typeof getPeerProfilePhotoActions>;
 
-  constructor(peerId: PeerId, fallbackPhotoId?: Photo.photo['id']) {
+  constructor(peerId: PeerId, fallbackPhotoId?: Photo.photo['id'], count?: number) {
     super(new AvatarListLoader({peerId, managers: rootScope.managers, fallbackPhotoId}), ['delete']);
 
     this.peerId = peerId;
     this.fallbackPhotoId = fallbackPhotoId;
-    if(import.meta.hot) this.hotArguments = () => [peerId, fallbackPhotoId];
+    if(count !== undefined) this.listLoader.count = count;
+    if(import.meta.hot) this.hotArguments = () => [peerId, fallbackPhotoId, this.listLoader.count];
 
     const baseOnLoadedMore = this.listLoader.onLoadedMore;
     this.listLoader.onLoadedMore = () => {
@@ -258,10 +259,8 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
 
     const index = this.listLoader.index; // 0-based; -1 until the count is known
     const count = this.listLoader.count;
-    if(count !== undefined && index >= 0) {
-      // the fallback takes one slot in count but is shown as a label
-      const total = this.fallbackPhotoId ? count - 1 : count;
-      if(total > 1) return i18n('Of', [index + 1, total]);
+    if(index >= 0 && count > 1) {
+      return i18n('Of', [index + 1, count]);
     }
 
     return undefined;

@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {constructChatBubbles, constructListeningChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
+import '@lib/polyfill';
 import '@helpers/peerIdPolyfill';
 import pause from '@helpers/schedulers/pause';
 import positionElementByIndex from '@helpers/dom/positionElementByIndex';
@@ -28,7 +29,7 @@ import wrapDocument from '@components/wrappers/document';
 import referencePhoto from '@/tests/helpers/referencePhoto';
 import {ManualIntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import type {MyDocument} from '@appManagers/appDocsManager';
-import type {Message, MessageFwdHeader} from '@layer';
+import type {Document as TgDocument, Message, MessageFwdHeader} from '@layer';
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 let BubbleGroups: typeof import('@components/chat/bubbleGroups').default;
@@ -2367,7 +2368,7 @@ test('a single photo keeps its proportions when the chat limits its width', asyn
   expect(container.classList).toContain('media-container-responsive');
 });
 
-describe('a non-autoplay video without a thumbnail', () => {
+describe('a video before its preview loads', () => {
   const {openMedia, setSearchContext} = useMockAppMediaViewer();
   let downloadMediaURL: ReturnType<typeof vi.spyOn>;
 
@@ -2383,15 +2384,16 @@ describe('a non-autoplay video without a thumbnail', () => {
     document.documentElement.removeAttribute('dir');
   });
 
-  async function makePreview(options: {size?: number, canAutoplay?: boolean, onlyPreview?: boolean, type?: 'video' | 'gif'} = {}) {
+  async function makePreview(options: {size?: number, canAutoplay?: boolean, onlyPreview?: boolean, type?: 'video' | 'gif', thumbs?: MyDocument['thumbs']} = {}) {
     const doc = {
       _: 'document',
       id: '1',
       mime_type: 'video/mp4',
       size: options.size ?? 410078932,
       type: options.type ?? 'video',
-      w: 1920,
-      h: 1080,
+      thumbs: options.thumbs,
+      w: options.thumbs ? 720 : 1920,
+      h: options.thumbs ? 1280 : 1080,
       duration: 1420,
       supportsStreaming: true
     } as MyDocument;
@@ -2400,7 +2402,7 @@ describe('a non-autoplay video without a thumbnail', () => {
       mid: 1,
       peerId: 1,
       pFlags: {},
-      message: '',
+      message: options.thumbs ? 'Weekend' : '',
       media: {_: 'messageMediaDocument', pFlags: {}, document: doc}
     } as Message.message;
     const bubble = makeMessageBubble(message.peerId!, message.mid!);
@@ -2410,9 +2412,10 @@ describe('a non-autoplay video without a thumbnail', () => {
     bubble.append(attachment);
     document.body.append(bubble);
 
-    await wrapVideo({
+    const wrapped = await wrapVideo({
       doc,
       message,
+      autoDownload: options.thumbs && {photo: 0, video: 0, file: 0},
       container: attachment,
       boxWidth: 480,
       boxHeight: 480,
@@ -2432,7 +2435,7 @@ describe('a non-autoplay video without a thumbnail', () => {
       const event = new MouseEvent('click', {bubbles: true, cancelable: true});
       return harness.checkTargetForMediaViewer(element, event);
     };
-    return {bubble, attachment, message, harness, click};
+    return {bubble, attachment, message, harness, click, wrapped, doc};
   }
 
   test.each(['ltr', 'rtl'])('opens the viewer from its empty attachment in %s', async(dir) => {
@@ -2506,6 +2509,27 @@ describe('a non-autoplay video without a thumbnail', () => {
 
     expect(openMedia).toHaveBeenCalledOnce();
     expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message}));
+  });
+
+  test.each(['ltr', 'rtl'])('opens a portrait video with photo downloads off in %s', async(dir) => {
+    document.documentElement.dir = dir;
+    using _blur = vi.spyOn(await import('@helpers/blur'), 'default').mockImplementation(() => ({
+      canvas: Object.assign(document.createElement('canvas'), {className: 'canvas-thumbnail'}),
+      promise: Promise.resolve()
+    }));
+    const cover = referencePhoto('2', []);
+    cover.sizes.unshift({_: 'photoStrippedSize', type: 'i', bytes: new Uint8Array([1, 16, 16, 42])});
+    downloadMediaURL.mockRejectedValue(new Error('cache miss'));
+    await vi.mocked(apiManagerProxy.getCacheContext).withImplementation(() => generateEmptyThumb('x'), async() => {
+      const {attachment, message, click, wrapped, doc} = await makePreview({thumbs: cover.sizes as TgDocument.document['thumbs'], size: 4000000, canAutoplay: false});
+      await expect(wrapped.loadPromise).rejects.toThrow('cache miss');
+      expect(downloadMediaURL).toHaveBeenCalledWith(expect.objectContaining({media: doc, onlyCache: true}));
+      const poster = attachment.querySelector<HTMLElement>('.media-container-aspecter canvas')!;
+      expect(poster).toBeTruthy();
+      expect(click(poster)).toBe(true);
+      expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message, target: poster}));
+      expect(click(attachment.querySelector('.video-play')!)).toBe(true);
+    });
   });
 
   test('opens from the play button over a picture too', async() => {

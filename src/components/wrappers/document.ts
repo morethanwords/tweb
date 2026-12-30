@@ -130,6 +130,7 @@ export default async function wrapDocument({
   canTranscribeVoice,
   isOut,
   clickable,
+  playOnClick,
   uploadingFileName,
   shouldWrapAsVoice,
   customAudioToTextButton,
@@ -157,6 +158,7 @@ export default async function wrapDocument({
   canTranscribeVoice?: boolean,
   isOut?: boolean,
   clickable?: boolean,
+  playOnClick?: boolean,
   uploadingFileName?: string,
   customAudioToTextButton?: HTMLElement,
   shouldWrapAsVoice?: boolean,
@@ -187,6 +189,7 @@ export default async function wrapDocument({
       showSender,
       noAutoDownload,
       clickable,
+      playOnClick,
       lazyLoadQueue,
       loadPromises,
       uploadingFileName,
@@ -234,10 +237,6 @@ export default async function wrapDocument({
   const canOpenNewTab = () => canOpen && !(docDiv as any).message?.pending && isReadable((docDiv as any).doc);
   const opensNewTab = (e?: Event) => canOpenNewTab() && asksForNewTab(e);
   const icoDiv = canOpen && Modes.a11y ? Button('', {noRipple: true}) : document.createElement('div');
-  if(canOpen && Modes.a11y) {
-    const opens = isMarkdown(doc) || isReadable(doc) || isViewable(doc);
-    icoDiv.setAttribute('aria-label', I18n.format(opens ? 'AccDescr.OpenDocument' : 'AccDescr.DownloadDocument', true, [doc.file_name || 'Unknown.file']));
-  }
   icoDiv.classList.add('document-ico');
   let icoTextEl: HTMLElement;
 
@@ -346,6 +345,16 @@ export default async function wrapDocument({
   }
 
   let downloadDiv: HTMLElement | null = null, preloader: ProgressivePreloader | null = null;
+  const updateLabel = (busy: boolean) => {
+    if(!canOpen || !Modes.a11y) return;
+    const doc = (docDiv as any).doc as MyDocument;
+    const key = busy ?
+      (preloader?.isUpload ? 'AccDescr.CancelDocumentUpload' : 'AccDescr.CancelDocumentDownload') :
+      (isMarkdown(doc) || isReadable(doc) || isViewable(doc) ? 'AccDescr.OpenDocument' : 'AccDescr.DownloadDocument');
+    icoDiv.setAttribute('aria-label', I18n.format(key, true, [doc.file_name || 'Unknown.file']));
+  };
+  updateLabel(false);
+
   const onLoad = () => {
     docDiv.classList.remove('downloading');
 
@@ -381,12 +390,14 @@ export default async function wrapDocument({
 
   const addByteProgress = (promise: CancellablePromise<any>) => {
     docDiv.classList.add('downloading');
+    updateLabel(true);
 
     const sizeContainer = document.createElement('span');
     const _bytesContainer = formatBytes(doc.size ?? 0);
     sizeContainer.style.position = 'absolute';
     sizeContainer.style.insetInlineStart = '0';
     promise.then(() => preloader?.whenCaughtUp()).then(onLoad, () => docDiv.classList.remove('downloading')).finally(() => {
+      updateLabel(false);
       bytesContainer.style.visibility = '';
       sizeContainer.remove();
     });

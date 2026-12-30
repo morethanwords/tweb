@@ -302,6 +302,10 @@ export default function createChatAudio(
   listenerSetter.add(appMediaPlaybackController)('pause', onPause);
   listenerSetter.add(appMediaPlaybackController)('stop', onStop);
   listenerSetter.add(appMediaPlaybackController)('playbackParams', onPlaybackParams);
+  listenerSetter.add(appMediaPlaybackController)('playbackRestored', () => {
+    onPlaybackParams(appMediaPlaybackController.getPlaybackParams());
+    volumeSelector.setGlobalVolume();
+  });
 
   // hidden, the plate goes on naming what was played last: another account's, or a locked client's
   listenerSetter.add(rootScope)('account_switched', () => {

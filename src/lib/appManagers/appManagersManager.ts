@@ -404,9 +404,11 @@ export class AppManagersManager {
     } else {
       this.serviceMessagePort = new ServiceMessagePort();
       this.serviceMessagePort.addMultipleEventsListeners({
-        requestFilePart: (payload) => {
-          const {docId, dcId, offset, limit, accountNumber} = payload;
-          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.requestDocPart(docId, dcId, offset, limit));
+        requestFilePart: ({docId, dcId, offset, limit, accountNumber, priority}) => {
+          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.requestDocPart(docId, dcId, offset, limit, priority));
+        },
+        prioritizeFilePart: ({docId, offset, limit, accountNumber, priority}) => {
+          if(priority) return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.prioritizeDocPart(docId, offset, limit, priority));
         },
         cancelFilePartRequests: ({docId, accountNumber}) => {
           return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.cancelDocPartsRequests(docId));

@@ -79,6 +79,7 @@ export default async function wrapGroupedDocuments({
       managers,
       fontWeight,
       fontSize,
+      playOnClick: true,
       canTranscribeVoice,
       isOut
     });

@@ -153,7 +153,7 @@ export class ApiFileManager extends AppManager {
 
   private downloadPulls: {
     [dcId: string]: Array<{
-      id?: number,
+      id?: number | string,
       queueId: number,
       cb: () => any,
       deferred: {
@@ -236,7 +236,7 @@ export class ApiFileManager extends AppManager {
     priority = 0
   }: {
     dcId: DcId,
-    id?: number,
+    id?: number | string,
     cb: () => R,
     activeDelta: number,
     queueId?: number,
@@ -257,6 +257,15 @@ export class ApiFileManager extends AppManager {
     this.downloadCheck(dcId);
 
     return promise as R;
+  }
+
+  public prioritizeDownload(dcId: DcId, id: string, priority: number) {
+    const queue = this.downloadPulls[dcId];
+    const index = queue?.findIndex((item) => item.id === id && item.priority < priority);
+    if(index === undefined || index < 0) return;
+
+    queue[index].priority = priority;
+    insertInDescendSortedArray(queue, queue[index], 'priority', index);
   }
 
   private downloadCheck(dcId: string | number) {
@@ -517,7 +526,7 @@ export class ApiFileManager extends AppManager {
     location: InputFileLocation,
     offset: number,
     limit: number,
-    id?: number,
+    id?: number | string,
     queueId?: number,
     checkCancel?: () => void,
     floodMaxTimeout?: number,
@@ -864,8 +873,13 @@ export class ApiFileManager extends AppManager {
       prepared.push(item);
     };
 
-    if(cacheStorage && (!downloadStorage || possibleSize <= MAX_FILE_SAVE_SIZE)) {
-      cachePrepared = cacheStorage.prepareWriting(cacheFileName, possibleSize, options.mimeType)
+    // A save during automatic download can stream the same Blob. Replacing its cache writer
+    // would fetch every part twice and leave the original download unreachable by cancelDownload.
+    const fitsInCache = possibleSize <= MAX_FILE_SAVE_SIZE;
+    const pending = downloadStorage && fitsInCache && !process && !options.noCache &&
+      location._ === 'inputDocumentFileLocation' ? this.getDownload(cacheFileName) : undefined;
+    if(!pending && cacheStorage && (!downloadStorage || fitsInCache)) {
+      cachePrepared = cacheStorage.prepareWriting(cacheFileName, possibleSize, options.mimeType);
       attach(cachePrepared, cacheFileName);
     }
 
@@ -899,7 +913,7 @@ export class ApiFileManager extends AppManager {
       getFile = downloadStorage.getFile.bind(downloadStorage);
     }
 
-    getFile(cacheFileName).then(async(blob: Blob) => {
+    (pending ?? getFile(cacheFileName)).then(async(blob: Blob) => {
       checkCancel();
 
       // Older cache entries can still hold sender-supplied SVGs under their original executable MIME type.
@@ -929,7 +943,7 @@ export class ApiFileManager extends AppManager {
         cachePrepared.deferred.resolve(blob);
       }
     }).catch(async(err: ApiError) => {
-      if(options.onlyCache) {
+      if(options.onlyCache || (pending && err?.type !== 'NO_ENTRY_FOUND')) {
         errorHandler(null, err);
         return;
       }

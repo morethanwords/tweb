@@ -221,7 +221,8 @@ export default class PeerProfileAvatars {
           prevTargets,
           nextTargets,
           currentPhoto,
-          this.fallbackPhotoId
+          this.fallbackPhotoId,
+          this.listLoader.count
         );
         freeze = false;
       } else {
@@ -423,9 +424,10 @@ export default class PeerProfileAvatars {
           const maxId: Photo.photo['id'] = anchor as any;
           return managers.appPhotosManager.getUserPhotos(peerId, maxId, loadCount).then((value) => {
             const items = value.photos.slice();
-            let count = value.count;
+            // For photos.photos the manager counts the returned IDs after removing the current photo.
+            let count = Math.max(value.count, items.length + (anchor ? 1 : 0));
             if(this.fallbackPhotoId) {
-              if(count !== undefined) count += 1;
+              count += 1;
               if(!this.fallbackAppended && value.photos.length < loadCount) {
                 items.push(this.fallbackPhotoId);
                 this.fallbackAppended = true;

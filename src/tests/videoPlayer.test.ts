@@ -13,15 +13,48 @@ vi.mock('@components/appMediaPlaybackController', () => ({
 
 import Modes from '@config/modes';
 import VideoPlayer from '@lib/mediaPlayer';
+import {hlsInstancesByVideo} from '@lib/hls/hlsInstancesByVideo';
+import {createQualityLevelsSwitchButton} from '@lib/mediaPlayer/qualityLevelsSwitchButton';
+import contextMenuController from '@helpers/contextMenuController';
+import overlayCounter from '@helpers/overlayCounter';
 import withAppInFrame from '@/tests/helpers/appWindowFrame';
 import {makeStream} from '@/tests/helpers/callMedia';
 import pressKey from '@/tests/helpers/pressKey';
 import {mountVideo} from '@/tests/helpers/videoPlayer';
 
+test('a portrait video switches to the rendition named in the quality menu', async() => {
+  const {container, video} = mountVideo();
+  const hls = {
+    levels: [
+      {width: 480, height: 854, bitrate: 400_000},
+      {width: 720, height: 1280, bitrate: 900_000},
+      {width: 1080, height: 1920, bitrate: 2_500_000}
+    ],
+    bandwidthEstimate: 1_000_000,
+    currentLevel: -1
+  };
+  hlsInstancesByVideo.set(video, hls as any);
+  const button = createQualityLevelsSwitchButton({video, skin: 'default'});
+  container.append(button.element);
+  onTestFinished(() => {
+    contextMenuController.close();
+    button.dispose();
+    container.remove();
+  });
+  await button.controls.loadQualityLevels();
+  const toggle = await vi.waitUntil(() => container.querySelector<HTMLElement>('.btn-menu-toggle'));
+  toggle.click();
+  const menu = await vi.waitUntil(() => document.querySelector('.btn-menu.active'));
+  const items = [...menu.querySelectorAll<HTMLElement>('.btn-menu-item-auxiliary-text')];
+  expect.soft(items.map((item) => item.textContent)).toEqual(['1080p', '720p', '480p']);
+  items[0].click();
+  expect(hls.currentLevel).toBe(2);
+});
+
 describe('VideoPlayer keyboard shortcuts', () => {
-  function mount() {
+  function mount(isCovered?: () => boolean) {
     const {container, video} = mountVideo();
-    const player = new VideoPlayer({video, container, duration: 60, listenKeyboardEvents: 'always'});
+    const player = new VideoPlayer({video, container, duration: 60, listenKeyboardEvents: 'always', isCovered});
     const toggleFullScreen = vi.spyOn(player as any, 'toggleFullScreen').mockImplementation(() => {});
     return {player, toggleFullScreen};
   }
@@ -54,6 +87,21 @@ describe('VideoPlayer keyboard shortcuts', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(toggleFullScreen).toHaveBeenCalledOnce();
+    player.cleanup();
+  });
+
+  test.each([true, false])('a viewer opened over a popup keeps the keys until something covers it (covered: %s)', (covered) => {
+    overlayCounter.isOverlayActive = true;
+    overlayCounter.isDarkOverlayActive = true;
+    onTestFinished(() => {
+      overlayCounter.isDarkOverlayActive = false;
+      overlayCounter.isOverlayActive = false;
+    });
+    const {player, toggleFullScreen} = mount(() => covered);
+
+    pressKey(document.body, 'f', {code: 'KeyF'});
+
+    expect(toggleFullScreen).toHaveBeenCalledTimes(covered ? 0 : 1);
     player.cleanup();
   });
 
@@ -167,11 +215,13 @@ describe('VideoPlayer Space key with a11y layer', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  test('Space on the big play button, which has no click of its own, still toggles the playback', () => {
+  test('Space on the big play button leaves playback to its native click', () => {
     const {player, togglePlay} = createPlayer();
     const event = pressSpace(player.mainToggle);
-    expect(togglePlay).toHaveBeenCalledTimes(1);
-    expect(event.defaultPrevented).toBe(true);
+    expect(event.defaultPrevented).toBe(false);
+    expect(togglePlay).not.toHaveBeenCalled();
+    player.mainToggle.click();
+    expect(togglePlay).toHaveBeenCalledOnce();
   });
 
   test('Space on a focused link in the caption still toggles the playback: a link opens with Enter', () => {

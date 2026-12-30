@@ -107,6 +107,7 @@ export type AddMediaArgs = {
 export class AppMediaPlaybackController extends EventListenerBase<{
   play: (details: NonNullable<ReturnType<AppMediaPlaybackController['getPlayingDetails']>>) => void,
   singleMedia: (media?: HTMLMediaElement) => void,
+  playbackRestored: () => void,
   pause: () => void,
   playbackParams: (params: ReturnType<AppMediaPlaybackController['getPlaybackParams']>, changed: keyof typeof params) => void,
   stop: () => void
@@ -132,6 +133,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   private listLoaderFactory: MediaListLoaderFactory;
 
   public volume: number;
+  public rememberedVolume: number;
   /** Voice/round-only boost on top of the shared `volume` (WebAudio gain, {@link applyVolumeToMedia}): the 0–100% slider range is `volume`, 100–200% is this boost. Both are clamped to [0, 1] */
   public boost: number;
   public muted: boolean;
@@ -347,21 +349,22 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   }
 
   public getPlaybackParams() {
-    const {volume, boost, muted, playbackRate, playbackRates, loop, round} = this;
+    // Startup saves the normalized values before construct installs the public getters.
     return {
-      volume,
-      boost,
-      muted,
-      playbackRate,
-      playbackRates,
-      loop,
-      round
+      volume: this._volume,
+      boost: this._boost,
+      muted: this._muted,
+      playbackRate: this._playbackRate,
+      playbackRates: this.playbackRates,
+      loop: this._loop,
+      round: this._round
     };
   }
 
   public setPlaybackParams(params: ReturnType<AppMediaPlaybackController['getPlaybackParams']>) {
     this.playbackRates = params.playbackRates;
     this._volume = clamp(params.volume ?? 1, 0, 1);
+    this.rememberedVolume = this._volume || 1;
     // older states stored the voice boost inside `volume`: when `boost` is absent, recover it from the part of `volume` above 100%
     this._boost = clamp(params.boost ?? Math.max((params.volume ?? 1) - 1, 0), 0, 1);
     this._muted = params.muted;
@@ -1095,6 +1098,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
 
     if(force) {
+      if(!this.mediaSessionOwner) this.setCurrentMediadata();
       this.dispatchEvent('stop');
     }
 
@@ -1194,7 +1198,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
 
   private bindBrowserCallback(cb: (video: HTMLVideoElement | undefined, details: MediaSessionActionDetails) => void) {
     const handler: MediaSessionActionHandler = (details) => {
-      if(this.mediaLessPlayback) return;
+      if(this.mediaLessPlayback || !this.mediaSessionOwner) return;
       const video = this.browserVideo;
       if(this.inlineVideo) {
         if(details.action === 'pause' || details.action === 'stop') this.inlineVideo.autoplay = false;
@@ -1318,22 +1322,11 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     listLoader.load(false);
   }
 
-  private getPlaybackMediaTypeFromMessage(message?: Message.message) {
-    const doc = getMediaFromMessage(message, true) as MyDocument;
-    let mediaType: PlaybackMediaType = 'audio';
-    if(doc?.type) {
-      if(doc.type === 'voice' || doc.type === 'round') {
-        mediaType = 'voice';
-      } else if(doc.type === 'video') {
-        mediaType = 'video';
-      }
-    }
-
-    return mediaType;
-  }
-
   public setMedia(media: HTMLMediaElement, message?: Message.message, standalone?: boolean) {
-    const mediaType = this.getPlaybackMediaTypeFromMessage(message);
+    const doc = this.mediaDetails.get(media)?.doc ?? getMediaFromMessage(message, true) as MyDocument;
+    // A poll video has no message here and a paid album's first attachment may be a photo.
+    const mediaType: PlaybackMediaType = doc?.type === 'voice' || doc?.type === 'round' ? 'voice' :
+      media.tagName === 'VIDEO' ? 'video' : 'audio';
 
     this._playbackRate = this.playbackRates[mediaType];
 
@@ -1396,6 +1389,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         const playingMessage = this.getMessageByMedia(playingMedia);
         if(playingMessage) {
           this.setMedia(playingMedia, playingMessage);
+          if(media && !playPaused) this.dispatchEvent('playbackRestored');
         } else if(wasPlaying) {
           this.next() || this.previous();
         } else if(this.playingMedia === media) {

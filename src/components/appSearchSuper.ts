@@ -1610,6 +1610,7 @@ export default class AppSearchSuper {
       fontWeight: 400,
       voiceAsMusic: true,
       clickable: true,
+      playOnClick: true,
       showSender,
       searchContext: this.copySearchContext(inputFilter, this.nextRates.files, false),
       lazyLoadQueue: this.lazyLoadQueue,

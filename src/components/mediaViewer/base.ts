@@ -309,7 +309,7 @@ export default class AppMediaViewerBase<
 
   protected middlewareHelper: MiddlewareHelper;
 
-  protected overlayActive: boolean;
+  private overlayDepth = 0;
 
   protected videoTimestamps: VideoTimestamp[] = [];
 
@@ -349,7 +349,6 @@ export default class AppMediaViewerBase<
 
     this.overlaysDiv = document.createElement('div');
     this.overlaysDiv.classList.add('overlays');
-    this.overlayActive = false;
 
     const mainDiv = document.createElement('div');
     mainDiv.classList.add(MEDIA_VIEWER_CLASSNAME);
@@ -1073,13 +1072,17 @@ export default class AppMediaViewerBase<
     return promise;
   }
 
+  protected isCovered() {
+    return overlayCounter.overlaysActive > this.overlayDepth;
+  }
+
   protected toggleOverlay(active: boolean) {
-    if(this.overlayActive === active) {
+    if(!!this.overlayDepth === active) {
       return;
     }
 
-    this.overlayActive = active;
     overlayCounter.isDarkOverlayActive = active;
+    this.overlayDepth = active ? overlayCounter.overlaysActive : 0;
     animationIntersector.checkAnimations2(active);
   }
 
@@ -1166,7 +1169,7 @@ export default class AppMediaViewerBase<
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if(overlayCounter.overlaysActive > 1 || (Modes.a11y && contextMenuController.isOpened())) {
+    if(this.isCovered() || (Modes.a11y && contextMenuController.isOpened())) {
       return;
     }
 
@@ -1186,8 +1189,8 @@ export default class AppMediaViewerBase<
       !this.isZooming && this.buttons.next.click();
     } else if(key === inlineKeys.previous) {
       !this.isZooming && this.buttons.prev.click();
-    } else if((key === '-' || key === '=') && (e.ctrlKey || isModKeyPressed(e)) && !e.altKey) {
-      this.addZoomStep(key === '=');
+    } else if((key === '-' || key === '=' || key === '+') && (e.ctrlKey || isModKeyPressed(e)) && !e.altKey) {
+      this.addZoomStep(key !== '-');
     } else {
       good = false;
     }
@@ -1202,7 +1205,7 @@ export default class AppMediaViewerBase<
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    if(overlayCounter.overlaysActive > 1) {
+    if(this.isCovered()) {
       return;
     }
 
@@ -1939,7 +1942,7 @@ export default class AppMediaViewerBase<
 
     const options: ButtonMenuItemOptionsVerifiable[] = await Promise.all(filteredEntries.map(async(entry) => {
       const doc = await managers.appDocsManager.getDoc(entry.id);
-      const snappedHeight = snapQualityHeight(entry.h);
+      const snappedHeight = snapQualityHeight(entry.w, entry.h);
 
       return ({
         regularText: ButtonMenuItemWithAuxiliaryText(`Hls.SaveIn${snappedHeight}`, formatBytes(doc.size ?? 0, 1)) as HTMLElement,
@@ -2225,8 +2228,8 @@ export default class AppMediaViewerBase<
     if(isVideo || isLiveStream) {
       const middleware = mover.middlewareHelper!.get();
       // потому что для safari нужно создать элемент из event'а
-      const useController = message && (media as MyDocument).type !== 'gif';
-      const video = createVideo({pip: useController || isLiveStream, middleware});
+      const useController = isVideoWithPlayer && !isLiveStream;
+      const video = createVideo({pip: (message && useController) || isLiveStream, middleware});
 
       if(isLiveStream) {
         video.ignoreLeak = true;
@@ -2270,19 +2273,15 @@ export default class AppMediaViewerBase<
         });
 
         const setSingleMedia = () => {
-          if(isLiveStream) {
-          } else {
-            // the controller tells a video from a song by the message's media: a rich message has none, the video shown is the one it stands for
-            this.releaseSingleMedia = appMediaPlaybackController.setSingleMedia({
-              media: video,
-              message: getMessageWithRichMedia(message as Message.message, {
-                _: 'messageMediaDocument',
-                pFlags: {},
-                document: media as MyDocument
-              }),
-              onStop: () => void this.closeWhenIdle().catch(noop)
-            });
-          }
+          this.releaseSingleMedia = appMediaPlaybackController.setSingleMedia({
+            media: video,
+            message: message && getMessageWithRichMedia(message as Message.message, {
+              _: 'messageMediaDocument',
+              pFlags: {},
+              document: media as MyDocument
+            }),
+            onStop: () => void this.closeWhenIdle().catch(noop)
+          });
         };
 
         const createPlayer = async(subtitleSource?: SubtitleSource | void) => {
@@ -2357,6 +2356,7 @@ export default class AppMediaViewerBase<
               this.close();
             },
             listenKeyboardEvents: 'always',
+            isCovered: () => this.isCovered(),
             useGlobalVolume: 'auto',
             storyboard
           });
@@ -2674,8 +2674,14 @@ export default class AppMediaViewerBase<
     if(shouldLoadMore) {
       // A zero-delay timer can start list and worker prefetch before the mover's first frame. Wait for the opening transition to finish.
       void result.then(() => this.setMoverAnimationPromise).then(() => {
-        if(this.tempId === tempId && this.listLoader.next.length < 10) {
-          this.listLoader.load(true);
+        const {listLoader} = this;
+        if(this.tempId === tempId && listLoader.next.length < 10) {
+          listLoader.load(true);
+          // The last photo rendered in the chat need not be the newest in its history.
+          if(reverse && !listLoader.next.length && listLoader instanceof SearchListLoader && listLoader.current) {
+            const position = listLoader.getPosition(listLoader.current);
+            if(!position || position.position < position.count) listLoader.load(false);
+          }
         }
       });
     }
