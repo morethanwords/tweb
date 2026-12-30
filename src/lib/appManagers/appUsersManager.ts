@@ -134,13 +134,11 @@ export class AppUsersManager extends AppManager {
       updateUserName: this.onUpdateUserName,
 
       updateUserEmojiStatus: (update) => {
-        const userId = update.user_id;
-        const user = this.users[userId];
+        const user = this.users[update.user_id];
         if(!user) {
           return;
         }
 
-        this.forceUserOnline(userId);
         this.saveApiUser({
           ...user,
           emoji_status: update.emoji_status
@@ -935,7 +933,6 @@ export class AppUsersManager extends AppManager {
     // * a contact is shown by the name I saved them under: the name they gave themselves does not replace it, only
     // * their usernames change (desktop, Android and Web A alike)
     const keepName = user.pFlags.contact && !user.pFlags.self;
-    this.forceUserOnline(userId);
     this.saveApiUser({
       ...user,
       first_name: keepName ? user.first_name : update.first_name,

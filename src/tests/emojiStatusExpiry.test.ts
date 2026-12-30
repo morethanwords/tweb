@@ -7,7 +7,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import EventListenerBase from '@helpers/eventListenerBase';
 import {oneDayInSeconds, oneHourInSeconds} from '@lib/constants';
 import {SERVER_NOW, makeTimeManager} from '@/tests/helpers/deviceClock';
-import {makeUser, makeUserSavingManager, startWithStoredUsers, stubPeerSaving} from '@/tests/helpers/contactsManager';
+import {makeContactUser, makeUser, makeUserSavingManager, startWithStoredUsers, stubPeerSaving} from '@/tests/helpers/contactsManager';
 import {makeGiftsManager, makeUniqueGift} from '@/tests/helpers/giftsManager';
 import {catchUpdates} from '@/tests/helpers/startManager';
 
@@ -118,6 +118,23 @@ function selfWithStatus(emoji_status?: EmojiStatus): User.user {
 }
 
 describe('an emoji status with an end', () => {
+  it('a new badge or name does not show a contact with a hidden last seen as online', async() => {
+    const contact = makeContactUser(USER_ID, 'Anna');
+    contact.pFlags.premium = true;
+    contact.status = {_: 'userStatusRecently', pFlags: {}};
+    const {manager, onUpdate, dispatchEvent} = await start([contact]);
+    const emojiStatus = timedStatus(nowSeconds() + oneHourInSeconds);
+
+    onUpdate({_: 'updateUserEmojiStatus', user_id: USER_ID, emoji_status: emojiStatus});
+
+    expect(manager.getUser(USER_ID).emoji_status).toEqual(emojiStatus);
+    expect(dispatchEvent).toHaveBeenCalledWith('peer_title_edit', {peerId: USER_ID.toPeerId(false)});
+    expect(manager.getUserStatus(USER_ID)).toMatchObject({_: 'userStatusRecently'});
+
+    onUpdate({_: 'updateUserName', user_id: USER_ID, first_name: 'Ann', last_name: '', usernames: []});
+    expect(manager.getUserStatus(USER_ID)).toMatchObject({_: 'userStatusRecently'});
+  });
+
   it.each([
     ['this device\'s clock', 0],
     ['the server\'s clock an hour ahead', oneHourInSeconds]
