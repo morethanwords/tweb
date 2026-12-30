@@ -6,7 +6,9 @@ import deferredPromise from '@helpers/cancellablePromise';
 import {getMiddleware} from '@helpers/middleware';
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
 import {LIST_HELD_CLASS} from '@lib/bootSnapshot/pageMarks';
+import makeApiManagerMethods from '@/tests/helpers/apiManagerMethods';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
+import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
 import useFolders from '@stores/folders';
@@ -120,6 +122,58 @@ describe('opening a chat folder', () => {
     fail(options);
     await expect(canOpenFolder({...options, withinLimit: false})).resolves.toBe(false);
   });
+});
+
+test.each([
+  ['before leaving', 0],
+  ['after leaving', 10_000]
+])('returning to a shared folder waits out the update period when the empty reply arrives %s', async(_, responseDelay) => {
+  const response = {_: 'chatlists.chatlistUpdates', missing_peers: [], chats: [], users: []};
+  const request = vi.fn(async() => response).mockImplementationOnce(async() => {
+    await pause(responseDelay);
+    return response;
+  });
+  const apiManager = Object.assign(makeApiManagerMethods(request), {
+    getAppConfig: async() => ({chatlist_update_period: 300})
+  });
+  const filtersStorage = Object.assign(makeFiltersStorage(), {
+    apiManager,
+    appUsersManager: {saveApiUsers: vi.fn()},
+    appChatsManager: {saveApiChats: vi.fn()}
+  });
+  // Another tab's timestamp alone cannot tell this tab whether there are chats to show.
+  filtersStorage.saveDialogFilter(makeDialogFilter(3, 2, {_: 'dialogFilterChatlist', updatedTime: Date.now()}));
+  const list = () => ({
+    onScreen: vi.fn(), reset: vi.fn(), onChatsScroll: vi.fn(),
+    scrollable: {container: document.createElement('div')}
+  });
+  const manager = Object.assign(new AppDialogsManager(), {
+    managers: {filtersStorage, apiManager},
+    selection: {cancelSelection: vi.fn()},
+    xds: {[FOLDER_ID_ALL]: list(), 3: list()},
+    filtersRendered: {3: {id: 3}}
+  });
+
+  vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']});
+  try {
+    await manager.setFilterIdAndChangeTab(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(request).toHaveBeenCalledExactlyOnceWith('chatlists.getChatlistUpdates', {
+      chatlist: {_: 'inputChatlistDialogFilter', filter_id: 3}
+    }, expect.any(Object));
+    await manager.setFilterIdAndChangeTab(FOLDER_ID_ALL);
+    await vi.advanceTimersByTimeAsync(115_000);
+    expect(filtersStorage.appStateManager.pushToState).toHaveBeenCalledOnce();
+    await manager.setFilterIdAndChangeTab(3);
+    await vi.advanceTimersByTimeAsync(179_999);
+    expect(request).toHaveBeenCalledOnce();
+    expect(filtersStorage.appStateManager.pushToState).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    manager.cancelChatlistUpdatesFetching?.();
+    vi.useRealTimers();
+  }
 });
 
 describe('the start\'s pick of the first folder, declined', () => {

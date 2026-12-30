@@ -154,6 +154,7 @@ type FilterRendered = {
   id: number,
   container: HTMLElement,
   scrollable: Scrollable,
+  lastEmptyChatlistCheck?: number,
   topNotification?: ChatlistTopNotificationController,
   topNotificationContainer?: HTMLElement,
   topNotificationData?: {
@@ -1327,11 +1328,11 @@ export class AppDialogsManager {
         const filterRendered = this.filtersRendered[filterId];
         let updatedTime = filterRendered.topNotification && !TEST_TOP_NOTIFICATION ?
           (filter as DialogFilter.dialogFilterChatlist).updatedTime || 0 :
-          0;
+          filterRendered.lastEmptyChatlistCheck ?? 0;
         let fetching = false;
 
         const fetchChatlistUpdates = this.fetchChatlistUpdates = () => {
-          updatedTime = Date.now();
+          const requestTime = updatedTime = Date.now();
 
           if(fetching) {
             return;
@@ -1343,11 +1344,16 @@ export class AppDialogsManager {
             this.managers.filtersStorage.getChatlistUpdates(filterId);
           promise.catch(() => undefined)
           .then((chatlistUpdates) => {
-            if(this.filterId !== filterId || this.filtersRendered[filterId] !== filterRendered) {
+            if(this.filtersRendered[filterId] !== filterRendered) {
               return;
             }
 
             const length = chatlistUpdates ? chatlistUpdates.missing_peers.length : 0;
+            filterRendered.lastEmptyChatlistCheck = chatlistUpdates && !length ? requestTime : undefined;
+            if(this.filterId !== filterId) {
+              return;
+            }
+
             if(chatlistUpdates && length) {
               const topNotification = this.createTopNotification(filterRendered);
               filterRendered.topNotificationData = {
