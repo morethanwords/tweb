@@ -2015,7 +2015,7 @@ PeerProfile.StoryPreviews = (props: {
     const storyItems = createMemo(() => {
       const p = peer();
       if(!p) return [];
-      return (p.stories as StoryItem.storyItem[]).slice(-MAX_PREVIEWS).reverse();
+      return p.stories.slice(-MAX_PREVIEWS).filter((story) => story._ === 'storyItem').reverse();
     });
 
     createEffect(() => {

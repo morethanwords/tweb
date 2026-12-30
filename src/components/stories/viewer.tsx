@@ -144,6 +144,7 @@ const STORY_SCALE_SMALL = 0.33;
 const STORIES_PRESERVE = 2;
 const STORIES_PRESERVE_HIDDEN = 2;
 const STORIES_PRELOAD = 3;
+const STORY_VIEWS_POLL_INTERVAL = 10e3;
 const STORY_REPOST_ICON: Icon = 'storyrepost';
 const STORY_MENU_PADDING = 8;
 // noLinks would also hide phone numbers and email addresses that tdesktop's StripLinks keeps.
@@ -2171,6 +2172,22 @@ const Stories = (props: {
   });
 
   const storyManagers = bindManagersToSession(rootScope.managers);
+  if(!props.state.peerId.isUser()) {
+    createEffect(() => {
+      if(!isActive() || !stories.hasViewer) return;
+      const story = currentStory();
+      if(story?._ !== 'storyItem') return;
+
+      const refreshViews = () => {
+        if(isSessionLeaving(getManagersSession(storyManagers))) return;
+        storyManagers.appStoriesManager.getStoriesViews(props.state.peerId, [story.id]).catch(noop);
+      };
+      refreshViews();
+      const interval = setInterval(refreshViews, STORY_VIEWS_POLL_INTERVAL);
+      onCleanup(() => clearInterval(interval));
+    });
+  }
+
   const readStories = (maxId: number) => {
     if(isSessionLeaving(getManagersSession(storyManagers))) return;
     if(viewedStories.size) {
@@ -3282,7 +3299,7 @@ const Stories = (props: {
         promise = undefined;
       });
     };
-    const interval = setInterval(getStoriesViews, 10e3);
+    const interval = setInterval(getStoriesViews, STORY_VIEWS_POLL_INTERVAL);
 
     createEffect(() => {
       const story = currentStory();

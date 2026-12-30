@@ -2057,18 +2057,16 @@ export default class AppStoriesManager extends AppManager {
       processResult: (storiesStoryViews) => {
         this.appPeersManager.saveApiPeers(storiesStoryViews);
 
-        const cache = this.getPeerStoriesCache(this.appPeersManager.peerId);
         storiesStoryViews.views.forEach((views, idx) => {
           const id = ids[idx];
-          const storyItem = cache.storiesMap.get(id);
-          if(!storyItem) {
+          const story = this.getStoryByIdCached(peerId, id);
+          if(story?._ !== 'storyItem' || this.reactionWrites.isPending(peerId + '_' + id) || deepEqual(story.views, views)) {
             return;
           }
 
-          this.saveStoryItems([{
-            ...(storyItem as StoryItem.storyItem),
-            views
-          }], cache);
+          // Saving the whole story again would restore the old views for a min story.
+          story.views = views;
+          this.rootScope.dispatchEvent('story_update', {peerId, story});
         });
 
         return storiesStoryViews.views;
@@ -2197,7 +2195,7 @@ export default class AppStoriesManager extends AppManager {
 
   public isSubcribedToPeer(peerId: PeerId) {
     if(peerId.isUser()) {
-      return this.appUsersManager.isContact(peerId.toUserId());
+      return peerId === this.rootScope.myId || this.appUsersManager.isContact(peerId.toUserId());
     } else {
       const chatId = peerId.toChatId();
       return (this.appChatsManager.isBroadcast(chatId) || this.appChatsManager.isMegagroup(chatId)) &&

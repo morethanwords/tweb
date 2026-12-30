@@ -48,7 +48,7 @@ function withServer(answer: (method: string, params: any) => any) {
   manager.clear(true);
   Object.assign(manager, {
     apiManager,
-    rootScope: {dispatchEvent},
+    rootScope: {myId: self, dispatchEvent},
     apiUpdatesManager: {
       processUpdateMessage: vi.fn((updates: any, options?: {ignoreSyncLoading?: boolean}) => {
         if(sync.loading && !options?.ignoreSyncLoading) {
@@ -236,6 +236,27 @@ describe('how far the stories of every peer are read', () => {
     expect(sent.map(({method}) => method)).toEqual(['stories.getPeerStories']);
     expect(manager.getPeerStoriesCache(stranger).stories).toEqual([5]);
   });
+});
+
+it('puts my stories from another device first and appends the next one even when I am not a contact', async() => {
+  const {manager, peers, dispatchEvent} = withServer(() => ({
+    _: 'stories.peerStories', stories: peerStories(self, [story(1, {out: true})], 1), chats: [], users: []
+  }));
+  peers.set(self, {_: 'user', id: self.toUserId(), pFlags: {self: true}} as User.user);
+  (manager as any).appUsersManager.isContact = (id: UserId) => id === named.toUserId();
+  (manager as any).apiUpdatesManager.isInitialSync = () => false;
+  manager.savePeerStories(peerStories(named, [story(5)], 0));
+  const post = (id: number) => (manager as any).onUpdateStory({_: 'updateStory', peer: peerOf(self), story: story(id, {out: true})});
+
+  post(1);
+  await vi.waitFor(() => expect(dispatchEvent).toHaveBeenCalledWith('stories_stories', expect.objectContaining({peer: peerOf(self)})));
+  const positions = manager.getListPositions();
+  expect(positions[self]).toMatchObject({type: 'stories'});
+  expect(positions[self].index).toBeGreaterThan(positions[named].index);
+
+  post(2);
+  expect(manager.getPeerStoriesCache(self).stories).toEqual([1, 2]);
+  expect(dispatchEvent).toHaveBeenCalledWith('story_new', expect.objectContaining({peerId: self, story: expect.objectContaining({id: 2})}));
 });
 
 describe('what the peers on screen have in stories', () => {
@@ -607,6 +628,24 @@ describe('a story that was not given', () => {
     manager.saveStoryItem(story(1), cache);
     expect(await manager.getStoryById(channelPeer, 1)).toBeUndefined();
   });
+});
+
+it('refreshes counts on a min channel story without changing my story with the same id', async() => {
+  const views = {_: 'storyViews', pFlags: {}, views_count: 13, reactions_count: 4};
+  const {manager, dispatchEvent} = withServer(() => ({_: 'stories.storyViews', views: [structuredClone(views)], users: []}));
+  const mine = story(5, {out: true});
+  manager.getPeerStoriesCache(self).storiesMap.set(5, mine);
+  const item = {...story(5, {min: true}), sent_reaction: fire};
+  manager.getPeerStoriesCache(channelPeer).storiesMap.set(5, item);
+
+  await manager.getStoriesViews(channelPeer, [5]);
+  expect(manager.getStoryByIdCached(channelPeer, 5)).toMatchObject({views, sent_reaction: fire});
+  expect(dispatchEvent).toHaveBeenCalledWith('story_update', expect.objectContaining({peerId: channelPeer, story: item}));
+  expect(mine.views).toBeUndefined();
+
+  dispatchEvent.mockClear();
+  await manager.getStoriesViews(channelPeer, [5]);
+  expect(dispatchEvent).not.toHaveBeenCalled();
 });
 
 describe('my reaction to a story', () => {

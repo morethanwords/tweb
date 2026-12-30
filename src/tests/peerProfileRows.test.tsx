@@ -1,4 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import {catchError} from 'solid-js';
 import {render} from 'solid-js/web';
 import '@/tests/mocks/appImManagerUi';
 import {mobileEnv} from '@/tests/mocks/userAgent';
@@ -12,6 +13,9 @@ import I18n, {i18n} from '@lib/langPack';
 import HotReloadGuardProvider, {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
+import {makeAnsweringManagers} from '@/tests/helpers/answeringManagers';
+import makePhoto from '@/tests/mocks/photo';
+import type {StoryItem} from '@layer';
 
 const mocks = vi.hoisted(() => ({fullPeer: undefined as any}));
 
@@ -95,6 +99,39 @@ describe('a link in the description, its site not among the known ones,', () => 
     expect(title.textContent).toBe('See https://example.com/about');
     expect(!!title.querySelector('a[href="https://example.com/about"]')).toBe(isLink);
   });
+});
+
+test('a skipped story gets a profile preview only once its photo arrives', async() => {
+  const {rootScope} = hotReloadGuard;
+  const managers = rootScope.managers;
+  const user = {_: 'user', id: 10, pFlags: {contact: true}};
+  const info = document.createElement('div');
+  const errors: Error[] = [];
+  const avatar = vi.spyOn(PeerProfile, 'AutoAvatar').mockImplementation(() =>
+    catchError(() => <PeerProfile.StoryPreviews info={info} />, (error) => errors.push(error)));
+  const base = {date: 100, expire_date: 2e9, pFlags: {}};
+  const photo = (id: number): StoryItem.storyItem => ({
+    ...base, _: 'storyItem', id, media: {_: 'messageMediaPhoto', pFlags: {}, photo: makePhoto(id)}
+  });
+  rootScope.managers = makeAnsweringManagers({
+    'appStoriesManager.getStealthMode': () => ({_: 'storiesStealthMode'}),
+    'appStoriesManager.getPeerStories': () => ({
+      _: 'peerStories', peer: {_: 'peerUser', user_id: user.id},
+      stories: [photo(1), {...base, _: 'storyItemSkipped', id: 2}]
+    })
+  }) as any;
+  onTestFinished(() => {
+    avatar.mockRestore();
+    rootScope.managers = managers;
+  });
+
+  renderProfile(user, {pFlags: {}});
+  const previews = () => document.querySelectorAll('.profile-story-preview');
+  await vi.waitFor(() => expect(errors.length || previews().length).toBeGreaterThan(0));
+  expect(errors).toEqual([]);
+  expect(previews()).toHaveLength(1);
+  rootScope.dispatchEventSingle('story_update', {peerId: user.id.toPeerId(), story: photo(2)});
+  expect(previews()).toHaveLength(2);
 });
 
 test('a birthday on February 29 with its year hidden is that day in an ordinary year', () => {

@@ -47,10 +47,12 @@ async function openStory(isVideo = false) {
   vi.spyOn(apiManagerProxy, 'getChat').mockReturnValue(author as any);
   vi.spyOn(liteMode, 'isAvailable').mockReturnValue(false);
   const read = vi.fn();
+  const getStoriesViews = vi.fn();
   const onGone = vi.fn();
   rootScope.managers = makeAnsweringManagers({
     'appStoriesManager.getStealthMode': () => ({_: 'storiesStealthMode'}),
     'appStoriesManager.getPeer': () => author,
+    'appStoriesManager.getStoriesViews': getStoriesViews,
     'appStoriesManager.readStories': read,
     'apiManager.getServerTimeOffset': () => 0
   }) as any;
@@ -78,12 +80,12 @@ async function openStory(isVideo = false) {
   });
   setReady(true);
   await vi.advanceTimersByTimeAsync(3000);
-  const close = () => document.querySelector<HTMLElement>('.' + styles.ViewerClose)!.click();
+  const close = () => container.closest('.' + styles.Viewer)!.querySelector<HTMLElement>('.' + styles.ViewerClose)!.click();
   onTestFinished(() => {
     if(!onGone.mock.calls.length) close();
     dispose();
   });
-  return {read, close, onGone, peerId, load: (element: HTMLImageElement | HTMLVideoElement = new Image()) => setMedia(element)};
+  return {read, getStoriesViews, close, onGone, peerId, load: (element: HTMLImageElement | HTMLVideoElement = new Image()) => setMedia(element)};
 }
 
 test('closing a story on its thumbnail leaves it unread even when the photo arrives later', async() => {
@@ -93,6 +95,17 @@ test('closing a story on its thumbnail leaves it unread even when the photo arri
   load();
   await vi.advanceTimersByTimeAsync(1000);
   expect(read).not.toHaveBeenCalled();
+});
+
+test('refreshes channel counts on opening and every ten seconds until the story closes', async() => {
+  const {getStoriesViews, peerId, close, onGone} = await openStory();
+  expect(getStoriesViews.mock.calls).toEqual([[peerId, [7]]]);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(getStoriesViews).toHaveBeenCalledTimes(2);
+  close();
+  expect(onGone).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(getStoriesViews).toHaveBeenCalledTimes(2);
 });
 
 test('the active story is read when its photo arrives', async() => {
