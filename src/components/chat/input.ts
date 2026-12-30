@@ -679,6 +679,7 @@ export default class ChatInput {
   private fakeRowsWrapper: HTMLDivElement;
 
   private previousQuery?: string;
+  private previousInlineValue?: string;
 
   private botStartBtn: HTMLButtonElement;
   private botStartBtnText: I18n.IntlElement;
@@ -4818,7 +4819,7 @@ export default class ChatInput {
 
     if(ephemeralComposer && this.inlineHelper) {
       this.inlineHelper.toggle(true, true);
-      this.checkInlineAutocomplete('', false);
+      this.checkInlineAutocomplete(null, false);
     }
   }
 
@@ -5123,13 +5124,17 @@ export default class ChatInput {
       entities = mergeEntities(newEntities, parseEntities(_value));
     }
 
+    const inlineMatch = matchInlineBotQuery(value);
+    // Delete can change the inline bot's query without changing the prefix used for suggestions.
+    const inlineValue = inlineMatch ? value : '';
     value = value.slice(0, caretPos);
 
-    if(this.previousQuery === value) {
+    if(this.previousQuery === value && this.previousInlineValue === inlineValue) {
       return;
     }
 
     this.previousQuery = value;
+    this.previousInlineValue = inlineValue;
 
     const foundHelpers = new Set<AutocompleteHelper>();
 
@@ -5198,7 +5203,7 @@ export default class ChatInput {
     }
 
     const inlineResult = !noInline &&
-      this.checkInlineAutocomplete(value, canSendInline, foundHelpers.values().next().value);
+      this.checkInlineAutocomplete(inlineMatch, canSendInline, foundHelpers.values().next().value);
     if(inlineResult === this.inlineHelper) {
       foundHelpers.add(this.inlineHelper);
     }
@@ -5210,7 +5215,7 @@ export default class ChatInput {
     return !this.chat.isBroadcast && !this.chat.isMonoforum;
   }
 
-  private checkInlineAutocomplete(value: string, canSendInline: boolean, foundHelper?: AutocompleteHelper): AutocompleteHelper | undefined {
+  private checkInlineAutocomplete(inlineMatch: RegExpMatchArray | null, canSendInline: boolean, foundHelper?: AutocompleteHelper): AutocompleteHelper | undefined {
     let needPlaceholder = false;
 
     const setPreloaderShow = (show: boolean) => {
@@ -5232,13 +5237,12 @@ export default class ChatInput {
 
     const allowGuestChat = this.canSendGuestChat();
     if(!foundHelper) {
-      const inlineMatch = matchInlineBotQuery(value);
       // * a leading @guestbot is not an inline query — it's a plain, sendable guest-chat message,
       // * so keep the composer in normal send mode instead of opening the inline results panel
       if(inlineMatch && !(allowGuestChat && this.knownGuestBots.has(inlineMatch[1].toLowerCase()))) {
-        const username = inlineMatch[1];
-        const query = value.slice(inlineMatch[0].length);
-        needPlaceholder = inlineMatch[0].length === value.length;
+        const [prefix, username] = inlineMatch;
+        const query = inlineMatch.input!.slice(prefix.length);
+        needPlaceholder = !query;
 
         foundHelper = this.inlineHelper;
 
