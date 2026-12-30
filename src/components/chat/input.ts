@@ -151,6 +151,7 @@ import wrapStarsAmount from '@components/wrappers/starsAmount';
 import {getEmojiFromElement} from '@components/emoticonsDropdown/tabs/emoji';
 import RichInputHandler from '@helpers/dom/richInputHandler';
 import draftsAreEqual from '@appManagers/utils/drafts/draftsAreEqual';
+import isWebPageMediaSmall from '@appManagers/utils/webPage/isWebPageMediaSmall';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapEmojiTextSpan from '@lib/richTextProcessor/wrapEmojiTextSpan';
 import {ObjectURLScope} from '@helpers/objectUrlScope';
@@ -5057,18 +5058,19 @@ export default class ChatInput {
           type: 'webpage',
           callerFunc: () => {},
           title: webPage.site_name || webPage.title || 'Webpage',
-          subtitle: webPage.description || webPage.url || ''
+          subtitle: (webPage.site_name && webPage.title) || webPage.description || webPage.url || ''
         });
 
         this.setCurrentHover(this.webPageHover, newReply);
         delete this.noWebPage;
         this.willSendWebPage = webPage;
 
+        const mediaFlags = oldWebPage ? (messageMedia as MessageMedia.messageMediaWebPage).pFlags : undefined;
         if(this.webPageElements) {
           const positionElement = oldWebPage && invertMedia ? this.webPageElements.above : this.webPageElements.below;
           positionElement.checkboxField!.checked = true;
 
-          const sizeElement = oldWebPage && (messageMedia as MessageMedia.messageMediaWebPage).pFlags.force_small_media ? this.webPageElements.smaller : this.webPageElements.larger;
+          const sizeElement = isWebPageMediaSmall(webPage, mediaFlags) ? this.webPageElements.smaller : this.webPageElements.larger;
           sizeElement.checkboxField!.checked = true;
 
           const sizeGroupContainer = sizeElement.element?.parentElement;
@@ -5077,9 +5079,9 @@ export default class ChatInput {
 
         this.webPageOptions = {
           optional: true,
-          ...(oldWebPage ? {
-            smallMedia: oldWebPage && (messageMedia as MessageMedia.messageMediaWebPage).pFlags.force_small_media || undefined,
-            largeMedia: oldWebPage && (messageMedia as MessageMedia.messageMediaWebPage).pFlags.force_large_media || undefined
+          ...(mediaFlags ? {
+            smallMedia: mediaFlags.force_small_media,
+            largeMedia: mediaFlags.force_large_media
           } : {})
         };
       } else if(this.willSendWebPage) {
@@ -6914,6 +6916,7 @@ export default class ChatInput {
     const clearsDraft = clearDraft && !isEphemeral;
     if(clearsDraft) this.expectOwnDraftClears(1);
     sendingParams.silent = silent || sendingParams.silent;
+    if(target?.dataset.localStickerCategory) sendingParams.updateStickersetOrder = false;
     this.managers.appMessagesManager.sendFile({
       ...sendingParams,
       file: document,

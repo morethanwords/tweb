@@ -5,6 +5,7 @@ import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
 import rootScope from '@lib/rootScope';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import simulateEvent from '@helpers/dom/dispatchEvent';
 import pause from '@helpers/schedulers/pause';
 import makeStickerSet from '@/tests/mocks/stickerSet';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
@@ -17,18 +18,13 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [
 vi.mock('@lib/solidjs/hotReloadGuard', () => ({
   useHotReloadGuard: () => ({appImManager: {chat: {peerId: 0}}})
 }));
+vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 vi.mock('@components/popups/stickers', () => ({default: vi.fn()}));
 vi.mock('@components/mediaPeek', () => ({default: vi.fn()}));
 vi.mock('@components/wrappers/sticker', () => ({default: vi.fn()}));
 vi.mock('@components/toastError', () => ({default: vi.fn()}));
 vi.mock('@components/animationIntersector', () => ({default: {checkAnimations: vi.fn()}}));
 vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: (text: string) => document.createTextNode(text)}));
-vi.mock('@components/inputSearch', () => ({
-  default: class InputSearch {
-    public value = '';
-    public container = document.createElement('div');
-  }
-}));
 
 import Stickers from '@components/sidebarRight/tabs/stickers';
 
@@ -95,6 +91,39 @@ describe('the trending sets: Add / Added', () => {
     `.sticker-set[data-sticker-set="${id}"] .sticker-set-button`
   ) as HTMLButtonElement;
   const isShownAdded = (id: string) => button(id).classList.contains('gray');
+
+  it('shows No stickers found only for a finished search without a matching set', async() => {
+    const {container, managers, scrollable} = mocks.tab;
+    const search = managers.appStickersManager.searchStickerSets = vi.fn(async() => []);
+    const input = container.querySelector('input') as HTMLInputElement;
+    const type = (value: string) => {
+      input.value = value;
+      simulateEvent(input, 'input');
+    };
+    const list = scrollable.container as HTMLElement;
+    vi.useFakeTimers();
+    onTestFinished(() => {vi.useRealTimers();});
+
+    type('set 1');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(list.querySelectorAll('.sticker-set')).toHaveLength(1);
+    expect(list.textContent).not.toContain('NoStickersFound');
+
+    type('coffee');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(search).toHaveBeenLastCalledWith('coffee', false);
+    expect(list.querySelector('.sticker-set')).toBeNull();
+    expect(list.querySelector('[role="status"]')?.textContent).toBe('NoStickersFound');
+
+    type('cats');
+    expect(list.textContent).not.toContain('NoStickersFound');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(list.textContent).toBe('NoStickersFound');
+    simulateClickEvent(container.querySelector('.input-search-clear'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(list.textContent).not.toContain('NoStickersFound');
+    expect(list.querySelectorAll('.sticker-set')).toHaveLength(2);
+  });
 
   it('shows a set as added once the button adds it, and a second press takes it out', async() => {
     expect(isShownAdded('1')).toBe(false);

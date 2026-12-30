@@ -319,6 +319,20 @@ test.describe('story reactions', () => {
     return viewer;
   }
 
+  test('the first click on the heart dismisses the hint and sends the reaction', async({page}) => {
+    const viewer = await openLocalStory(page, {peer: 'channel'});
+    await page.evaluate(async() => {
+      const {setAppSettingsSilent} = await window.e2eImport('/src/stores/appSettings.ts');
+      setAppSettingsSilent('seenTooltips', 'storyReactions', false);
+    });
+    await viewer.getByRole('button', {name: 'Play', exact: true}).click();
+    const hint = page.locator('.tooltip.is-visible');
+    await expect(hint).toBeVisible();
+    await viewer.getByRole('button', {name: 'Reactions', exact: true}).click();
+    await expect(hint).toHaveCount(0);
+    await expect.poll(() => getSentReactions(page)).toEqual([{_: 'reactionEmoji', emoticon: '❤'}]);
+  });
+
   test('a right click on the heart opens the whole choice, Escape closes it, a tap puts a heart on', async({page}) => {
     const errors = trackBrowserErrors(page);
     const viewer = await openLocalStory(page, {peer: 'channel'});

@@ -118,6 +118,7 @@ import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import appDownloadManager from '@lib/appDownloadManager';
 import WEB_PAGE_TYPES_WITHOUT_INSTANT_VIEW from '@appManagers/utils/webPage/typesWithoutInstantView';
+import isWebPageMediaSmall from '@appManagers/utils/webPage/isWebPageMediaSmall';
 import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
 import {getFakeUserIdForJustName, getPeerColorIndexById, getPeerColorIndexByPeer} from '@appManagers/utils/peers/getPeerColorById';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
@@ -11128,7 +11129,7 @@ export default class ChatBubbles {
           let preview: HTMLDivElement | undefined;
           const doc = webPage.document as MyDocument;
           const hasLargeMedia = !!webPage.pFlags.has_large_media;
-          const hasSmallMedia = !!(hasLargeMedia && context.messageMedia.pFlags.force_small_media);
+          const hasSmallMedia = isWebPageMediaSmall(webPage, context.messageMedia.pFlags);
           const sponsoredPhoto = sponsoredMessage && getSponsoredPhoto(sponsoredMessage);
           const photo = (sponsoredPhoto || webPage.photo) as Photo.photo;
           const willHaveSponsoredPhoto = !!sponsoredPhoto;

@@ -123,7 +123,7 @@ ReplyMarkupLayout.Inline = (props: {
     <ReplyMarkupLayout>
       <For each={rows}>
         {(row) => (
-          <ReplyMarkupLayout.Row>
+          <ReplyMarkupLayout.Row class="reply-markup-inline-row">
             <For each={row.buttons}>
               {(button) => {
                 return wrapKeyboardButton({

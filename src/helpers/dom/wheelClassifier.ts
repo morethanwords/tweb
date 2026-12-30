@@ -1,3 +1,5 @@
+import lastItem from '@helpers/array/lastItem';
+
 type WheelKind = 'input' | 'inertia';
 
 interface WheelSample {
@@ -12,10 +14,15 @@ export default class WheelClassifier {
   private lastType: WheelKind = 'input';
 
   push(e: WheelEvent): WheelKind {
-    const now = performance.now();
+    const last = lastItem(this.events);
+    // Use event times for Web A's 100 ms gap so a busy main thread doesn't split a gesture.
+    if(last && e.timeStamp - last.raw.timeStamp >= 100) {
+      this.events.length = 0;
+      this.lastType = 'input';
+    }
 
     this.events.push({
-      t: now,
+      t: performance.now(),
       d: Math.abs(e.deltaY),
       raw: e
     });

@@ -490,7 +490,7 @@ $menu-search-translateY: -#{$menu-height};
           position: relative;
           min-width: 132px;
           cursor: text;
-          pointer-events: all;
+          pointer-events: inherit;
         }
       }
 

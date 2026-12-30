@@ -514,6 +514,7 @@ type GetHistoryTypeOptions = {
 export type SearchStorageFilterKey = string;
 
 type LocalUpdateDeleteMessages = Update.updateDeleteMessages & {peerId?: PeerId};
+type ReadMessagesContents = (Update.updateChannelReadMessagesContents | Update.updateReadMessagesContents) & {local?: boolean};
 
 type GetUnreadMentionsOptions = {
   peerId: PeerId,
@@ -10974,12 +10975,13 @@ export class AppMessagesManager extends AppManager {
     const readsAllReactions = readsAll(reactionsRead, reactionsDialog?.unread_reactions_count);
 
     msgIds = msgIds.map((mid) => getServerMessageId(mid));
-    let promise: Promise<any>, update: Update.updateChannelReadMessagesContents | Update.updateReadMessagesContents;
+    let promise: Promise<any>, update: ReadMessagesContents;
     if(peerId.isAnyChat() && this.appPeersManager.isChannel(peerId)) {
       const channelId = peerId.toChatId();
 
       update = {
         _: 'updateChannelReadMessagesContents',
+        local: true,
         channel_id: channelId,
         messages: msgIds
       };
@@ -10991,6 +10993,7 @@ export class AppMessagesManager extends AppManager {
     } else {
       update = {
         _: 'updateReadMessagesContents',
+        local: true,
         messages: msgIds,
         pts: 0,
         pts_count: 0
@@ -10998,10 +11001,8 @@ export class AppMessagesManager extends AppManager {
 
       promise = this.apiManager.invokeApi('messages.readMessageContents', {
         id: msgIds
-      }).then((affectedMessages) => {
-        (update as Update.updateReadMessagesContents).pts = affectedMessages.pts;
-        (update as Update.updateReadMessagesContents).pts_count = affectedMessages.pts_count;
-        this.apiUpdatesManager.processLocalUpdate(update);
+      }).then(({pts, pts_count}) => {
+        this.apiUpdatesManager.processLocalUpdate({_: 'updatePts', pts, pts_count});
       });
     }
 
@@ -12700,22 +12701,25 @@ export class AppMessagesManager extends AppManager {
     }
   };
 
-  private onUpdateReadMessagesContents = (update: Update.updateChannelReadMessagesContents | Update.updateReadMessagesContents) => {
+  private onUpdateReadMessagesContents = (update: ReadMessagesContents) => {
     const channelId = (update as Update.updateChannelReadMessagesContents).channel_id;
     const topMsgId = (update as Update.updateChannelReadMessagesContents).top_msg_id;
     const threadId = topMsgId ? this.appMessagesIdsManager.generateMessageId(topMsgId, channelId) : undefined;
-    const mids = (update as Update.updateReadMessagesContents).messages.map((id) => this.appMessagesIdsManager.generateMessageId(id, channelId));
+    const mids = update.messages.map((id) => this.appMessagesIdsManager.generateMessageId(id, channelId));
     const peerId = channelId ? channelId.toPeerId(true) : this.findPeerIdByMids(mids);
     if(!peerId) {
       return;
     }
-    const isForum = this.appPeersManager.isForum(peerId);
-    const isBotforum = this.appPeersManager.isBotforum(peerId);
+    const mediaRead: number[] = [];
     for(let i = 0, length = mids.length; i < length; ++i) {
       const mid = mids[i];
       let message = this.getMessageByPeer(peerId, mid);
       if(message) {
-        if(message.pFlags.media_unread) {
+        // Seeing a reaction on our voice message and the recipient playing it are independent reads.
+        const readMedia = !message.pFlags.out || !update.local;
+        const playbackReceipt = message.pFlags.out && message.pFlags.media_unread && !update.local;
+        if(readMedia && message.pFlags.media_unread) {
+          mediaRead.push(mid);
           // capture the mention-unread state BEFORE clearing media_unread (`isMentionUnread` needs it)
           const wasMentionUnread = !message.pFlags.out && isMentionUnread(message);
 
@@ -12730,7 +12734,7 @@ export class AppMessagesManager extends AppManager {
           }
         }
 
-        if(((message as Message.message).media as MessageMedia.messageMediaPhoto)?.ttl_seconds) {
+        if(readMedia && ((message as Message.message).media as MessageMedia.messageMediaPhoto)?.ttl_seconds) {
           message = this.modifyMessage(message, (message) => {
             delete ((message as Message.message).media as MessageMedia.messageMediaPhoto).photo;
             delete ((message as Message.message).media as MessageMedia.messageMediaDocument).document;
@@ -12744,7 +12748,7 @@ export class AppMessagesManager extends AppManager {
           });
         }
 
-        if(getUnreadReactions(message)) {
+        if(!playbackReceipt && getUnreadReactions(message)) {
           const {reactions: newReactions, local} = this.appReactionsManager.readReactions(message);
 
           // scope the re-dispatched reaction update to the message's topic: without top_msg_id it lands on the parent dialog and the TOPIC's unread_reactions_count never decrements
@@ -12772,7 +12776,7 @@ export class AppMessagesManager extends AppManager {
       }
     }
 
-    this.rootScope.dispatchEvent('messages_media_read', {peerId, mids});
+    if(mediaRead.length) this.rootScope.dispatchEvent('messages_media_read', {peerId, mids: mediaRead});
   };
 
   private isChannelServerMidAtOrBefore(mid: number | undefined, maxMid: number) {

@@ -1,7 +1,6 @@
 import {Accessor, createMemo, createSignal, onCleanup, Show} from 'solid-js';
 import {unwrap} from 'solid-js/store';
 import {Transition} from 'solid-transition-group';
-import {getOverlayRoot} from '@helpers/appWindow';
 import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import createMiddleware from '@helpers/solid/createMiddleware';
@@ -106,10 +105,7 @@ async function showToggledToast(title: TextWithEntities, peerIds: PeerId[], adde
   const folder = wrapFolderTitle(title, middlewareHelper.get(), true, {textColor: 'white'});
   toast(
     i18n(added ? 'AddToFolder.Added' : 'AddToFolder.Removed', [chat, folder]),
-    () => middlewareHelper.destroy(),
-    undefined,
-    // with Shift held the menu stays for more folders: the next one must not take a press to put the toast away first
-    getOverlayRoot()
+    () => middlewareHelper.destroy()
   );
 }
 

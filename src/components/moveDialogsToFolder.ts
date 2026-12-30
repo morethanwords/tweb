@@ -3,7 +3,6 @@ import {hideToast, makeUndoToastContent, toast} from '@components/toast';
 import toastError from '@components/toastError';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {i18n} from '@lib/langPack';
-import {getOverlayRoot} from '@helpers/appWindow';
 import type {AppManagers} from '@lib/managers';
 
 /**
@@ -35,8 +34,6 @@ export default async function moveDialogsToFolder(peerIds: PeerId[], folderId: R
   toast(
     makeUndoToastContent(i18n(peerIds.length > 1 ? 'ChatsArchived' : 'ChatArchived'), undo),
     undefined,
-    5000,
-    // chats are archived one after another: the next one's menu must not take a press to put the toast away first
-    getOverlayRoot()
+    5000
   );
 }

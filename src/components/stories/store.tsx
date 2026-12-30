@@ -92,6 +92,7 @@ export type StoriesContextActions = {
   restart: () => void,
   previous: NextPrevStory,
   next: NextPrevStory,
+  readOnSkip?: VoidFunction,
   goToNearestStorySafe: (next: boolean) => void,
   goToNearestStory: (next: boolean) => void,
   set: (story?: ChangeStoryParams) => void,
@@ -574,6 +575,7 @@ export const createStoriesStore = (props: {
     next: () => actions.goToNearestStory(true),
     goToNearestStorySafe: (next: boolean) => {
       if(next) {
+        actions.readOnSkip?.();
         actions.next();
         return;
       }

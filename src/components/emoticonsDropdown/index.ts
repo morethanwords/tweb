@@ -15,6 +15,7 @@ import {hotEffect, hotHost, hotListen, hotReload} from '@helpers/hotModule';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpTag from '@helpers/dom/findUpTag';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
+import getOffsetTopIn from '@helpers/dom/getOffsetTopIn';
 import whichChild from '@helpers/dom/whichChild';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import DropdownHover from '@helpers/dropdownHover';
@@ -587,12 +588,12 @@ export class EmoticonsDropdown extends DropdownHover {
     };
 
     let scrollingToContent = false;
-    const stickyIntersector = new StickyIntersector(scrollable.container, (stuck, target) => {
+    const stickyIntersector = new StickyIntersector(scrollable.container, (stuck, target, entry) => {
       if(scrollingToContent) {
         return;
       }
 
-      if(Math.abs(jumpedTo - scrollable.scrollPosition) <= 1) {
+      if(jumpedTo !== -1 && Math.abs(jumpedTo - scrollable.scrollPosition) <= 1) {
         return;
       } else {
         jumpedTo = -1;
@@ -603,8 +604,8 @@ export class EmoticonsDropdown extends DropdownHover {
         return;
       }
 
-      const which = whichChild(target);
-      if(!stuck && (which || tab.menuScroll)) {
+      // The first section's exit notification can arrive after the next header has stuck.
+      if(!stuck && (!entry.isIntersecting || tab.menuScroll || whichChild(target))) {
         return;
       }
 
@@ -642,7 +643,7 @@ export class EmoticonsDropdown extends DropdownHover {
       if(which > 0 || tab.menuScroll) {
         const element = tab.elements.container;
         additionalOffset = 1;
-        offsetTop = element.offsetTop + additionalOffset;
+        offsetTop = getOffsetTopIn(element, scrollable.container) + additionalOffset;
       }
 
       jumpedTo = offsetTop;

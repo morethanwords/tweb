@@ -68,6 +68,7 @@ export class AppStickersManager extends AppManager {
   private favedStickers?: MyDocument[];
   private favedStickersChanges = new OptimisticListChanges<MyDocument>();
   private recentStickers?: MyDocument[];
+  private installedStickerSets?: StickerSet.stickerSet[];
 
   private names: Record<string, InputStickerSet.inputStickerSetID>;
 
@@ -132,6 +133,12 @@ export class AppStickersManager extends AppManager {
         this.rootScope.dispatchEvent('stickers_top', update.stickerset);
       },
 
+      updateStickerSets: (update) => {
+        if(this.installedStickerSets && getStickerSetType(update) === 'stickers') {
+          this.getAllStickers(true).catch(noop);
+        }
+      },
+
       updateStickerSetsOrder: (update) => {
         this.rootScope.dispatchEvent('stickers_order', {
           type: getStickerSetType(update),
@@ -142,6 +149,7 @@ export class AppStickersManager extends AppManager {
   }
 
   public clear = (init?: boolean) => {
+    this.installedStickerSets = undefined;
     this.getStickerSetPromises = new Map();
     this.getStickersByEmoticonsPromises = {};
     this.sounds = {};
@@ -778,10 +786,7 @@ export class AppStickersManager extends AppManager {
     });
 
     if(res) {
-      set = this.updateStickerSet(set, (set) => {
-        delete set.installed_date;
-      }, true);
-      this.onStickerSetChanged('stickers_deleted', set);
+      this.onStickerSetUninstalled(set);
       return true;
     }
 
@@ -815,6 +820,13 @@ export class AppStickersManager extends AppManager {
     return true;
   }
 
+  private onStickerSetUninstalled(set: StickerSet.stickerSet) {
+    set = this.updateStickerSet(set, (set) => {
+      delete set.installed_date;
+    }, true);
+    this.onStickerSetChanged('stickers_deleted', set);
+  }
+
   private onStickerSetArchived(set: StickerSet.stickerSet) {
     set = this.updateStickerSet(set, (set) => {
       set.pFlags.archived = true;
@@ -829,6 +841,11 @@ export class AppStickersManager extends AppManager {
    * suggesting a removed set's stickers, and none of an added one's, for the emoji searched before
    */
   private onStickerSetChanged(name: 'stickers_installed' | 'stickers_deleted', set: StickerSet.stickerSet) {
+    if(this.installedStickerSets && getStickerSetType(set) === 'stickers') {
+      this.installedStickerSets = this.installedStickerSets.filter((installed) => installed.id !== set.id);
+      if(name === 'stickers_installed') this.installedStickerSets.push(set);
+    }
+
     for(const cacheKey in this.getStickersByEmoticonsPromises) {
       if(cacheKey[0] === OUR_STICKERS_SEARCH) {
         delete this.getStickersByEmoticonsPromises[cacheKey];
@@ -886,10 +903,26 @@ export class AppStickersManager extends AppManager {
     return allStickers;
   };
 
-  public getAllStickers() {
+  public getAllStickers(refresh = false) {
+    const previous = this.installedStickerSets;
+    // Keep the request key stable across hashes so an update can supersede an in-flight read.
+    const options = {cacheKey: 'installed', overwrite: refresh};
     return this.apiManager.invokeApiHashable({
       method: 'messages.getAllStickers',
+      options,
       processResult: this.processAllStickersResult
+    }).then((result) => {
+      // An install or removal made while the list was in flight takes precedence.
+      if(previous !== this.installedStickerSets) return result;
+      this.installedStickerSets = result.sets;
+      if(previous) {
+        const installed = new Set(result.sets.map((set) => set.id));
+        for(const set of previous) {
+          if(!installed.has(set.id) && isStickerSetAdded(this.getKeptStickerSet(set))) this.onStickerSetUninstalled(set);
+        }
+      }
+
+      return result;
     });
   }
 

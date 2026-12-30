@@ -14,7 +14,7 @@
 // The steps are the body of an async function, run anew in every view on the story opened anew, with:
 //   click(text | locator)  by the visible text or the accessible name, in the open menu, else the top popup, else the
 //                          page. Presses the row or the button around the text (its ripple covers the text itself) and
-//                          closes a toast first: a toast takes the next click to itself, wherever it lands.
+//                          closes a toast first: it may lie over what is pressed.
 //   toast()                the text of the toast on screen, '' when none comes
 //   shot(name)             photographs the top popup, or the window when there is none or something lies over it; steps
 //                          that take none get one at the end

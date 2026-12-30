@@ -33,6 +33,7 @@ const setup = () => {
   return {
     ...collapsable,
     listenWheelOn,
+    scrollable,
     container,
     cleanup: () => {
       dispose();
@@ -72,6 +73,34 @@ describe('useCollapsable wheel direction', () => {
     expect(progress()).toBe(STATE_FOLDED);
 
     cleanup();
+  });
+
+  test('ignores momentum at the top but unfolds on a gentle new gesture after a pause', () => {
+    vi.useFakeTimers();
+    const {folded, listenWheelOn, scrollable, cleanup} = setup();
+    try {
+      scrollable.scrollTop = 150;
+      for(const delta of [45, 38, 31, 24, 17, 11, 6, 3]) {
+        if(listenWheelOn.dispatchEvent(wheel(-delta))) {
+          scrollable.scrollTop = Math.max(0, scrollable.scrollTop - delta);
+        }
+        vi.advanceTimersByTime(16);
+      }
+
+      // A busy main thread can delay delivery of the last event of the same gesture.
+      const tail = wheel(-1);
+      vi.advanceTimersByTime(200);
+      listenWheelOn.dispatchEvent(tail);
+      expect(scrollable.scrollTop).toBe(0);
+      expect(folded()).toBe(true);
+
+      vi.advanceTimersByTime(3000);
+      listenWheelOn.dispatchEvent(wheel(-5));
+      expect(folded()).toBe(false);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   test('starts folded and non-interactive, and a wheel-up gets it out of that state', () => {

@@ -1,0 +1,64 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import type EmojiTab from '@components/emoticonsDropdown/tabs/emoji';
+import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {ManualIntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
+
+vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
+vi.mock('@components/emoticonsDropdown/tabs/emoji', () => import('@/tests/mocks/stubModule'));
+vi.mock('@components/emoticonsDropdown/tabs/gifs', () => import('@/tests/mocks/stubModule'));
+vi.mock('@components/emoticonsDropdown/tabs/stickers', () => import('@/tests/mocks/stubModule'));
+
+stubBrowserGlobals();
+
+test.each(['header', 'section'])('scrolling from Recent to smileys and back (first notification from the %s)', async(first) => {
+  const {EmoticonsDropdown} = await import('@components/emoticonsDropdown');
+  const {default: Scrollable, ScrollableX} = await import('@components/scrollable');
+  const content = document.createElement('div');
+  const scrollable = new Scrollable(content);
+  const menu = document.createElement('div');
+  const inner = document.createElement('div');
+  const menuScroll = new ScrollableX(inner);
+  const elements = () => ({container: document.createElement('div'), menuTab: document.createElement('div')});
+  const recent = {elements: elements()};
+  const smiles = {elements: elements(), menuScroll};
+  menu.append(recent.elements.menuTab, inner);
+  menuScroll.append(smiles.elements.menuTab);
+  const categories = document.createElement('div');
+  categories.append(recent.elements.container, smiles.elements.container);
+  scrollable.append(categories);
+
+  const tab = {
+    content,
+    getCategoryByContainer: (target: HTMLElement) => [recent, smiles].find((item) => item.elements.container === target)
+  } as unknown as EmojiTab;
+  ManualIntersectionObserverMock.reset();
+  vi.stubGlobal('IntersectionObserver', ManualIntersectionObserverMock);
+  const {stickyIntersector} = EmoticonsDropdown.menuOnClick(tab, menu, scrollable);
+  stickyIntersector.observeStickyHeaderChanges(recent.elements.container);
+  stickyIntersector.observeStickyHeaderChanges(smiles.elements.container);
+  const [headers, sections] = ManualIntersectionObserverMock.instances;
+  const rootBounds = new DOMRect(0, 0, 380, 371);
+  const reportRecent = (visible: boolean) => sections.trigger(recent.elements.container, visible, {
+    rootBounds, boundingClientRect: new DOMRect(0, 42 - scrollable.scrollPosition, 380, 205)
+  });
+
+  scrollable.scrollPosition = 200;
+  reportRecent(true);
+  expect(recent.elements.menuTab.classList.contains('active')).toBe(true);
+
+  scrollable.scrollPosition = 300;
+  if(first === 'section') reportRecent(false);
+  headers.trigger(smiles.elements.container.lastElementChild!, false, {rootBounds, boundingClientRect: new DOMRect(0, -53, 380, 1)});
+  if(first === 'header') reportRecent(false);
+  expect(smiles.elements.menuTab.classList.contains('active')).toBe(true);
+  expect(inner.classList.contains('active')).toBe(true);
+
+  scrollable.scrollPosition = 0;
+  reportRecent(true);
+  expect(recent.elements.menuTab.classList.contains('active')).toBe(true);
+  expect(inner.classList.contains('active')).toBe(false);
+
+  stickyIntersector.disconnect();
+  scrollable.destroy();
+  menuScroll.destroy();
+});

@@ -146,6 +146,13 @@ const STORIES_PRESERVE_HIDDEN = 2;
 const STORIES_PRELOAD = 3;
 const STORY_REPOST_ICON: Icon = 'storyrepost';
 const STORY_MENU_PADDING = 8;
+// noLinks would also hide phone numbers and email addresses that tdesktop's StripLinks keeps.
+const STORY_CAPTION_LINKS: ReadonlySet<MessageEntity['_']> = new Set([
+  'messageEntityUrl',
+  'messageEntityTextUrl',
+  'messageEntityMention',
+  'messageEntityHashtag'
+]);
 let CHANGELOG_PEER_ID = SERVICE_PEER_ID;
 
 hotListen(import.meta.hot, rootScope, 'app_config', (appConfig) => {
@@ -1104,6 +1111,7 @@ const Stories = (props: {
   const [captionActive, setCaptionActive] = createSignal(false);
   const [date, setDate] = createSignal<{timestamp: number, edited?: boolean}>();
   const [loading, setLoading] = createSignal(true);
+  const [videoReady, setVideoReady] = createSignal(false);
   const [canShareStory, setCanShareStory] = createSignal(false);
   const focusedSignal = createSignal(false);
   const sendingReactionSignal = createSignal<StorySendReactionAnimation>();
@@ -1504,9 +1512,12 @@ const Stories = (props: {
 
   const setVideoListeners = (video: HTMLVideoElement) => {
     let cleaned = false;
+    const onPlaying = () => setVideoReady(true);
+    video.addEventListener('playing', onPlaying, {once: true});
     onCleanup(() => {
       cleaned = true;
       video.pause();
+      video.removeEventListener('playing', onPlaying);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('canplay', onCanPlay);
     });
@@ -1667,6 +1678,7 @@ const Stories = (props: {
 
   const setStory = async(story: StoryItem) => {
     setLoading(true);
+    setVideoReady(false);
     if(story._ !== 'storyItem') {
       setStackedAvatars();
       setContent();
@@ -1704,11 +1716,14 @@ const Stories = (props: {
       entities: MessageEntity[] | undefined,
       loadPromises?: Promise<any>[]
     ): WrapRichTextOptions => {
+      const author = peerId ? apiManagerProxy.getPeer(peerId) : undefined;
+      const stripLinks = author?._ === 'user' && peerId !== CHANGELOG_PEER_ID && !author.pFlags.verified && !author.pFlags.premium;
       return {
         entities,
         middleware,
         textColor: 'white',
         loadPromises,
+        disabledEntities: stripLinks ? STORY_CAPTION_LINKS : undefined,
         passMaskedLinks: CHANGELOG_PEER_ID === peerId
       };
     };
@@ -2155,13 +2170,15 @@ const Stories = (props: {
     });
   });
 
+  const storyManagers = bindManagersToSession(rootScope.managers);
   const readStories = (maxId: number) => {
+    if(isSessionLeaving(getManagersSession(storyManagers))) return;
     if(viewedStories.size) {
-      rootScope.managers.appStoriesManager.incrementStoryViews(props.state.peerId, Array.from(viewedStories));
+      storyManagers.appStoriesManager.incrementStoryViews(props.state.peerId, Array.from(viewedStories));
       viewedStories.clear();
     }
 
-    rootScope.managers.appStoriesManager.readStories(props.state.peerId, maxId);
+    storyManagers.appStoriesManager.readStories(props.state.peerId, maxId);
   };
 
   const viewedStories: Set<number> = new Set();
@@ -2175,17 +2192,30 @@ const Stories = (props: {
       const story = currentStory();
       if(story?._ !== 'storyItem') return;
       const isCleaned = useIsCleaned();
-      idleController.getFocusPromise().then(() => {
-        if(isCleaned()) {
-          return;
-        }
-
+      let marked = false;
+      const clearSkip = () => {
+        if(actions.readOnSkip === read) actions.readOnSkip = undefined;
+      };
+      const read = () => {
+        if(marked) return;
+        marked = true;
+        clearSkip();
         // wherever it is opened from, as in tdlib (open_story) and tdesktop, which leaves one's own out
         if(story.pFlags.pinned && !isMe && untrack(() => isExpired())) {
           viewedStories.add(story.id);
         }
 
         readDebounced(story.id);
+      };
+
+      // Desktop also counts an explicit step forward while the picture is still loading.
+      actions.readOnSkip = read;
+      onCleanup(clearSkip);
+
+      createEffect(() => {
+        if(!stories.hasViewer || loading() || stories.paused || stories.buffering || !stories.startTime) return;
+        if(videoDuration() && !videoReady()) return;
+        idleController.getFocusPromise().then(() => !isCleaned() && read());
       });
     });
 
@@ -2656,13 +2686,17 @@ const Stories = (props: {
       }
 
       setAppSettings('seenTooltips', 'storyReactions', true);
+      const doc = button.ownerDocument;
       const {close} = showTooltip({
         element: button,
         container: div,
         vertical: 'top',
         textElement: i18n(IS_TOUCH_SUPPORTED ? 'Story.ReactionsHint.LongTap' : 'Story.ReactionsHint.RightClick'),
-        paddingX: 13
+        paddingX: 13,
+        useOverlay: false,
+        onClose: () => doc.removeEventListener('click', close, true)
       });
+      doc.addEventListener('click', close, {capture: true, once: true});
       setTooltipCloseCallback(() => close);
     }, 1000);
     onCleanup(() => clearTimeout(timeout));

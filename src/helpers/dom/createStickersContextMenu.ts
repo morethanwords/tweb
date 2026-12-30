@@ -135,7 +135,7 @@ export default function createStickersContextMenu({
     text: 'Context.ViewStickerSet',
     onClick: () => {
       if(doc?.stickerSetInput) {
-        showStickersPopup(doc.stickerSetInput, false, chatInput);
+        showStickersPopup(doc.stickerSetInput, false, chatInput ?? null);
       }
     },
     verify: () => !isPack && !isGif && !!doc?.stickerSetInput

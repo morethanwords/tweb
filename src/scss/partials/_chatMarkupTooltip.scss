@@ -203,21 +203,26 @@
 }
 
 .emoji-tone-picker {
-	width: 203px;
+	width: max-content;
+	// showEmojiTonePicker reserves 8px at each edge of the window.
+	max-width: calc(100% - 16px);
 	background: var(--menu-background-color);
 	backdrop-filter: var(--menu-backdrop-filter);
 	box-shadow: var(--menu-box-shadow);
 
 	.markup-tooltip-wrapper {
-		width: 100%;
+		padding-inline: .25rem;
 	}
 
 	.markup-tooltip-delimiter {
 		margin: 0 .25rem;
 	}
 
-	&-button {
-		flex: 0 0 auto;
+	.btn-icon {
+		// At the window edge, the toolbar margins put the last tone more than 100px from the menu, closing it on mousemove.
+		margin-inline: 0;
+		min-width: 0;
+		max-height: 100%;
 	}
 
 	&-emoji {

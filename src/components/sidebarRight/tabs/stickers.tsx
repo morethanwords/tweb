@@ -1,5 +1,7 @@
 import {Component, onCleanup, onMount} from 'solid-js';
 import InputSearch from '@components/inputSearch';
+import {SearchEmpty} from '@components/searchStatus';
+import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import showStickersPopup from '@components/popups/stickers';
 import animationIntersector from '@components/animationIntersector';
@@ -29,6 +31,7 @@ const Stickers: Component = () => {
   const middleware = tab.middlewareHelper.get();
   let inputSearch: InputSearch;
   let setsDiv: HTMLDivElement;
+  let emptySearch: HTMLElement;
   const lazyLoadQueue = new LazyLoadQueue();
   let oldFeaturedOffset: number | undefined = 0, loadingOldFeatured = false;
   let readObserver: IntersectionObserver;
@@ -189,6 +192,7 @@ const Stickers: Component = () => {
       coveredSets.forEach((set) => {
         renderSet(set.set);
       });
+      if(!setsDiv.childElementCount) setsDiv.append(emptySearch);
     });
   };
 
@@ -196,8 +200,10 @@ const Stickers: Component = () => {
     tab.container.id = 'stickers-container';
     tab.container.classList.add('chatlist-container');
 
+    emptySearch = unwrapSolidElement(<SearchEmpty>{i18n('NoStickersFound')}</SearchEmpty>) as HTMLElement;
     inputSearch = new InputSearch({
       placeholder: 'StickersTab.SearchPlaceholder',
+      onDebounce: () => emptySearch.remove(),
       onChange: (value) => {
         search(value);
       }

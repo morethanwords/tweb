@@ -131,7 +131,7 @@ Either way every `rootScope.managers` call is answered from
   STEPS
   ```
 
-  Steps of your own have to know what it does for them: a toast takes the next click to itself,
+  Steps of your own have to know what it does for them: a toast may lie over what is pressed,
   and a row's ripple covers its text, so a click on the text waits forever. `--app` opens the
   signed-in app on a preview of its own (stop it afterwards), in 2-3 s after the first run: use it
   for scenarios in the app too, a script that starts a browser waits 7-9 s for it every time.

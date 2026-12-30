@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {AppStickersManager} from '@appManagers/appStickersManager';
+import {ApiUpdatesManager} from '@appManagers/apiUpdatesManager';
 import {AppEmojiManager} from '@appManagers/appEmojiManager';
 import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import {getStickerSetInputByStickerSet} from '@lib/appManagers/utils/stickers/getStickerSetInput';
@@ -54,6 +55,42 @@ function keepStickerSets(manager: AppStickersManager) {
 
   return {keep, dispatchEvent};
 }
+
+it('drops only packs removed on another device from an already loaded sticker panel', async() => {
+  const {manager, answers, invokeApi} = createStickersManager();
+  const updates = new ApiUpdatesManager();
+  Object.assign(updates, {log: vi.fn()});
+  Object.assign(manager, {apiUpdatesManager: updates, rootScope: {addEventListener: vi.fn()}});
+  (manager as any).after();
+  const {keep, dispatchEvent} = keepStickerSets(manager);
+  const removed = keep(makeStickerSet('1', {installed_date: 100}));
+  const kept = keep(makeStickerSet('2', {installed_date: 100}));
+  let sets = [removed.set, kept.set];
+  const read = answers['messages.getAllStickers'] = vi.fn(() => ({_: 'messages.allStickers', sets}));
+  await manager.getAllStickers();
+
+  updates.saveUpdate({_: 'updateStickerSets', pFlags: {emojis: true}});
+  updates.saveUpdate({_: 'updateStickerSets', pFlags: {masks: true}});
+  expect(read).toHaveBeenCalledOnce();
+  sets = [kept.set];
+  updates.saveUpdate({_: 'updateStickerSets', pFlags: {}});
+  await vi.waitFor(() => expect(dispatchEvent).toHaveBeenCalledExactlyOnceWith('stickers_deleted', removed.set));
+  expect(removed.set.installed_date).toBeUndefined();
+  expect(kept.set.installed_date).toBe(100);
+
+  sets = [];
+  updates.saveUpdate({_: 'updateStickerSets', pFlags: {}});
+  await vi.waitFor(() => expect(dispatchEvent).toHaveBeenLastCalledWith('stickers_deleted', kept.set));
+  expect(kept.set.installed_date).toBeUndefined();
+  expect(invokeApi).not.toHaveBeenCalled();
+
+  const added = keep(makeStickerSet('3'));
+  await manager.toggleStickerSet(added.set);
+  expect(added.set.installed_date).toBeDefined();
+  updates.saveUpdate({_: 'updateStickerSets', pFlags: {}});
+  await vi.waitFor(() => expect(dispatchEvent).toHaveBeenLastCalledWith('stickers_deleted', added.set));
+  expect(added.set.installed_date).toBeUndefined();
+});
 
 describe('trending sets: older pages and read marks', () => {
   afterEach(() => {

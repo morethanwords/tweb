@@ -3915,6 +3915,25 @@
     gap: $bubble-margin;
   }
 
+  // A flex row sums the labels, leaving less than a full word in the wider label’s share.
+  .chat:not(.is-bubbleless) &-inline-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+
+    .reply-markup-button-text {
+      @include text-overflow();
+      unicode-bidi: plaintext;
+      // Like Desktop, give up the side space before clipping the ellipsis.
+      min-width: 1em;
+      margin-inline: .625rem;
+
+      @include respond-to(handhelds) {
+        margin-inline: .5rem;
+      }
+    }
+  }
+
   &-button {
     padding: .5625rem 0;
     border-radius: .375rem;

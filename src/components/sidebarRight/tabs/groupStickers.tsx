@@ -264,7 +264,7 @@ function GroupStickersForm(props: {data: GroupStickersData}) {
               isEmoji={isEmoji}
               lazyLoadQueue={lazyLoadQueue}
               action={() => renderSearchedSetAction(set)}
-              onClick={() => showStickersPopup(getStickerSetInputByStickerSet(set), isEmoji)}
+              onClick={() => showStickersPopup(getStickerSetInputByStickerSet(set), isEmoji, null)}
             />
           )}
         </Show>

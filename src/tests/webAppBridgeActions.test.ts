@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
+import {compile} from 'sass';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
@@ -541,6 +542,26 @@ describe('mini app phone and data requests', () => {
       expect(webApp.forceHide).not.toHaveBeenCalled();
     });
   });
+});
+
+test('both mini app buttons keep room for the spinner when it replaces the label', () => {
+  const {body, footer} = constructWebApp(WebApp);
+  const style = document.createElement('style');
+  style.textContent = compile('src/scss/partials/_webApp.scss').css;
+  body.append(style);
+  document.body.append(body);
+  onTestFinished(() => body.remove());
+
+  const button = {is_visible: true, is_active: false, text: 'Book', is_progress_visible: true};
+  webAppBridge.listeners.web_app_setup_main_button(button);
+  webAppBridge.listeners.web_app_setup_secondary_button({...button, position: 'left'});
+
+  const spinners = footer.querySelectorAll('.preloader');
+  expect(spinners).toHaveLength(2);
+  for(const spinner of spinners) {
+    // The absolute spinner cannot give its overflow-hidden parent any height.
+    expect(getComputedStyle(spinner.parentElement).minHeight).toBe('100%');
+  }
 });
 
 test.each([

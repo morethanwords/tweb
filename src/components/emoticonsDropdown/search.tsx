@@ -1,6 +1,5 @@
 import {Accessor, createEffect, createSignal, onCleanup, For, on} from 'solid-js';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
-import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import fastSmoothScroll, {fastSmoothScrollToStart} from '@helpers/fastSmoothScroll';
 import {ignoreCancelled} from '@helpers/middleware';
@@ -85,7 +84,7 @@ function addSearchCategories(props: {
         scrollableContainer = el;
         el.addEventListener('click', (e) => {
           if(e.target === inputSearch.currentPlaceholder) {
-            placeCaretAtEnd(inputSearch.input, true, true);
+            inputSearch.input.focus();
           }
         });
       }}
@@ -118,14 +117,14 @@ function addSearchCategories(props: {
   onCleanup(detachClickEvent);
 
   createEffect(() => {
-    arrowButton.classList.toggle('is-hiding', !selected());
-    inputSearch.searchIcon.classList.toggle('is-hiding', !!selected());
-  });
-
-  createEffect(() => {
-    if(props.searching()) {
-      setSelected();
+    const searching = props.searching();
+    const showBack = !searching && !!selected();
+    if(Modes.a11y) {
+      scrollableContainer.inert = searching;
+      arrowButton.inert = !showBack;
     }
+    arrowButton.classList.toggle('is-hiding', !showBack);
+    inputSearch.searchIcon.classList.toggle('is-hiding', showBack);
   });
 
   createEffect(on(selected, (selected) => {
@@ -136,6 +135,7 @@ function addSearchCategories(props: {
   }, {defer: true}));
 
   rootScope.managers.appEmojiManager.getEmojiGroups(props.type === 'stickers' ? 'stickers' : 'esg').then(setEmojiGroups);
+  return () => setSelected();
 }
 
 export default function EmoticonsSearch(props: {
@@ -155,12 +155,15 @@ export default function EmoticonsSearch(props: {
 }) {
   const [searching, setSearching] = createSignal(false);
   const [debounced, setDebounced] = createSignal(false);
+  let clearGroup: VoidFunction | undefined;
   const inputSearch = new InputSearch({
     placeholder: props.placeholder || 'Search',
     onChange: (value) => {
       value = value.trim();
       setSearching(!!value);
       props.onValue(value);
+      // Clearing the group before the query starts would flash saved GIFs during the debounce.
+      clearGroup?.();
     },
     onFocusChange: props.onFocusChange,
     onDebounce: setDebounced,
@@ -187,9 +190,9 @@ export default function EmoticonsSearch(props: {
   }
 
   if(props.onGroup) {
-    addSearchCategories({
+    clearGroup = addSearchCategories({
       type: props.type,
-      searching,
+      searching: () => searching() || debounced(),
       inputSearch,
       onGroup: props.onGroup,
       animatedItemGroup: props.animatedItemGroup,

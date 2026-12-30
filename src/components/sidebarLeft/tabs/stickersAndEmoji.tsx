@@ -205,7 +205,7 @@ const StickersAndEmoji: Component = () => {
             <Row
               class="row-sortable"
               havePadding
-              clickable={() => showStickersPopup(getStickerSetInputById(stickerSet))}
+              clickable={() => showStickersPopup(getStickerSetInputById(stickerSet), undefined, null)}
             >
               <Row.Title>{wrapEmojiText(stickerSet.title)}</Row.Title>
               <Row.Subtitle>{i18n('Stickers', [stickerSet.count])}</Row.Subtitle>

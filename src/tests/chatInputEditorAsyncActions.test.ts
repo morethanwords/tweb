@@ -3,6 +3,9 @@ import '@/tests/mocks/chatInputIntegrationUi';
 import ChatInput from '@components/chat/input';
 import createChatInputEditor from '@components/chat/inputEditor';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
+import {draftMessage} from '@/tests/helpers/drafts';
+import referencePhoto from '@/tests/helpers/referencePhoto';
+import CheckboxField from '@components/checkboxField';
 import {openCreateLinkPopupForEditor} from '@components/popups/createLinkForInput';
 import EditorToolbar from '@components/richMessageInput/toolbar';
 import deferredPromise from '@helpers/cancellablePromise';
@@ -137,6 +140,38 @@ test('offers links in order even when only the second one has a preview', async(
   await type(`${first} and ${second}`);
   expect(getWebPagePreview).toHaveBeenLastCalledWith(`${first} ${second}`);
   expect(host.willSendWebPage).toMatchObject({url: second});
+});
+
+test.each([
+  ['Local News', 'Museum reopens', 'Local News', 'Museum reopens'],
+  [undefined, 'Museum reopens', 'Museum reopens', 'Read more'],
+  ['Local News', undefined, 'Local News', 'Read more']
+])('the link preview for site %s and title %s identifies the page', async(site, title, first, second) => {
+  const {host, type} = previewHost({site_name: site, title, description: 'Read more'});
+  await type('https://example.com');
+  expect(host.setTopInfo).toHaveBeenCalledWith(expect.objectContaining({title: first, subtitle: second}));
+});
+
+test.each([false, true])('the preview menu uses a thumbnail unless the draft enlarges the article photo: %s', async(enlarged) => {
+  const url = 'https://example.com';
+  const {host, type} = previewHost({
+    type: 'article', title: 'Museum reopens', description: 'Read more',
+    pFlags: {has_large_media: true}, photo: referencePhoto('2', [1])
+  });
+  const below = {checkboxField: new CheckboxField({asRadio: true, name: 'position'})};
+  const larger = {checkboxField: new CheckboxField({asRadio: true, name: 'size', checked: true})};
+  const smaller = {checkboxField: new CheckboxField({asRadio: true, name: 'size'})};
+  const webPageElements = {below, smaller, larger};
+  const menu = document.createElement('form');
+  menu.append(larger.checkboxField.input, smaller.checkboxField.input);
+  const processingDraftMessage = enlarged ? draftMessage({
+    message: url, media: {_: 'inputMediaWebPage', pFlags: {force_large_media: true}, url}
+  }) : undefined;
+  Object.assign(host, {webPageElements, processingDraftMessage});
+  await type(url);
+  expect(smaller.checkboxField.checked).toBe(!enlarged);
+  expect(larger.checkboxField.checked).toBe(enlarged);
+  expect(host).toHaveProperty('webPageOptions', enlarged ? {optional: true, largeMedia: true} : {optional: true});
 });
 
 describe('a preview gone by itself is not refused for the message', () => {

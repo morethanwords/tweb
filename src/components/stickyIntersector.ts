@@ -10,7 +10,7 @@ export default class StickyIntersector {
 
   constructor(
     private container: HTMLElement,
-    private handler: (stuck: boolean, target: HTMLElement) => void,
+    private handler: (stuck: boolean, target: HTMLElement, entry: IntersectionObserverEntry) => void,
     options?: StickyIntersectorOptions
   ) {
     this.rootMargin = options?.rootMargin;
@@ -25,7 +25,7 @@ export default class StickyIntersector {
         const rootBoundsInfo = entry.rootBounds;
         if(!stickyTarget || !rootBoundsInfo) continue;
 
-        this.handler(targetInfo.bottom < rootBoundsInfo.top, stickyTarget);
+        this.handler(targetInfo.bottom < rootBoundsInfo.top, stickyTarget, entry);
       }
     }, {threshold: 0, root: this.container, rootMargin: this.rootMargin});
 
@@ -33,7 +33,7 @@ export default class StickyIntersector {
     this.elementsObserver = new IntersectionObserver((entries) => {
       for(const entry of entries) {
         const stuck = entry.isIntersecting && !!entry.rootBounds && entry.boundingClientRect.top < entry.rootBounds.top;
-        this.handler(stuck, entry.target as HTMLElement);
+        this.handler(stuck, entry.target as HTMLElement, entry);
       }
     }, {root: this.container, rootMargin: this.rootMargin});
   }

@@ -45,6 +45,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
   private groupSetController: GroupSetController;
   private groupSetHidden: boolean;
   private stickersSearch?: StickersSearch;
+  private sentTyping = false;
 
   constructor(managers: ReadingManagers) {
     super({
@@ -303,7 +304,8 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
           return;
         }
 
-        showStickersPopup(getStickerSetInputById(category.set), false, this.emoticonsDropdown.chatInput);
+        const dropdown = this.emoticonsDropdown;
+        showStickersPopup(getStickerSetInputById(category.set), false, dropdown.isStandalone ? null : dropdown.chatInput);
         return;
       }
 
@@ -525,10 +527,10 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     category: StickersTabCategory<StickersTabItem>,
     document: MyDocument
   ): StickersTabItem {
-    return {
-      element: stickerRenderer.renderSticker(document, undefined, undefined, category.middlewareHelper.get()),
-      document
-    };
+    const element = stickerRenderer.renderSticker(document, undefined, undefined, category.middlewareHelper.get());
+    // Scheduling can outlive the panel, which detaches the cells when their category goes offscreen.
+    if(category.local) element.dataset.localStickerCategory = category.id;
+    return {element, document};
   }
 
   public unshiftSticker(category: StickersTabCategory<StickersTabItem>, doc: MyDocument) {
@@ -552,17 +554,21 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     this.managers.appStickersManager.saveRecentSticker(doc.id, true);
   }
 
-  public setTyping = (cancel = false) => {
-    if(!cancel && (!this.emoticonsDropdown.isActive() || this.emoticonsDropdown.tab !== this)) {
+  public setTyping = () => {
+    if(!this.emoticonsDropdown.isActive() || this.emoticonsDropdown.tab !== this) {
       return;
     }
 
-    // * another tab would tell it to the chat it shows itself
-    rootScope.dispatchEventSingle('choosing_sticker', !cancel);
+    // The listener uses the chat behind a story, and the panel can move to another input before 'closed'.
+    if(this.emoticonsDropdown.chatInput?.chat.isStandalone) return;
+    this.sentTyping = true;
+    rootScope.dispatchEventSingle('choosing_sticker', true);
   };
 
   public onClosed() {
-    this.setTyping(true);
+    if(!this.sentTyping) return;
+    this.sentTyping = false;
+    rootScope.dispatchEventSingle('choosing_sticker', false);
   }
 
   public onOpened() {

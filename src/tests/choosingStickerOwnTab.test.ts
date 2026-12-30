@@ -5,6 +5,7 @@
  */
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
+import {ChatType} from '@components/chat/chatType';
 import rootScope from '@lib/rootScope';
 import type {Mock} from 'vitest';
 
@@ -46,32 +47,43 @@ afterEach(() => {
   dispatchEvent.mockRestore();
 });
 
-const expectOwnTabOnly = () => {
+const expectChatActivity = (expected: readonly boolean[]) => {
   expect(dispatchedEvents(dispatchEvent, 'choosing_sticker'), 'told to every tab').toEqual([]);
-  expect(heard, 'told to this tab').toEqual([true, false]);
+  expect(heard, 'told to this tab').toEqual(expected);
 };
 
-test('the stickers panel opened and closed is told to its own tab only', () => {
+const chat = {type: ChatType.Chat};
+const story = {type: ChatType.Stories, isStandalone: true};
+
+test.each([
+  [chat, story, [true, false]],
+  [story, chat, []]
+] as const)('the stickers panel for %o changes fields while closing', (from, to, expected) => {
   const tab = new StickersTab({} as any);
-  tab.emoticonsDropdown = {isActive: () => true, tab} as any;
+  const dropdown = {isActive: () => true, tab, chatInput: {chat: from}};
+  tab.emoticonsDropdown = dropdown as any;
 
   tab.setTyping();
+  dropdown.chatInput.chat = to;
   tab.onClosed();
 
-  expectOwnTabOnly();
+  expectChatActivity(expected);
   tab.destroy();
 });
 
-test('the stickers suggested for an emoji, shown and hidden, are told to their own tab only', () => {
+test.each([
+  [chat, [true, false]],
+  [story, []]
+] as const)('showing and hiding sticker suggestions for %o', (chat, expected) => {
   const appendTo = document.createElement('div');
   document.body.append(appendTo);
-  const helper = new StickersHelper(appendTo, new AutocompleteHelperController(), {} as any, {} as any);
+  const helper = new StickersHelper(appendTo, new AutocompleteHelperController(), chat as any, {} as any);
   helper.init!();
   helper.init = undefined;
 
   helper.toggle(false);
   helper.toggle(true, false, true);
 
-  expectOwnTabOnly();
+  expectChatActivity(expected);
   appendTo.remove();
 });

@@ -103,7 +103,7 @@ const ArchivedStickers: Component = () => {
               isEmoji={false}
               lazyLoadQueue={lazyLoadQueue}
               action={() => renderAction(set)}
-              onClick={() => showStickersPopup(getStickerSetInputByStickerSet(set))}
+              onClick={() => showStickersPopup(getStickerSetInputByStickerSet(set), undefined, null)}
             />
           )}
         </For>

@@ -1,6 +1,8 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import {compile} from 'sass';
 import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeHiddenLinksRefreshHarness, makeMessageBubble, makeRenderMessageHarness} from '@/tests/helpers/chatBubbles';
 import {photo} from '@/tests/helpers/richMessages';
+import referencePhoto from '@/tests/helpers/referencePhoto';
 import outputPeer from '@/tests/helpers/outputPeer';
 import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
@@ -20,7 +22,7 @@ import pause from '@helpers/schedulers/pause';
 import pollStyles from '@components/chat/bubbleParts/pollMessageContent/styles.module.scss';
 import checkboxStyles from '@components/staticCheckbox.module.scss';
 import '@helpers/peerIdPolyfill';
-import type {Message, PeerSettings} from '@layer';
+import type {Message, MessageMedia, PeerSettings, WebPage} from '@layer';
 import * as transitions from 'solid-transition-group';
 
 const peerTitle = vi.hoisted(() => ({
@@ -49,7 +51,9 @@ beforeAll(async() => {
   ChatBubbles = (await loadChatBubbles()).bubbles.default;
   ({AppPollsManager} = await import('@appManagers/appPollsManager'));
   ({TranslatableMessageTsx} = await import('@components/translatableMessage'));
-  (await import('@stores/appState')).setAppStateSilent('appConfig', {} as any);
+  const {setAppStateSilent} = await import('@stores/appState');
+  setAppStateSilent('appConfig', {} as any);
+  setAppStateSilent('translationLanguages', {});
   await (await import('@lib/langPack')).default.getCacheLangPackAndApply();
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
@@ -216,6 +220,38 @@ describe('bubble sender name ready', () => {
     expect(text).toContain(shown);
     expect(text!.includes('hello')).toBe(!withheld);
     expect(bubble.classList.contains('with-reply-markup')).toBe(!withheld);
+  });
+
+  test('inline buttons keep the full label, elide it on one line and reserve equal space on both sides', async({onTestFinished}) => {
+    const {createInlineReplyMarkup} = await import('@components/chat/bubbleParts/replyMarkupLayout');
+    const middleware = getMiddleware();
+    onTestFinished(() => middleware.destroy());
+    const labels = ['Notifications and reminders', 'Help'];
+    const markup = createInlineReplyMarkup({
+      wrapOptions: {middleware: middleware.get()},
+      rows: [{_: 'keyboardInlineButtonRow', buttons: [
+        {_: 'keyboardInlineButton', text: labels[0], type: {_: 'inlineButtonTypeUrl', url: 'https://telegram.org'}},
+        {_: 'keyboardInlineButton', text: labels[1], type: {_: 'inlineButtonTypeCallback', pFlags: {}, data: new Uint8Array([1])}}
+      ]}]
+    });
+    const chat = document.createElement('div');
+    chat.className = 'chat';
+    const style = document.createElement('style');
+    style.textContent = compile('src/scss/partials/_chatBubble.scss').css;
+    chat.append(style, markup);
+    document.body.append(chat);
+
+    const texts = [...markup.querySelectorAll('.reply-markup-button-text')];
+    expect(texts.map((text) => text.textContent)).toEqual(labels);
+    expect(texts[0].previousElementSibling?.classList.contains('reply-markup-button-icon')).toBe(true);
+    for(const text of texts) {
+      const css = getComputedStyle(text);
+      expect.soft(css.whiteSpace).toBe('nowrap');
+      expect.soft(css.textOverflow).toBe('ellipsis');
+      expect.soft(css.overflow).toBe('hidden');
+      expect.soft(css.paddingInlineStart).toBe(css.paddingInlineEnd);
+      expect.soft(css.marginInlineStart).toBe(css.marginInlineEnd);
+    }
   });
 
   test('a withheld message this client cannot show keeps its time and sender', async() => {
@@ -495,6 +531,7 @@ describe('hidden links game card', () => {
     const chat: any = {
       type: ChatType.Chat,
       peerId: PEER_ID,
+      autoDownload: {photo: 0},
       isOurMessage: () => false,
       isOutMessage: () => false,
       isForwardOfForward: () => false,
@@ -580,6 +617,33 @@ describe('hidden links game card', () => {
 
     expect(card.textContent).toContain('Durov');
     expect(card.dataset.instantView !== undefined).toBe(expected);
+  });
+
+  const articleUrl = 'https://example.com/news';
+  const resizable = {pFlags: {has_large_media: true}} as const;
+  test.each<[Partial<WebPage.webPage>, MessageMedia.messageMediaWebPage['pFlags'], boolean]>([
+    [{}, {}, true],
+    [resizable, {}, true],
+    [resizable, {force_large_media: true}, false],
+    [resizable, {force_small_media: true}, true],
+    [{type: 'photo'}, {}, false],
+    [{site_name: 'Twitter'}, {}, false],
+    [{embed_url: 'https://example.com/video'}, {}, false],
+    [{cached_page: {_: 'page', pFlags: {}, url: articleUrl, blocks: [], photos: [], documents: []}}, {}, false]
+  ])('article thumbnail with page %j and message flags %j', async(page, pFlags, small) => {
+    const {card} = await renderGame(knownSender, {
+      message: articleUrl,
+      media: {
+        _: 'messageMediaWebPage', pFlags,
+        webpage: {
+          _: 'webPage', pFlags: {}, id: '1', url: articleUrl, display_url: 'example.com/news', hash: 0,
+          type: 'article', title: 'Museum reopens', description: 'Read more', photo: referencePhoto('2', [1]), ...page
+        }
+      }
+    });
+
+    expect(card.querySelector('.webpage-preview')).not.toBeNull();
+    expect(card.classList.contains('has-square-photo')).toBe(small);
   });
 
   test('the card of a game from a sender whose buttons are held back plays nothing', async() => {

@@ -4,6 +4,9 @@ import '@helpers/peerIdPolyfill';
 import I18n from '@lib/langPack';
 import type {MessageSendingParams} from '@appManagers/appMessagesManager';
 import ChatInput from '@components/chat/input';
+import Chat from '@components/chat/chat';
+import StickersTab from '@components/emoticonsDropdown/tabs/stickers';
+import {getMiddleware} from '@helpers/middleware';
 import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import mediaSizes from '@helpers/mediaSizes';
 import overlayCounter from '@helpers/overlayCounter';
@@ -703,6 +706,42 @@ function stickerSendHost(host: any, getDoc: () => Promise<any> = async() => ({_:
     paidMessageInterceptor: {prepareStarsForPayment: vi.fn(async(): Promise<undefined> => undefined)}
   });
 }
+
+test.each([
+  ['recent', true, false, false],
+  ['faved', true, false, false],
+  ['recent', true, true, false],
+  ['123', true, false, true],
+  ['123', false, false, false]
+] as const)('sticker from %s (dynamic order %s, scheduled %s) promotes its pack %s', async(id, dynamicPackOrder, scheduled, promote) => {
+  const {host} = setup();
+  const sticker = {_: 'document', id: 7, type: 'sticker', sticker: 1, stickerSetInput: {_: 'inputStickerSetID', id: '123'}};
+  stickerSendHost(host, async() => sticker);
+  host.chat.appSettings = {stickers: {dynamicPackOrder}};
+  host.chat.getMessageSendingParams = Chat.prototype.getMessageSendingParams;
+  const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+  const middlewareHelper = getMiddleware();
+  onTestFinished(() => middlewareHelper.destroy());
+  const {element} = StickersTab['makeStickerItem'](
+    {renderSticker: () => document.createElement('div')} as any,
+    {id, local: id !== '123', middlewareHelper} as any,
+    sticker as any
+  );
+
+  const options = {document: sticker.id, target: element};
+  if(scheduled) {
+    host.chat.type = ChatType.Scheduled;
+    host.scheduleSending = vi.fn();
+    document.body.append(element);
+    await host.sendMessageWithDocument(options);
+    element.remove();
+    await host.scheduleSending.mock.lastCall[0]();
+  } else {
+    await host.sendMessageWithDocument(options);
+  }
+  expect(sendFile).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({updateStickersetOrder: promote}));
+  expect(host.managers.appStickersManager.saveRecentSticker).toHaveBeenCalledWith(sticker.id);
+});
 
 test('a sticker scheduled from the chat is not held back by slow mode, one sent now is', async() => {
   const {host} = setup();

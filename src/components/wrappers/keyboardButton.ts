@@ -569,6 +569,11 @@ export default function wrapKeyboardButton(options: {
     icon: handler.icon,
     ref: (ref) => {
       handler.refCallbacks.forEach((cb) => cb(ref));
+      // * a label cut to one line is read whole on hover, as in tdesktop
+      ref.addEventListener('mouseenter', () => {
+        const label = ref.querySelector('.reply-markup-button-text')!;
+        ref.title = label.scrollWidth > label.clientWidth ? button.text : '';
+      });
     },
     as: handler.as
   });

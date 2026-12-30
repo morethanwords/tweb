@@ -29,6 +29,8 @@ export default class StickersHelper extends AutocompleteHelper {
       controller,
       listType: 'xy',
       onSelect: async(target) => {
+        // Like Recents, suggestions don't count as choosing from a pack.
+        (target as HTMLElement).dataset.localStickerCategory = 'suggestions';
         return !(await this.chat.input.emoticonsDropdown.onMediaClick({target}, true));
       },
       waitForKey: ['ArrowUp', 'ArrowDown']
@@ -41,7 +43,7 @@ export default class StickersHelper extends AutocompleteHelper {
         this.scrollable.scrollPosition = 0;
       }, 0);
 
-      rootScope.dispatchEventSingle('choosing_sticker', true);
+      if(!this.chat.isStandalone) rootScope.dispatchEventSingle('choosing_sticker', true);
     });
 
     this.addEventListener('hidden', () => {
@@ -53,7 +55,7 @@ export default class StickersHelper extends AutocompleteHelper {
         this.listenerSetter = undefined;
       }
 
-      rootScope.dispatchEventSingle('choosing_sticker', false);
+      if(!this.chat.isStandalone) rootScope.dispatchEventSingle('choosing_sticker', false);
     });
   }
 
