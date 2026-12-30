@@ -1985,6 +1985,8 @@
 "BotStatus.Ai" = "ai";
 "BotStatus.Game" = "game";
 "BotStatus.Gay" = "non-binary";
+"BotStatusRead" = "has access to messages";
+"BotStatusCantRead" = "has no access to messages";
 "ChannelMegaJoined" = "You joined this group";
 "EnterChannelName" = "Channel name";
 "DescriptionOptionalPlaceholder" = "Description (optional)";
@@ -3186,6 +3188,7 @@
 "ChannelAntiSpam" = "Aggressive Anti-Spam";
 "ChannelAntiSpamInfo" = "Telegram will filter more spam, but may occasionally affect ordinary messages. You can report False Positives in Recent Actions.";
 "ChannelLinkInfo" = "Anyone who has Telegram installed will be able to join your channel by following this link.";
+"InviteLink.CreatePrivateLinkHelp" = "Anyone who has Telegram installed will be able to join your group by following this link.";
 "CreateNewLink" = "Create a New Link";
 "DeleteAllRevokedLinks" = "Delete All Revoked Links";
 "RevokedLinks" = "Revoked Links";

@@ -99,7 +99,8 @@ export async function handleMissingInvitees(
 
   let footerButton!: HTMLElement;
   const onCountUpdate = (count: number) => {
-    footerButton.replaceChildren(i18n(cantSendMessages ? 'InviteViaLink.Premium.Subscribe' : (count ? 'InviteViaLink.Send' : 'InviteViaLink.Skip')));
+    // The initial selection fires onChange before the footer mounts. Its count is applied again below.
+    footerButton?.replaceChildren(i18n(cantSendMessages ? 'InviteViaLink.Premium.Subscribe' : (count ? 'InviteViaLink.Send' : 'InviteViaLink.Skip')));
   };
   const initial = cantShareLink ? [] : missingInviteeIds.filter((peerId) => !premiumRequireIds.has(peerId));
   const linkTitleLangKey: LangPackKey = cantShareLink ? 'InviteViaLink.CantShare.Title' : 'InviteViaLink.Title';
@@ -348,6 +349,8 @@ export default async function addChatUsers({
     exceptSelf: true,
     lockedPeerIds: new Set(participants.map(getParticipantPeerId)),
     takeOut: (peerIds) => {
+      if(!peerIds.length) return;
+
       if(isBroadcast && peerIds.some((peerId) => (apiManagerProxy.getUser(peerId.toUserId()) as User.user)?.pFlags?.bot)) {
         // * the button waits while it goes, so that a second press does not offer the bot again; the tab stays
         tab.payload.attachToPromise?.(offerBotsAsAdmins(peerIds).catch(onError).then(() => false));

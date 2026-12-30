@@ -8,6 +8,7 @@ import I18n, {i18n} from '@lib/langPack';
 import ButtonCorner from '@components/buttonCorner';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
+import focusNewChatField from '@components/sidebarLeft/tabs/focusNewChatField';
 import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import Section from '@components/section';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
@@ -258,6 +259,8 @@ const NewGroup: Component = () => {
     }
 
     promiseCollector.collect(Promise.all([a, setTitlePromise]));
+
+    focusNewChatField(tab, groupNameInputField.input);
   });
 
   onCleanup(() => {

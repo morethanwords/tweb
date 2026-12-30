@@ -49,7 +49,8 @@ export default class AppPollResultsTab extends SliderSuperTab {
     const percents = getRoundedPercentsFromResults(poll.results);
 
     const getSections = () => (poll.results.results || []).map((result, idx) => {
-      if(!result.voters) {
+      const voters = result.voters;
+      if(!voters) {
         return;
       }
 
@@ -62,7 +63,7 @@ export default class AppPollResultsTab extends SliderSuperTab {
       setInnerHTML(answerTextElement, answerTextWrapped);
       answerTitle.append(answerTextElement, ' — ', Math.round(percents[idx]) + '%');
 
-      const answerPercents = i18n('Chat.Poll.MembersVoted', [result.voters]);
+      const answerPercents = i18n('Chat.Poll.MembersVoted', [voters]);
 
       const list = hotReloadGuard.appDialogsManager.createChatList();
       list.classList.add('poll-results-voters');
@@ -75,9 +76,10 @@ export default class AppPollResultsTab extends SliderSuperTab {
         openInner: true
       });
 
-      list.style.minHeight = Math.min(result.voters, 4) * 48 + 'px';
-
       let offset: string | undefined, limit = 4;
+      const initial = Math.min(voters, limit);
+      list.style.minHeight = initial * 48 + 'px';
+
       const load = async() => {
         if(answer._ !== 'pollAnswer') return;
 
@@ -113,7 +115,6 @@ export default class AppPollResultsTab extends SliderSuperTab {
         });
 
         setLoader((value) => {
-          value.count = votesList.count;
           limit = 20;
           if(!(offset = votesList.next_offset)) {
             value.loadMore = undefined;
@@ -121,12 +122,14 @@ export default class AppPollResultsTab extends SliderSuperTab {
 
           list.append(...elements);
           value.rendered.push(...elements);
+          value.left = votesList.count - value.rendered.length;
           return value;
         });
       };
 
-      const [loader, setLoader] = createLoadableList({loadMore: load});
-      loader().loadMore?.();
+      const [loader, setLoader] = createLoadableList({loadMore: load, left: voters - initial});
+      // Keep the first page reachable after a failed request, even for short lists.
+      loader().loadMore?.().catch(() => setLoader({...loader(), left: voters}));
 
       return (
         <Section
@@ -134,9 +137,9 @@ export default class AppPollResultsTab extends SliderSuperTab {
           nameRight={answerPercents}
         >
           {list}
-          <Show when={!!loader().loadMore}>
+          <Show when={!!loader().loadMore && loader().left > 0}>
             <MoreButton
-              count={loader().count - loader().rendered.length}
+              count={loader().left}
               callback={() => loader().loadMore?.()}
             />
           </Show>

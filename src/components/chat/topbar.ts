@@ -529,8 +529,9 @@ export default class ChatTopbar {
         });
       },
       verify: async() => {
+        if(this.chat.type !== ChatType.Chat || !this.chat.isBroadcast) return false;
         const chatFull = await this.managers.appProfileManager.getCachedFullChat(this.peerId.toChatId());
-        return this.chat.type === ChatType.Chat && !!(chatFull as ChatFull.channelFull)?.linked_chat_id;
+        return !!(chatFull as ChatFull.channelFull)?.linked_chat_id;
       }
     }, {
       icon: 'phone',
@@ -642,9 +643,9 @@ export default class ChatTopbar {
       icon: 'gift',
       text: 'Chat.Menu.SendGift',
       onClick: () => showSendGiftPopup({peerId: this.peerId}),
-      verify: async() => (
-        this.chat.isChannel || (this.chat.peerId.isUser() && !this.chat.isBot && (await this.managers.appUsersManager.isRegularUser(this.peerId)))
-      ) && !(this.chat.type === ChatType.Logs)
+      verify: () => this.chat.type !== ChatType.Logs && (this.peerId.isUser() ?
+        !this.chat.isBot && this.managers.appUsersManager.isRegularUser(this.peerId) :
+        this.chat.isBroadcast && !!(this.chat.fullPeer() as ChatFull.channelFull)?.pFlags.stargifts_available)
     }, {
       icon: 'wallet',
       text: 'WalletSendMoney',

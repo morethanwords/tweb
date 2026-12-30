@@ -5,7 +5,7 @@ import {LangPackKey, i18n} from '@lib/langPack';
 import {REPLIES_PEER_ID, SERVICE_PEER_ID} from '@appManagers/constants';
 import getBotStatusLangKey from '@appManagers/utils/users/getBotStatusLangKey';
 
-export default function getUserStatusString(user?: User.user): HTMLElement {
+export default function getUserStatusString(user?: User.user, inProfile?: boolean): HTMLElement {
   if(!user) {
     return document.createElement('span');
   }
@@ -59,13 +59,13 @@ export default function getUserStatusString(user?: User.user): HTMLElement {
           const now = today.getTime() / 1000 | 0;
 
           const diff = now - date;
-          if(diff < 60) {
+          if(!inProfile && diff < 60) {
             key = 'Peer.Status.justNow';
-          } else if(diff < 3600) {
+          } else if(!inProfile && diff < 3600) {
             key = 'Peer.Status.minAgo';
             const c = diff / 60 | 0;
             args = [c];
-          } else if(diff < 86400 && today.getDate() === new Date(date * 1000).getDate()) {
+          } else if(!inProfile && diff < 86400 && today.getDate() === new Date(date * 1000).getDate()) {
             key = 'LastSeen.HoursAgo';
             const c = diff / 3600 | 0;
             args = [c];

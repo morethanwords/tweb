@@ -533,15 +533,20 @@ describe('rowTsxController', () => {
     document.body.append(...fields.createField(parent)!.nodes);
 
     expect(parent.nestedCounter!.textContent).toBe('1/2');
+    expect(parent.checkboxField!.checked).toBe(true);
     expect(parent.row!.container.querySelector('.row-title-row')?.classList.contains('with-delimiter')).toBe(true);
 
     parent.checkboxField!.label.lastElementChild!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
-    expect(first.checkboxField!.checked).toBe(true);
-    expect(second.checkboxField!.checked).toBe(true);
+    expect(first.checkboxField!.checked).toBe(false);
+    expect(second.checkboxField!.checked).toBe(false);
+    expect(parent.checkboxField!.checked).toBe(false);
+    expect(parent.nestedCounter!.textContent).toBe('0/2');
+    expect(onAnyChange).toHaveBeenCalledTimes(1);
+
+    second.checkboxField!.input.click();
     expect(parent.checkboxField!.checked).toBe(true);
-    expect(parent.nestedCounter!.textContent).toBe('2/2');
-    expect(onAnyChange).toHaveBeenCalledTimes(2);
+    expect(parent.nestedCounter!.textContent).toBe('1/2');
 
     listenerSetter.removeAll();
   });

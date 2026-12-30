@@ -10,6 +10,8 @@ import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
 import rootScope from '@lib/rootScope';
 import {logger, LogTypes} from '@lib/logger';
 import {ChatType} from '@components/chat/chatType';
+import appNavigationController from '@components/appNavigationController';
+import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import EventListenerBase from '@helpers/eventListenerBase';
@@ -19,6 +21,7 @@ import pollStyles from '@components/chat/bubbleParts/pollMessageContent/styles.m
 import checkboxStyles from '@components/staticCheckbox.module.scss';
 import '@helpers/peerIdPolyfill';
 import type {Message, PeerSettings} from '@layer';
+import * as transitions from 'solid-transition-group';
 
 const peerTitle = vi.hoisted(() => ({
   impl: (async() => '') as (options: {peerId: PeerId}) => Promise<string>
@@ -760,12 +763,13 @@ describe('poll chosen options', () => {
       isForwardOfForward: () => false,
       canSend: () => Promise.resolve(true),
       canChooseTheme: () => false,
+      fullPeer: (): undefined => undefined,
       getPostAuthor: (): undefined => undefined,
       getMessageByPeer: (): undefined => undefined,
       getMessage: (): undefined => undefined,
       appImManager: {customEmojiSize: undefined as any}
     };
-    const bubbles = makeRenderMessageHarness(ChatBubbles, chat, {managers});
+    const bubbles = makeRenderMessageHarness(ChatBubbles, chat, {managers, canForward: () => true});
 
     const bubble = makeMessageBubble(message.peerId, message.mid);
     document.body.replaceChildren(bubble);
@@ -782,31 +786,140 @@ describe('poll chosen options', () => {
     };
 
     const votes = () => requests.filter(({method}) => method === 'messages.sendVote').map(({params}) => params.options.map(labelOfBytes));
-    return {bubble, bubbles, receiveUpdate, tick, vote, votes};
+    return {bubble, bubbles, receiveUpdate, tick, vote, votes, requests};
   }
 
-  test('a quiz answered right is saluted once, not with every vote of others', async() => {
-    const quiz = {...SINGLE_POLL, pFlags: {...SINGLE_POLL.pFlags, quiz: true}};
-    const {bubble, receiveUpdate, tick} = await openPoll(quiz as any);
-    const update = (voters: number, pFlags: any = {}) => receiveUpdate({
-      ...pollWithAnswers(quiz.answers, quiz as any),
-      results: {
-        _: 'pollResults',
-        pFlags,
-        total_voters: voters,
-        results: quiz.answers.map(({option}, idx) => ({_: 'pollAnswerVoters', pFlags: idx === 0 ? {chosen: true, correct: true} : {}, option, voters: idx === 0 ? voters : 0}))
-      }
-    });
+  test.each([
+    ['anonymous poll', {}, 'members voted'],
+    ['public poll', {public_voters: true}, 'members voted'],
+    ['quiz', {quiz: true}, 'members answered']
+  ])('a single-choice %s tells how many have voted before one does and keeps the answers available', async(_name, pFlags, label) => {
+    const poll = {
+      ...SINGLE_POLL,
+      pFlags: {...SINGLE_POLL.pFlags, open_answers: false, ...pFlags},
+      answers: [answer('Nobody', 1), answer('Alice', 3)]
+    };
+    const {bubble, tick, votes} = await openPoll(poll, {}, {_: 'pollResults', pFlags: {}, total_voters: 17});
+    const footer = bubble.querySelector('.' + pollStyles.footerButton)!;
+    expect(footer.textContent).toBe(`17 ${label}`);
+    expect(footer.hasAttribute('role')).toBe(false);
+    expect(bubble.querySelectorAll('[role="radio"]')).toHaveLength(2);
+    expect(bubble.querySelector('[role="radio"][aria-describedby]')).toBeNull();
+    expect(bubble.querySelector('.' + pollStyles.percent)).toBeNull();
 
+    tick('Alice');
+    await vi.waitFor(() => expect(votes()).toEqual([['Alice']]));
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test('a poll nobody has voted in and one of several answers ask to choose', async() => {
+    for(const [poll, total] of [[SINGLE_POLL, 0], [POLL, 17]] as const) {
+      const {bubble} = await openPoll(poll, {}, {_: 'pollResults', pFlags: {}, total_voters: total});
+      expect(bubble.querySelector('.' + pollStyles.footerButton)!.textContent).toBe('Select an option');
+    }
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  const quiz = {...SINGLE_POLL, pFlags: {...SINGLE_POLL.pFlags, open_answers: false, quiz: true}};
+  const solution = 'Check the list of moderators.';
+  const voteForFirst = (poll: typeof POLL, voters: number, correct?: number) => ({
+    ...pollWithAnswers(poll.answers, poll),
+    results: {
+      _: 'pollResults',
+      pFlags: {},
+      total_voters: voters,
+      ...(correct === undefined ? {} : {solution, solution_entities: []}),
+      results: poll.answers.map(({option}, idx) => ({
+        _: 'pollAnswerVoters', option, voters: idx === 0 ? voters : 0,
+        pFlags: {chosen: idx === 0, correct: idx === correct}
+      }))
+    }
+  });
+
+  function skipOptionTransitions() {
+    // jsdom never fires the transitionend that swaps in the footer label and the option editor.
+    const transition = vi.spyOn(transitions, 'Transition').mockImplementation((props) => props.children);
+    onTestFinished(() => transition.mockRestore());
+  }
+
+  function typeNewOption(add: Element) {
+    click(add.querySelector('[role=button]')!);
+    const field = add.querySelector<HTMLElement>('.' + pollStyles.inputFieldInput)!;
+    getChatInputEditor(field)!.setTextWithEntities('Carol');
+    field.dispatchEvent(new Event('input'));
+    return field;
+  }
+
+  test('voting after dismissing the option editor does not publish its draft', async() => {
+    skipOptionTransitions();
+    const {bubble, tick, requests, votes} = await openPoll();
+    const field = typeNewOption(bubble.querySelector('.' + pollStyles.isAddOption)!);
+    appNavigationController.back('inline-message-input');
+    expect(field.isConnected).toBe(false);
+    tick('Alice');
+    click(bubble.querySelector('.' + pollStyles.footerButton)!);
+    await vi.waitFor(() => expect(requests.length).toBeGreaterThan(0));
+    expect(requests.map(({method}) => method)).toEqual(['messages.sendVote']);
+    expect(votes()).toEqual([['Alice']]);
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test('a voter can save another option without changing the vote or opening the voter list', async() => {
+    skipOptionTransitions();
+    const poll = {...SINGLE_POLL, pFlags: {...SINGLE_POLL.pFlags, public_voters: true}};
+    const {bubble, tick, receiveUpdate, requests, votes} = await openPoll(poll);
+    const add = () => bubble.querySelector('.' + pollStyles.isAddOption);
+    expect(add()).toBeTruthy();
+    tick('Nobody');
+    await vi.waitFor(() => expect(votes()).toEqual([['Nobody']]));
+    receiveUpdate(voteForFirst(poll, 1));
+    expect(add()).toBeTruthy();
+
+    const footer = bubble.querySelector('.' + pollStyles.footerButton)!;
+    expect(footer.textContent).toBe('View Votes (1)');
+    typeNewOption(add()!);
+    expect(footer.textContent).toBe('Save');
+    appNavigationController.back('inline-message-input');
+    expect(footer.textContent).toBe('View Votes (1)');
+    click(add()!.querySelector('[role=button]')!);
+    expect(footer.textContent).toBe('Save');
+    click(footer);
+    await vi.waitFor(() => expect(requests.find(({method}) => method === 'messages.addPollAnswer')?.params)
+    .toMatchObject({msg_id: 5, answer: {text: text('Carol')}}));
+    expect(votes()).toEqual([['Nobody']]);
+    expect(footer.textContent).toBe('View Votes (1)');
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test('a wrong quiz answer opens the explanation once and respects closing it', async() => {
+    const {bubble, receiveUpdate, tick} = await openPoll(quiz);
+
+    tick('Nobody');
+    receiveUpdate(voteForFirst(quiz, 1, 2));
+    await vi.waitFor(() => expect(bubble.textContent).toContain(solution));
+    const lamp = bubble.querySelector('[aria-label="Explanation"]')!;
+    expect(lamp.getAttribute('aria-expanded')).toBe('true');
+    click(lamp);
+    receiveUpdate(voteForFirst(quiz, 2, 2));
+    expect(lamp.getAttribute('aria-expanded')).toBe('false');
+    expect(bubble.textContent).not.toContain(solution);
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test('an answer given on another device leaves the explanation behind the lamp', async() => {
+    const {bubble, receiveUpdate} = await openPoll(quiz);
+    receiveUpdate(voteForFirst(quiz, 1, 2));
+    expect(bubble.textContent).not.toContain(solution);
+    expect(bubble.querySelector('[aria-label="Explanation"]')?.getAttribute('aria-expanded')).toBe('false');
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test('a quiz answered right is saluted once, not with every vote of others', async() => {
+    const {bubble, receiveUpdate, tick} = await openPoll(quiz);
     salutes.count = 0;
     tick('Nobody');
-    update(1);
+    receiveUpdate(voteForFirst(quiz, 1, 0));
     await vi.waitFor(() => expect(salutes.count).toBe(1));
 
-    update(2);
-    update(3);
+    receiveUpdate(voteForFirst(quiz, 2, 0));
+    receiveUpdate(voteForFirst(quiz, 3, 0));
     await pause(20);
     expect(salutes.count).toBe(1);
+    expect(bubble.textContent).not.toContain(solution);
     expect(shown(bubble).length).toBe(quiz.answers.length);
   }, LOAD_CHAT_BUBBLES_TIMEOUT);
 

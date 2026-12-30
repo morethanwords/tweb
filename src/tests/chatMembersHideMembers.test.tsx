@@ -2,6 +2,8 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
+import {bannedRights} from '@/tests/helpers/bannedRights';
+import {makeBannedParticipant} from '@/tests/helpers/participants';
 
 const mocks = vi.hoisted(() => ({
   collected: undefined as Promise<void> | undefined,
@@ -253,5 +255,17 @@ describe('ChatMembers Hide Members', () => {
     await renderTab();
     mocks.selectorOptions.onSelect(7 as PeerId, true);
     expect(mocks.showPeerProfilePopup).toHaveBeenCalledExactlyOnceWith({peerId: 7});
+  });
+
+  it('drops removed and departed members but keeps restricted members and those who rejoin', async() => {
+    await renderTab();
+    const {channelParticipantsUpdateFilter: isListed} = mocks.selectorOptions;
+    const removed = makeBannedParticipant((7).toPeerId(false));
+
+    expect(isListed({...removed, pFlags: {}, banned_rights: bannedRights({send_media: true})})).toBe(true);
+    expect(isListed(removed)).toBe(false);
+    expect(isListed({_: 'channelParticipantLeft', peer: removed.peer})).toBe(false);
+    expect(isListed({_: 'channelParticipant', user_id: 7, date: 1})).toBe(true);
+    expect(isListed({_: 'chatParticipant', user_id: 7, inviter_id: 1, date: 1})).toBe(true);
   });
 });

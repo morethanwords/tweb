@@ -34,6 +34,15 @@ afterEach(() => document.body.replaceChildren());
 const STORY_RIGHTS = ['post_stories', 'edit_stories', 'delete_stories'];
 const given = (rights: ChatAdminRights) => Object.keys(rights.pFlags);
 
+test.each([
+  [{invite_users: true}, 'GroupAddMembers'],
+  [{}, 'EditAdminAddUsersViaLink']
+] as const)('names the invitation right according to the group restrictions %o', (defaultBanned, title) => {
+  const form = openForNewAdmin({creator: true, defaultBanned});
+  expect(form.fields.find(({flags}) => flags[0] === 'invite_users')?.text).toBe(title);
+  expect(form.takeOut().pFlags.invite_users).toBe(true);
+});
+
 describe('the rights offered to a new admin of a group that forbids nothing', () => {
   test('are only those the admin giving them has', () => {
     const form = openForNewAdmin({admin: {add_admins: true, invite_users: true}});

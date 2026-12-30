@@ -1,7 +1,17 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
+import '@/tests/mocks/appImManagerUi';
+import {mobileEnv} from '@/tests/mocks/userAgent';
 import '@helpers/peerIdPolyfill';
+import lang from '@/lang';
+import contextMenuController from '@helpers/contextMenuController';
+import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import getUserStatusString from '@components/wrappers/getUserStatusString';
+import {AppImManager} from '@lib/appImManager';
+import I18n, {i18n} from '@lib/langPack';
+import HotReloadGuardProvider, {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
+import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
 
 const mocks = vi.hoisted(() => ({fullPeer: undefined as any}));
 
@@ -21,7 +31,6 @@ vi.mock('@helpers/detectLanguageForTranslation', () => ({default: async(): Promi
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
 let PeerProfile: typeof import('@components/peerProfile')['default'];
-let HotReloadGuardProvider: typeof import('@lib/solidjs/hotReloadGuardProvider')['default'];
 let reconcilePeer: typeof import('@stores/peers')['reconcilePeer'];
 
 beforeAll(async() => {
@@ -39,12 +48,9 @@ beforeAll(async() => {
     MainSection: () => <><PeerProfile.Bio /><PeerProfile.Birthday /></>
   });
 
-  const provider = await import('@lib/solidjs/hotReloadGuardProvider');
-  HotReloadGuardProvider = provider.default;
   const {default: rootScope} = await import('@lib/rootScope');
-  const {default: I18n, i18n} = await import('@lib/langPack');
   const {default: wrapRichText} = await import('@lib/richTextProcessor/wrapRichText');
-  provider.registerHotReloadGuard({rootScope, I18n, i18n, wrapRichText} as any);
+  registerHotReloadGuard({rootScope, I18n, i18n, wrapRichText} as any);
   ({reconcilePeer} = await import('@stores/peers'));
   const {setAppStateSilent} = await import('@stores/appState');
   setAppStateSilent('appConfig', {whitelisted_domains: ['telegram.org']});
@@ -101,4 +107,64 @@ test('a birthday on February 29 with its year hidden is that day in an ordinary 
     {pFlags: {}, birthday: {_: 'birthday', day: 29, month: 2}}
   );
   expect(title.textContent).toContain('29');
+});
+
+test.each([
+  {minutesAgo: 119, format: 'h23', time: '13:01', rtl: false, compact: '1 hour ago'},
+  {minutesAgo: 61, format: 'h12', time: '01:59 PM', rtl: true, compact: '1 hour ago'},
+  {minutesAgo: 1, format: 'h23', time: '14:59', rtl: false, compact: '1 minute ago'},
+  {minutesAgo: 0, format: 'h23', time: '15:00', rtl: false, compact: 'just now', appleMobile: false},
+  {minutesAgo: 0, format: 'h23', time: '15:00', rtl: false, compact: 'just now', appleMobile: true}
+] as const)('the profile shows $time when the compact status says $compact', async({minutesAgo, format, time, rtl, compact, appleMobile}) => {
+  mobileEnv.isAppleMobile = !!appleMobile;
+  await applyCachedLangPack('en', lang);
+  const previousFormat = I18n.getTimeFormat();
+  I18n.forceRTL(rtl);
+  I18n.setTimeFormat(format, false);
+  vi.useFakeTimers({now: new Date(2026, 11, 12, 15), toFake: ['Date']});
+  const avatar = vi.spyOn(PeerProfile, 'AutoAvatar').mockImplementation(PeerProfile.SubtitleStatus);
+  onTestFinished(() => {
+    avatar.mockRestore();
+    mobileEnv.isAppleMobile = false;
+    vi.useRealTimers();
+    I18n.forceRTL(undefined);
+    I18n.setTimeFormat(previousFormat, false);
+  });
+
+  const was_online = Date.now() / 1000 - minutesAgo * 60;
+  const user = {_: 'user', id: 8, pFlags: {}, status: {_: 'userStatusOffline', was_online}} as const;
+  const appImManager = Object.assign(Object.create(AppImManager.prototype), {
+    managers: {
+      appUsersManager: {getUser: async() => user},
+      appProfileManager: {getPeerTypings: async() => []}
+    }
+  });
+  registerHotReloadGuard({appImManager});
+  renderProfile(user, {pFlags: {}});
+  expect(getUserStatusString(user).textContent).toBe(`last seen ${compact}`);
+  await vi.waitFor(() => expect(document.querySelector('.profile-subtitle-status')?.textContent).toBe(`last seen today at ${time}`));
+});
+
+test.each([false, true])('Send a Gift in the profile of a channel accepting gifts: %s', async(accepts) => {
+  const {rootScope, appImManager} = hotReloadGuard;
+  const avatar = vi.spyOn(PeerProfile, 'AutoAvatar').mockImplementation(PeerProfile.Actions);
+  const managers = rootScope.managers;
+  rootScope.managers = {appNotificationsManager: {isPeerLocalMuted: async() => false}} as any;
+  registerHotReloadGuard({appImManager: {} as AppImManager});
+  onTestFinished(() => {
+    contextMenuController.close();
+    registerHotReloadGuard({appImManager});
+    avatar.mockRestore();
+    rootScope.managers = managers;
+  });
+
+  renderProfile(
+    {_: 'channel', id: 9, title: 'News', pFlags: {broadcast: true}},
+    {_: 'channelFull', id: 9, pFlags: accepts ? {stargifts_available: true} : {}}
+  );
+  const more = await vi.waitUntil(() => document.querySelector<HTMLElement>('.profile-actions .btn-menu-toggle'));
+  simulateClickEvent(more);
+  const menu = await vi.waitUntil(() => document.querySelector('.btn-menu.active'));
+  expect(menu.textContent).toContain('ReportChat');
+  expect(menu.textContent.includes('Chat.Menu.SendGift')).toBe(accepts);
 });

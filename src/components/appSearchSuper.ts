@@ -1,3 +1,4 @@
+import {getCachedFullPeer} from '@stores/fullPeers';
 import type {AppMessagesManager, MyInputMessagesFilter, MyMessage, RequestHistoryOptions} from '@appManagers/appMessagesManager';
 import Modes from '@config/modes';
 import {getOverlayRoot} from '@helpers/appWindow';
@@ -1872,6 +1873,7 @@ export default class AppSearchSuper {
             list,
             onFound: () => {
               if(this.selection?.isSelecting) return false;
+              this.uncoverChat();
             },
             autonomous: true,
             openInner: true
@@ -2292,6 +2294,14 @@ export default class AppSearchSuper {
     } else return Promise.resolve();
   }
 
+  /** What is opened from a right column that lies over the chat would stay under it */
+  private uncoverChat() {
+    const {appSidebarRight} = hotReloadGuard;
+    if(this.slider === appSidebarRight && document.body.classList.contains('right-column-floats')) {
+      return appSidebarRight.toggleSidebar(false);
+    }
+  }
+
   private async loadMembers({mediaTab}: SearchSuperLoadTypeOptions) {
     const managers = bindManagersToSession(this.managers);
     const chatId = mediaTab.type === 'members' ? this.searchContext.peerId.toChatId() : undefined;
@@ -2311,13 +2321,17 @@ export default class AppSearchSuper {
       if(!this.membersList || !this.membersParticipantMap || !this.membersMiddlewareHelper) {
         const membersParticipantMap = this.membersParticipantMap = new Map();
         const membersMiddlewareHelper = this.membersMiddlewareHelper = getMiddleware();
+        const groupLink = !!userId && Modes.a11y;
         const membersList = this.membersList = new SortedUserList({
           lazyLoadQueue: this.lazyLoadQueue,
           rippleEnabled: false,
+          autonomous: !groupLink,
+          participants: chatId ? membersParticipantMap : undefined,
           managers,
           middleware
         });
-        attachClickEvent(membersList.list, (e) => {
+        attachClickEvent(membersList.list, async(e) => {
+          if(groupLink) e.preventDefault();
           if(findUpClassName(e.target, 'has-stories')) {
             return;
           }
@@ -2334,8 +2348,18 @@ export default class AppSearchSuper {
             return;
           }
 
-          void hotReloadGuard.showPeerProfilePopup({peerId});
-        });
+          if(chatId) return void hotReloadGuard.showPeerProfilePopup({peerId});
+
+          const {appSidebarRight, appSidebarLeft, appImManager} = hotReloadGuard;
+          if(this.slider === appSidebarRight) {
+            await this.uncoverChat();
+            if(!middleware()) return;
+          } else if(this.slider !== appSidebarLeft) {
+            // Opening a forum's topic list need not change the active chat, which normally closes the profile popup.
+            this.slider.closeAllTabs();
+          }
+          void appImManager.open({peerId});
+        }, {pressOnClick: groupLink});
         mediaTab.itemsTab?.append(membersList.list);
         this.afterPerforming(1, mediaTab);
 
@@ -2551,7 +2575,12 @@ export default class AppSearchSuper {
           this.loaded[mediaTab.type] = true;
         }
 
-        this.setCounter(mediaTab.type, participants.count);
+        // Recent may count only admins or a limited list. Later pages must keep live membership changes.
+        if(this.counters[mediaTab.type] === undefined) {
+          const full = getCachedFullPeer(this.searchContext.peerId) as ChatFull.channelFull | undefined;
+          const count = full?.participants_count ?? (apiManagerProxy.getChat(chatId) as Chat.channel)?.participants_count;
+          this.setCounter(mediaTab.type, count ?? participants.count);
+        }
 
         return renderParticipants(participants.participants);
       });

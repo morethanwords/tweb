@@ -327,13 +327,7 @@ function BotPermissions(props: {
     fields.forEach((field) => {
       if(field.fixed) field.checkboxField?.setValueSilently(true);
     });
-    rootFields.forEach((field) => {
-      if(!field.nested) return;
-
-      const count = field.nested.filter(({checkboxField}) => checkboxField?.checked).length;
-      field.checkboxField?.setValueSilently(count === field.nested.length);
-      checkboxFields.setNestedCounter(field, count);
-    });
+    rootFields.forEach((field) => checkboxFields.updateNestedField(field));
   };
 
   // * changed from another tab or device
@@ -392,6 +386,8 @@ function BotPermissions(props: {
 
   const checkboxFields = new CheckboxFields<BotPermissionField>({
     fields,
+    // Read Messages is always on. It must not keep the group switched on by itself.
+    requireAll: true,
     listenerSetter: tab.listenerSetter,
     onRowCreation: (row, info) => {
       row.title?.classList.add('pre-wrap');

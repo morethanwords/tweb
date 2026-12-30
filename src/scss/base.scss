@@ -865,6 +865,15 @@ strong {
     height: 100%;
     filter: brightness(0.7);
   }
+
+  // The camera takes the place of the initials, which can include emoji images
+  &:has(> &-icon) .avatar-placeholder {
+    font-size: 0;
+
+    .emoji-image {
+      display: none;
+    }
+  }
 }
 
 .missing-icon {

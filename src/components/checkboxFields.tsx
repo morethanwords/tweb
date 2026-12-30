@@ -48,6 +48,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
   protected middleware: Middleware;
   protected asRestrictions: boolean;
   protected round: boolean;
+  protected requireAll: boolean;
   protected onRowCreation: (row: CheckboxFieldsRow, info: K) => void;
   protected rightButtonIcon: Icon;
   protected onAnyChange?: () => void;
@@ -59,6 +60,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
     middleware?: Middleware,
     asRestrictions?: boolean,
     round?: boolean,
+    requireAll?: boolean,
     rightButtonIcon?: Icon,
     onRowCreation?: CheckboxFields<K>['onRowCreation'],
     onAnyChange?: () => void,
@@ -110,17 +112,16 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
       if(
         this.round ?
           !findUpAsChild(e.target as HTMLElement, rightContent) && e.target !== rightContent :
-          findUpAsChild(e.target as HTMLElement, checkboxField.label)
+          checkboxField.label.contains(e.target as Node)
       ) {
-        if(checkboxField.input.disabled) {
+        // The row is a label, so an enabled input already toggles on either click.
+        if(this.round && checkboxField.input.disabled) {
           const checked = checkboxField.checked;
           nested.forEach((field) => {
             if(field.checkboxField && !field.restrictionText) {
               field.checkboxField.checked = !checked;
             }
           });
-        } else {
-          checkboxField.checked = !checkboxField.checked;
         }
 
         return;
@@ -139,6 +140,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
       const field = (
         <CheckboxFieldTsx
           checked={info.nested ? false : info.checked}
+          disabled={!!nested && disabled()}
           toggle={this.round ? undefined : !isNested}
           listenerSetter={this.listenerSetter}
           restriction={this.asRestrictions && !isNested}
@@ -267,11 +269,9 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
       });
       nodes.push(container);
 
-      this.setNestedCounter(info);
-
-      // * will control it myself, otherwise on mobiles it will be toggled everytime
-      checkboxField.input.disabled = true;
-      checkboxField.setValueSilently(this.getNestedCheckedLength(info) === info.nested.length);
+      // Only round rows toggle their children manually. Switches need the native change event.
+      if(this.round) checkboxField.input.disabled = true;
+      this.updateNestedField(info);
 
       info.toggleWith ??= {checked: info.nested, unchecked: info.nested};
     }
@@ -297,7 +297,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
 
           info.checkboxField.setValueSilently(value);
           if(info.nestedTo && !nested) {
-            this.setNestedCounter(info.nestedTo);
+            this.updateNestedField(info.nestedTo);
           }
 
           if(info.toggleWith) {
@@ -306,20 +306,13 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
         });
 
         if(info.nested) {
-          this.setNestedCounter(info);
+          this.updateNestedField(info);
         }
-      } : undefined;
-
-      const nestedTo = info.nestedTo;
-      const processNestedTo = nestedTo ? () => {
-        const length = this.getNestedCheckedLength(nestedTo);
-        nestedTo.checkboxField?.setValueSilently(length === nestedTo.nested?.length);
-        this.setNestedCounter(nestedTo, length);
       } : undefined;
 
       this.listenerSetter.add(checkboxField.input)('change', () => {
         processToggleWith?.(info);
-        processNestedTo?.();
+        if(info.nestedTo) this.updateNestedField(info.nestedTo);
         this.onAnyChange?.();
       });
     } else if(this.onAnyChange && !info.nested) {
@@ -335,6 +328,13 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
 
   protected getNestedCheckedLength(info: CheckboxFieldsField) {
     return info.nested?.reduce((acc, v) => acc + +(v.checkboxField?.checked ?? false), 0) ?? 0;
+  }
+
+  public updateNestedField(info: CheckboxFieldsField) {
+    if(!info.nested) return;
+    const count = this.getNestedCheckedLength(info);
+    info.checkboxField?.setValueSilently(this.round || this.requireAll ? count === info.nested.length : count > 0);
+    this.setNestedCounter(info, count);
   }
 
   public setNestedCounter(info: CheckboxFieldsField, count = this.getNestedCheckedLength(info)) {

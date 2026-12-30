@@ -1,3 +1,5 @@
+@use "../../../scss/mixins/respondTo" as *;
+
 .popup {
   --popup-min-width: 420px;
   --popup-max-width: 420px;
@@ -64,6 +66,10 @@
 }
 
 .formField {
+  @include respond-to(handhelds) {
+    margin-inline: .5rem;
+  }
+
   &:focus-within .emojiDropdownButton {
     opacity: 1;
   }

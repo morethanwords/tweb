@@ -1,5 +1,6 @@
 import privacyTab from './privacyTab';
 import PrivacySection from '@components/privacySection';
+import PrivacyType from '@appManagers/utils/privacy/privacyType';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {SliderSuperTabEventable} from '@components/sliderTab';
 import Section from '@components/section';
@@ -129,6 +130,7 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
   const middleware = tab.middlewareHelper.get();
   const section = wrapSolidComponent(() => (
     <Section
+      class="hide"
       name="PrivacySettingsController.PublicPhoto"
       caption="PrivacySettingsController.PublicPhoto.Help"
     >
@@ -155,18 +157,22 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
   tab.listenerSetter.add(rootScope)('user_full_update', (userId) => {
     if(userId === rootScope.myId.toUserId()) refreshFallback();
   });
+  return section;
 }
 
 export default privacyTab('privacy-profile-photo', (tab) => {
-  new PrivacySection({
+  const privacy = new PrivacySection({
     tab,
     title: 'PrivacyProfilePhotoTitle',
     inputKey: 'inputPrivacyKeyProfilePhoto',
     captions: [caption, caption, caption],
     exceptionTexts: ['PrivacySettingsController.NeverShare', 'PrivacySettingsController.AlwaysShare'],
     appendTo: tab.scrollable,
+    onRadioChange: (type) => {
+      fallback.classList.toggle('hide', type === PrivacyType.Everybody && !privacy.peerIds?.disallow?.length);
+    },
     managers: tab.managers
   });
 
-  buildFallbackSection(tab);
+  const fallback = buildFallbackSection(tab);
 });

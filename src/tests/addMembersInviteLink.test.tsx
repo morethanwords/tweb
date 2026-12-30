@@ -8,18 +8,20 @@ const mocks = vi.hoisted(() => ({
   selector: undefined as any
 }));
 
+vi.mock('@environment/touchSupport', () => ({default: false}));
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [mocks.tab]}));
 vi.mock('@components/appSelectPeers', () => ({
   default: class {
+    public input = document.createElement('input');
     public scrollable = {container: document.createElement('div')};
     public onSearchChange?: (query: string) => void;
 
-    constructor() {
+    constructor({appendTo}: {appendTo: HTMLElement}) {
       mocks.selector = this;
-      const search = document.createElement('div');
+      appendTo.append(this.input);
       const people = document.createElement('div');
       people.className = 'people';
-      this.scrollable.container.append(search, people);
+      this.scrollable.container.append(document.createElement('div'), people);
     }
   }
 }));
@@ -49,9 +51,11 @@ import AddMembersTab from '@components/sidebarLeft/tabs/addMembers';
 
 let dispose: VoidFunction;
 
-function mount(onInviteViaLink?: () => Promise<void>) {
+function mount(onInviteViaLink?: () => Promise<void>, type = 'channel') {
   mocks.tab = {
-    payload: {type: 'channel', placeholder: 'SendMessageTo', skippable: false, onInviteViaLink},
+    shown: Promise.resolve(),
+    slider: {getHistory: () => [mocks.tab]},
+    payload: {type, placeholder: 'SendMessageTo', skippable: false, onInviteViaLink},
     container: document.createElement('div'),
     content: document.createElement('div'),
     scrollable: {container: document.createElement('div')},
@@ -59,13 +63,21 @@ function mount(onInviteViaLink?: () => Promise<void>) {
     managers: {}
   };
   dispose = render(() => <AddMembersTab />, document.createElement('div'));
+  document.body.append(mocks.tab.content);
   const list: HTMLElement = mocks.selector.scrollable.container;
   return {list, section: list.querySelector('section')};
 }
 
 afterEach(() => {
   dispose();
+  mocks.tab.content.remove();
   mocks.tab.middlewareHelper.destroy();
+});
+
+test('the new group opens with the keyboard in member search', async() => {
+  mount(undefined, 'chat');
+  await mocks.tab.shown;
+  expect(document.activeElement).toBe(mocks.selector.input);
 });
 
 test('the link stands right above the people, and is pressed once while it is asked for', async() => {

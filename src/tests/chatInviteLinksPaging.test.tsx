@@ -5,10 +5,11 @@ import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
 import AppChatInvitesManager from '@appManagers/appChatInvitesManager';
-import {ExportedChatInvite, MessagesExportedChatInvites} from '@layer';
+import {Chat, ExportedChatInvite, MessagesExportedChatInvites} from '@layer';
 import type {ChatInvite} from '@components/sidebarRight/tabs/chatInviteLinkShared';
 import {ManualIntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import lang from '@/lang';
 
 const mocks = vi.hoisted(() => ({
   collected: undefined as Promise<void> | undefined,
@@ -294,7 +295,8 @@ describe('the invite links tab', () => {
   const open = async(
     invites: MessagesExportedChatInvites,
     invitesRevoked: MessagesExportedChatInvites,
-    appProfileManager?: object
+    appProfileManager?: object,
+    chat: Pick<Chat.chat | Chat.channel, '_' | 'pFlags'> = {_: 'channel', pFlags: {megagroup: true}}
   ) => {
     container = document.createElement('div');
     document.body.append(container);
@@ -319,7 +321,7 @@ describe('the invite links tab', () => {
         }
       },
       managers: {
-        appChatsManager: {getChat: async() => ({_: 'channel', id: CHAT_ID})},
+        appChatsManager: {getChat: async() => ({...chat, id: CHAT_ID})},
         appChatInvitesManager: {getExportedChatInvites: pages.getExportedChatInvites},
         appProfileManager
       },
@@ -404,6 +406,16 @@ describe('the invite links tab', () => {
   });
 
   const mainLink = () => container.querySelector<HTMLElement>('[data-url]')?.dataset.url;
+
+  test.each([
+    [{_: 'chat', pFlags: {}}, 'group'],
+    [{_: 'channel', pFlags: {megagroup: true}}, 'group'],
+    [{_: 'channel', pFlags: {broadcast: true}}, 'channel']
+  ] as const)('the primary link caption names the right chat for %o', async(chat, kind) => {
+    await open(page([invite(0)]), page([]), undefined, chat);
+    const key = container.querySelector('.caption')!.textContent as keyof typeof lang;
+    expect(lang[key]).toContain(`join your ${kind}`);
+  });
 
   test('a chat that comes without its main link shows the one it is asked for, once', async() => {
     const permanent: ChatInvite = {...invite(9), pFlags: {permanent: true}};

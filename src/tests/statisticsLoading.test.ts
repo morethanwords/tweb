@@ -4,6 +4,9 @@ import {createComponent} from 'solid-js';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import type {MessageMedia, TextWithEntities} from '@layer';
+import deferred from '@/tests/helpers/deferred';
 
 vi.mock('@helpers/themeController', () => ({default: {isNight: () => false}}));
 vi.mock('@components/wrappers/localSticker', () => ({
@@ -111,5 +114,76 @@ describe('the views of what was published today', () => {
     const loadAsyncGraph = vi.fn();
     await loadViews(graph([DAY, 2 * DAY], 'zoom'), loadAsyncGraph);
     expect(loadAsyncGraph).not.toHaveBeenCalled();
+  });
+});
+
+describe('poll results', () => {
+  const vote = (user_id: number) => ({_: 'messagePeerVoteInputOption', peer: {_: 'peerUser', user_id}, date: 1790000000});
+
+  async function openResults(voters: number) {
+    const {default: AppPollResultsTab} = await import('@components/sidebarRight/tabs/pollResults');
+    (await import('@/tests/helpers/localLangPack')).applyLocalLangPack();
+    const first = deferred<{count: number, votes: unknown[], next_offset?: string}>();
+    const getVotes = vi.fn().mockReturnValueOnce(first.promise);
+    const text = (value: string): TextWithEntities => ({_: 'textWithEntities', text: value, entities: []});
+    const option = Uint8Array.of(1);
+    const other = Uint8Array.of(2);
+    const media: MessageMedia.messageMediaPoll = {
+      _: 'messageMediaPoll',
+      poll: {
+        _: 'poll', id: '9', hash: 1, pFlags: {public_voters: true}, question: text('When?'),
+        answers: [
+          {_: 'pollAnswer', option, text: text('Monday')},
+          {_: 'pollAnswer', option: other, text: text('Tuesday')}
+        ]
+      },
+      results: {
+        _: 'pollResults', pFlags: {}, total_voters: voters,
+        results: [
+          {_: 'pollAnswerVoters', pFlags: {chosen: true}, option, voters},
+          {_: 'pollAnswerVoters', pFlags: {}, option: other, voters: 0}
+        ]
+      }
+    };
+    const tab = new AppPollResultsTab();
+    const dialogs = hotReloadGuard.appDialogsManager;
+    hotReloadGuard.appDialogsManager = {
+      createChatList: () => document.createElement('ul'),
+      setListClickListener: vi.fn(),
+      addDialogNew: () => ({dom: {lastMessageSpan: document.createElement('span'), containerEl: document.createElement('li')}})
+    } as any;
+    onTestFinished(() => {
+      hotReloadGuard.appDialogsManager = dialogs;
+      tab.onCloseAfterTimeout();
+    });
+    tab.managers = {appPollsManager: {getPoll: async() => media, getVotes}} as any;
+    document.body.append(tab.container);
+    await tab.init({_: 'message', pFlags: {}, id: 1, peer_id: {_: 'peerChat', chat_id: 5}, date: 1, message: '', media});
+    expect(getVotes).toHaveBeenCalledOnce();
+    const more = () => tab.content.querySelector('button');
+    const rows = () => tab.content.querySelectorAll('li');
+    return {getVotes, first, more, rows};
+  }
+
+  it('hides Show More for a short list while loading and lets a failed page be requested again', async() => {
+    const {getVotes, first, more, rows} = await openResults(2);
+    expect(more()).toBeNull();
+    first.reject(new Error('offline'));
+    await vi.waitFor(() => expect(more()?.textContent).toContain('Show More (2)'));
+    getVotes.mockResolvedValueOnce({count: 2, votes: [vote(1), vote(2)]});
+    more()!.click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    expect(more()).toBeNull();
+  });
+
+  it('counts beyond the reserved rows, then beyond the voters actually shown', async() => {
+    const {getVotes, first, more, rows} = await openResults(5);
+    expect(more()?.textContent).toContain('Show More (1)');
+    first.resolve({count: 6, votes: [1, 2, 3, 4].map(vote), next_offset: 'next'});
+    await vi.waitFor(() => expect(more()?.textContent).toContain('Show More (2)'));
+    getVotes.mockResolvedValueOnce({count: 6, votes: [vote(5), vote(6)]});
+    more()!.click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(6));
+    expect(more()).toBeNull();
   });
 });

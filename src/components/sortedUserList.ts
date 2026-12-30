@@ -1,3 +1,5 @@
+import type {ChannelParticipant, ChatParticipant} from '@layer';
+import {isParticipantAdmin} from '@appManagers/utils/chats/isParticipantAdmin';
 import type LazyLoadQueue from '@components/lazyLoadQueue';
 import {AppDialogsManager} from '@lib/appDialogsManager';
 import {DialogDom, DialogElement, DialogElementSize} from '@components/dialogElement';
@@ -43,6 +45,7 @@ export default class SortedUserList extends SortedList<SortedUser> {
     rippleEnabled: SortedUserList['rippleEnabled'],
     createChatListOptions: SortedUserList['createChatListOptions'],
     autonomous: SortedUserList['autonomous'],
+    participants: ReadonlyMap<PeerId, ChatParticipant | ChannelParticipant>,
     onListLengthChange: SortedUserList['onListLengthChange'],
     getIndex: SortedUserList['getIndex'],
     onUpdate: SortedUserList['onUpdate']
@@ -62,7 +65,11 @@ export default class SortedUserList extends SortedList<SortedUser> {
           const status = await getChatMembersString(element.id.toChatId(), managers);
           replaceContent(element.dom.lastMessageSpan, status);
         } else {
-          const status = getUserStatusString(await managers.appUsersManager.getUser(element.id));
+          const user = await managers.appUsersManager.getUser(element.id);
+          const participant = user?.pFlags.bot && options.participants?.get(element.id);
+          const status = participant ?
+            i18n(user.pFlags.bot_chat_history || isParticipantAdmin(participant) ? 'BotStatusRead' : 'BotStatusCantRead') :
+            getUserStatusString(user);
           replaceContent(element.dom.lastMessageSpan, status);
 
           this.renderRank(element.id, element.dialogElement);

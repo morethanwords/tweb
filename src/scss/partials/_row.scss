@@ -468,7 +468,7 @@ $row-border-radius: $border-radius-medium;
     background-color: var(--light-secondary-text-color);
   }
 
-  &.accordion-toggler {
+  &.accordion-toggler:not(.is-disabled) {
     .row-checkbox-field-toggle {
       pointer-events: all !important;
     }

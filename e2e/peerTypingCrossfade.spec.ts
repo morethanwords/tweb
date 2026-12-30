@@ -164,8 +164,12 @@ test.describe('the line under a peer\'s name', () => {
     try {
       await observe(page, peerId, statusUpdate(peerId, {_: 'userStatusOnline', expires: now() + 300}));
 
-      for(const wasOnline of [now() - 10, now() - 120]) {
-        const reworded = await observe(page, peerId, statusUpdate(peerId, {_: 'userStatusOffline', was_online: wasOnline}));
+      // On desktop, 10 seconds and 2 minutes ago both use the same wording in the profile.
+      for(const nextStatus of [
+        {_: 'userStatusRecently', pFlags: {}},
+        {_: 'userStatusOffline', was_online: now() - 120}
+      ]) {
+        const reworded = await observe(page, peerId, statusUpdate(peerId, nextStatus));
         for(const place of places) {
           expect(
             reworded.some((frame) => frame[place].leaving !== null),

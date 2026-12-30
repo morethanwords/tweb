@@ -57,6 +57,7 @@ const inputFile = (name: string): InputFile.inputFile => ({_: 'inputFile', id: 1
 
 function open(appChatsManager: object, payload: object = {openAfter: false}) {
   mocks.tab = {
+    shown: Promise.resolve(),
     payload,
     managers: {appChatsManager},
     container: document.createElement('div'),
@@ -116,6 +117,14 @@ test('a channel created after its screen was left gets its photo, and opens noth
   await pause(0);
   expect(mocks.setInnerPeer).not.toHaveBeenCalled();
   expect(mocks.addChatUsers).not.toHaveBeenCalled();
+  close();
+});
+
+test('the new channel opens with the keyboard in its name', async() => {
+  const close = open({});
+  const focus = vi.spyOn(mocks.tab.content.querySelector('.input-field-input'), 'focus');
+  await mocks.tab.shown;
+  expect(focus).toHaveBeenCalledOnce();
   close();
 });
 

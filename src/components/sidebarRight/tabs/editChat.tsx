@@ -70,8 +70,10 @@ const PERMISSION_FLAGS = [
   'embed_links',
   'invite_users',
   'pin_messages',
+  'edit_rank',
   'change_info'
 ] as const satisfies readonly ChatRights[];
+const FORUM_PERMISSION_FLAGS = [...PERMISSION_FLAGS, 'manage_topics'] as const;
 
 type EditChat = Chat.chat | Chat.channel;
 type EditChatFull = ChatFull.chatFull | ChatFull.channelFull;
@@ -186,6 +188,11 @@ function EditChatForm(props: {
   const canDeleteChat = () => hasRights(chat(), 'delete_chat');
   const canPostMessages = () => hasRights(chat(), 'post_messages');
   const canManageInviteLinks = () => hasRights(chat(), 'invite_links');
+  const [inviteLinksCount, {refetch: refreshInviteLinksCount}] = createResource(
+    () => canManageInviteLinks() && chatId(),
+    (chatId) => tab.managers.appChatInvitesManager.getExportedChatInvites({chatId, limit: 0})
+    .then(({count}) => count || undefined).catch((): undefined => undefined)
+  );
   const linkedChatId = () => channelFull()?.linked_chat_id;
   const isPublic = () => !!channel() && !!getPeerActiveUsernames(channel()!)[0];
   // the history of a forum and of a public, linked or located group is always open to new members
@@ -254,7 +261,7 @@ function EditChatForm(props: {
       return 'ForumToggleDescription';
     }
 
-    if(isBroadcast() ? showDiscussion() : isAdmin()) {
+    if(showDiscussion() && !linkedChatId()) {
       return 'DiscussionInfo';
     }
   });
@@ -307,9 +314,10 @@ function EditChatForm(props: {
     return set ? wrapEmojiText(set.title) : i18n('Checkbox.Disabled');
   };
   const permissionsSubtitle = createMemo(() => {
-    const permissions = PERMISSION_FLAGS.reduce((count, flag) => {
+    const flags = isForum() ? FORUM_PERMISSION_FLAGS : PERMISSION_FLAGS;
+    const permissions = flags.reduce((count, flag) => {
       return count + +hasRights(chat(), flag, chat().default_banned_rights);
-    }, 0) + '/' + PERMISSION_FLAGS.length;
+    }, 0) + '/' + flags.length;
     const paid = channel()?.send_paid_messages_stars ?
       I18n.format('PrivacySettingsController.Paid', true) :
       undefined;
@@ -718,14 +726,16 @@ function EditChatForm(props: {
 
           <Show when={canManageInviteLinks()}>
             <Row clickable={() => {
-              tab.slider.createTab(hotReloadGuard.tabs.AppChatInviteLinksTab).open({
+              const linksTab = tab.slider.createTab(hotReloadGuard.tabs.AppChatInviteLinksTab);
+              linksTab.eventListener.addEventListener('close', () => refreshInviteLinksCount());
+              linksTab.open({
                 chatId: chatId(),
                 p: hotReloadGuard.tabs.AppChatInviteLinksTab.getInitArgs(chatId())
               });
             }}>
               <Row.Icon icon="link_filled" />
               <Row.Title>{i18n('InviteLinks')}</Row.Title>
-              <Row.Subtitle>1</Row.Subtitle>
+              <Row.Subtitle>{inviteLinksCount()}</Row.Subtitle>
             </Row>
           </Show>
 

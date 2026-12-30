@@ -21,6 +21,7 @@ async function answer(pFlags: Record<string, boolean>, isRegularSurface: boolean
       getOverridenMessage: () => message,
       isRegularSurface: () => isRegularSurface,
       isShowingResult: () => false,
+      canShowAddOption: () => true,
       initialIdxFromShuffledIdx: (idx) => idx,
       newOption,
       activeVoteRestriction: () => undefined,

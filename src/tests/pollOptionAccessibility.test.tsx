@@ -1,8 +1,10 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {createSignal, For} from 'solid-js';
+import {createSignal, For, type JSX} from 'solid-js';
 import {render} from 'solid-js/web';
 
+// The server build of the transition holds on to its first child in Vitest.
+vi.mock('solid-transition-group', () => ({Transition: (props: {children: JSX.Element}) => <>{props.children}</>}));
 vi.mock('@components/ripple', () => ({default: vi.fn()}));
 vi.mock('@components/stickerPreview', () => ({StickerPreview: (): null => null}));
 vi.mock('@components/wrappers/photoTsx', () => ({default: (): null => null}));
@@ -14,6 +16,9 @@ vi.mock('@components/chat/bubbleParts/pollMessageContent/PollWebPageMedia', () =
 vi.mock('@components/chat/bubbleParts/pollMessageContent/utils', () => ({dataPollViewerIdx: () => {}, spinnerThickness: 2}));
 
 import Modes from '@config/modes';
+import {fastRafPromise} from '@helpers/schedulers';
+import {setAppSettingsSilent} from '@stores/appSettings';
+import styles from '@components/chat/bubbleParts/pollMessageContent/styles.module.scss';
 import {SolidJSHotReloadGuardContext} from '@lib/solidjs/hotReloadGuard';
 import {PollMessageContentPropsContext} from '@components/chat/bubbleParts/pollMessageContent/context';
 import {PollOption} from '@components/chat/bubbleParts/pollMessageContent/PollOption';
@@ -23,6 +28,7 @@ import pressKey from '@/tests/helpers/pressKey';
 
 type OptionProps = Partial<Parameters<typeof PollOption>[0]>;
 
+const votedResult = {voters: 3, percent: 75, peerIds: [] as PeerId[], chosen: true, correct: false};
 const disposers: (() => void)[] = [];
 
 afterEach(() => {
@@ -62,6 +68,37 @@ function renderAnswers(initial: OptionProps[], multiple = false) {
   const options = Array.from(group.querySelectorAll<HTMLElement>('[role="radio"], [role="checkbox"]'));
   return {group, options, onToggle, setAnswers};
 }
+
+it('shows the final percentage and bar on the first frame when animations are off', async() => {
+  setAppSettingsSilent({liteMode: {animations: true, motion: true}});
+  const [result, setResult] = createSignal<OptionProps['result']>();
+  const {group, options} = renderAnswers([{
+    get result() {
+      return result();
+    },
+    onToggle: () => setResult(votedResult)
+  }]);
+  disposers.push(() => setAppSettingsSilent('liteMode', undefined));
+  await fastRafPromise();
+  pressKey(options[0], 'Enter');
+
+  const displayed = () => [
+    group.querySelector('.' + styles.percent)?.textContent,
+    group.querySelector<HTMLElement>('.' + styles.labelProgressFill)?.style.getPropertyValue('--progress')
+  ];
+  expect(displayed()).toEqual(['75%', '0.75']);
+
+  setAppSettingsSilent('liteMode', 'animations', false);
+  setResult({...votedResult, percent: 60});
+  expect(displayed()).toEqual(['75%', '0.75']);
+  setAppSettingsSilent('liteMode', 'animations', true);
+  await fastRafPromise();
+  expect(displayed()).toEqual(['60%', '0.6']);
+
+  setResult(undefined);
+  options[0].click();
+  expect(displayed()).toEqual(['75%', '0.75']);
+});
 
 it('a poll that is only to look at takes no press and is told as disabled', () => {
   Modes.a11y = true;
@@ -129,8 +166,7 @@ describe('poll answers with the a11y layer', () => {
   });
 
   it('a voted answer stays focusable out of the tab order and says what it got', () => {
-    const result = {voters: 3, percent: 75, peerIds: [] as PeerId[], chosen: true, correct: false};
-    const {group, options, onToggle} = renderAnswers([{result}]);
+    const {group, options, onToggle} = renderAnswers([{result: votedResult}]);
 
     const count = Array.from(group.querySelectorAll('[aria-hidden="true"]')).find((element) => element.textContent === '3');
     expect(count).toBeTruthy();

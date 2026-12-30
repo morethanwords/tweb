@@ -274,7 +274,7 @@ export const PollMessageContent =
       props,
       pollOptions,
       chosenIndexes,
-      newOptionText: () => newOption.text,
+      newOptionText: () => isAddingNewOptionActive() ? newOption.text : '',
       activeVoteRestriction
     });
     const voteRestrictionDisplayState = createMemo(() =>
@@ -302,6 +302,7 @@ export const PollMessageContent =
       getOverridenMessage,
       isRegularSurface: () => props.isRegularSurface,
       isShowingResult,
+      canShowAddOption,
       initialIdxFromShuffledIdx,
       newOption,
       activeVoteRestriction,
@@ -438,9 +439,9 @@ export const PollMessageContent =
 
     const onFooterClick = wrapAsyncClickHandler(async() => {
       if(!willFooterBeClickable() || isFooterPending()) return;
-      if(canShowViewResults()) await openViewResults();
+      if(hasTypedNewOption()) await wrappedAddOption();
+      else if(canShowViewResults()) await openViewResults();
       else if(hasSelectedSomething()) await sendVoteMutation.mutateAsync(chosenIndexes());
-      else if(hasTypedNewOption()) await wrappedAddOption();
     });
 
     // * the answer may also come from another tab or device
@@ -460,8 +461,9 @@ export const PollMessageContent =
       props.results = results;
       if(hasUnreadPollVotes(props.message, results)) props.onUnreadVotes?.();
 
-      if(isOwnAnswer && poll.pFlags.quiz && hasSelectedCorrectAnswers(poll)) {
-        setIsConfettiActive(true);
+      if(isOwnAnswer && poll.pFlags.quiz) {
+        if(hasSelectedCorrectAnswers(poll)) setIsConfettiActive(true);
+        else if(results.solution && !hideResults()) setExplanationToggled(true);
       }
     });
 
@@ -616,7 +618,7 @@ export const PollMessageContent =
           </div>
 
           <Show when={hasExplanation()}>
-            <ButtonIconTsx icon='lamp' onClick={() => setExplanationToggled(p => !p)} />
+            <ButtonIconTsx icon='lamp' ariaLabel='AccDescrQuizExplanation' aria-expanded={explanationToggled()} onClick={() => setExplanationToggled(p => !p)} />
           </Show>
         </div>
 
@@ -722,16 +724,16 @@ export const PollMessageContent =
                     showWhoVoted={showWhoVoted()}
                   />
                 </Match>
+                <Match when={hasTypedNewOption()}>
+                  <I18nTsx key='Save' />
+                </Match>
                 <Match when={canShowViewResults()}>
                   <I18nTsx key='Chat.Poll.ViewVotes' args={votersCount()?.toString()} />
                 </Match>
                 <Match when={hasSelectedSomething()}>
                   <I18nTsx key='Chat.Poll.SubmitVote' />
                 </Match>
-                <Match when={hasTypedNewOption() && !isShowingResult()}>
-                  <I18nTsx key='Save' />
-                </Match>
-                <Match when={isShowingResult() || isReadOnly()}>
+                <Match when={isShowingResult() || isReadOnly() || !allowMultipleAnswers() && votersCount() > 0}>
                   <PollVotes
                     votersCount={votersCount()}
                     closed={closed()}

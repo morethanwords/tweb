@@ -27,6 +27,7 @@ type UsePollMutationsArgs = {
   getOverridenMessage: Accessor<Message.message>;
   isRegularSurface: Accessor<boolean>;
   isShowingResult: Accessor<boolean>;
+  canShowAddOption: Accessor<boolean>;
   initialIdxFromShuffledIdx: (idx: number) => number;
   newOption: NewOptionValues;
   activeVoteRestriction: Accessor<PollVoteRestriction | undefined>;
@@ -39,6 +40,7 @@ export function usePollMutations({
   getOverridenMessage,
   isRegularSurface,
   isShowingResult,
+  canShowAddOption,
   initialIdxFromShuffledIdx,
   newOption,
   activeVoteRestriction,
@@ -84,7 +86,7 @@ export function usePollMutations({
 
   const addOptionMutation = createMutation<void, ApiError>(async() => {
     const {text, entities, attachment} = unwrap(newOption);
-    if(isShowingResult() || !text || attachment?.type === 'pending') return;
+    if(!text || attachment?.type === 'pending') return;
     const message = getOverridenMessage();
     if(!isRegularPollMessage(message, isRegularSurface())) return;
 
@@ -94,6 +96,7 @@ export function usePollMutations({
       return;
     }
 
+    if(!canShowAddOption()) return;
     try {
       await rootScope.managers.appPollsManager.addPollAnswer(
         message,

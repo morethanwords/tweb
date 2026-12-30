@@ -237,7 +237,10 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       isBroadcast && {flags: [manageMessagesNestedKey], text: 'AdminRights.ManageMessages', nested: manageMessagesNested},
       !isBroadcast && {flags: ['delete_messages'], text: isBroadcast ? 'EditAdminDeleteMessages' : 'EditAdminGroupDeleteMessages'},
       !isBroadcast && {flags: ['ban_users'], text: 'EditAdminBanUsers'},
-      !isBroadcast && {flags: ['invite_users'], text: 'EditAdminAddUsersViaLink'},
+      !isBroadcast && {
+        flags: ['invite_users'],
+        text: chat?.default_banned_rights?.pFlags.invite_users ? 'GroupAddMembers' : 'EditAdminAddUsersViaLink'
+      },
       !isBroadcast && {flags: ['pin_messages'], text: 'EditAdminPinMessages'},
       isForum && {flags: ['manage_topics'], text: 'ManageTopicsPermission'},
       hasStories && {flags: [manageStoriesNestedKey], text: 'AdminRights.ManageStories', nested: manageStoriesNested},

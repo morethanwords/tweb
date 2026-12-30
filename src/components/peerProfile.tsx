@@ -563,6 +563,7 @@ PeerProfile.SubtitleStatus = () => {
         useWhitespace: true,
         middleware,
         ignoreSelf: !isDialog,
+        inProfile: true,
         resize: true
       }).then((callback) => (callback?.(), true));
     });
@@ -1767,7 +1768,7 @@ PeerProfile.Actions = () => {
     onClick: () => showSendGiftPopup({peerId}),
     verify: async() => isUser ?
       await rootScope.managers.appUsersManager.isRegularUser(peerId.toUserId()) :
-      isBroadcast() && !context.isTopic
+      isBroadcast() && !context.isTopic && !!(context.fullPeer as ChatFull.channelFull)?.pFlags.stargifts_available
   }, {
     icon: 'forward',
     text: 'ShareContact',

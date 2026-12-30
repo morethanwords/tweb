@@ -2,6 +2,7 @@
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
+import overlayCounter from '@helpers/overlayCounter';
 import ListenerSetter from '@helpers/listenerSetter';
 import pause from '@helpers/schedulers/pause';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
@@ -28,6 +29,7 @@ vi.mock('@components/avatarEdit', () => ({
   }
 }));
 vi.mock('@components/addChatUsers', () => ({handleMissingInvitees: mocks.handleMissingInvitees}));
+vi.mock('@environment/touchSupport', () => ({default: false}));
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [mocks.tab]}));
 vi.mock('@components/popups/channelsTooMuch', () => ({
   handleChannelsTooMuch: (create: () => Promise<unknown>) => create()
@@ -61,6 +63,7 @@ function open(title?: string) {
   const content = document.createElement('div'), scrollable = document.createElement('div');
   content.append(scrollable);
   const tab = mocks.tab = {
+    shown: Promise.resolve(),
     payload: {peerIds: [], title, onCreate},
     managers: {
       appChatsManager: {createChat, editPhoto},
@@ -89,10 +92,29 @@ function open(title?: string) {
   const press = (init?: KeyboardEventInit) => pressKey(name, 'Enter', init);
   // * the tab is out of the history at once, and torn down only after its way out
   const goBack = () => history.pop();
-  return {created, createChat, editPhoto, onCreate, tab, press, goBack};
+  return {created, createChat, editPhoto, onCreate, tab, name, press, goBack};
 }
 
 describe('a new group', () => {
+  test('opens with the keyboard in its name', async() => {
+    const {tab, name} = open();
+    const focus = vi.spyOn(name, 'focus');
+    await tab.shown;
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  test('a popup opened during the transition keeps the keyboard', async() => {
+    const {tab, name} = open();
+    const focus = vi.spyOn(name, 'focus');
+    overlayCounter.isOverlayActive = true;
+    try {
+      await tab.shown;
+      expect(focus).not.toHaveBeenCalled();
+    } finally {
+      overlayCounter.isOverlayActive = false;
+    }
+  });
+
   test('is opened when it is created', async() => {
     const {created, tab, press} = open('Group');
     press();

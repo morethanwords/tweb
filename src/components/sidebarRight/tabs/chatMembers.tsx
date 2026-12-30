@@ -4,6 +4,7 @@ import createParticipantContextMenu from '@helpers/dom/createParticipantContextM
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {Chat, ChatFull} from '@layer';
 import hasRights from '@appManagers/utils/chats/hasRights';
+import {isMemberParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 import {i18n} from '@lib/langPack';
 import toastError from '@components/toastError';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -60,7 +61,7 @@ const ChatMembers: Component = () => {
       managers: tab.managers,
       middleware: tab.middlewareHelper.get(),
       peerId: chatId.toPeerId(true),
-      channelParticipantsUpdateFilter: (participant) => !!participant,
+      channelParticipantsUpdateFilter: isMemberParticipant,
       onSelect: (peerId) => void hotReloadGuard.showPeerProfilePopup({peerId})
     });
 

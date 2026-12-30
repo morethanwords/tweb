@@ -54,6 +54,7 @@ async function open(chat: Chat.channel, full: Partial<ChatFull.channelFull> = {}
     managers: makeAnsweringManagers({
       'appProfileManager.getChatFull': () => ({_: 'channelFull', id: chatId, pFlags: {}, about: '', participants_count: 2, ...full}),
       'appChatsManager.getChat': () => chat,
+      'appChatInvitesManager.getExportedChatInvites': () => ({count: 7, invites: []}),
       'apiManager.getAppConfig': () => ({forum_upgrade_participants_min: 200}),
       'appReactionsManager.getAvailableReactions': () => [],
       'appCommunitiesManager.getJoinedCommunities': () => [],
@@ -78,6 +79,12 @@ async function open(chat: Chat.channel, full: Partial<ChatFull.channelFull> = {}
   return getTitles();
 }
 
+test('the invite links row shows the total returned for this admin', async() => {
+  await open(makeSupergroup({admin: {invite_users: true}}));
+  const title = Array.from(document.querySelectorAll('.row-title')).find((element) => element.textContent === 'InviteLinks');
+  await vi.waitFor(() => expect(title?.closest('.row')?.querySelector('.row-subtitle')?.textContent).toBe('7'));
+});
+
 describe('a group\'s history for new members', () => {
   test('is up to an admin who may ban', async() => {
     expect(await open(makeSupergroup({admin: {ban_users: true}}))).toContain('ChatHistory');
@@ -98,12 +105,34 @@ describe('a group\'s history for new members', () => {
   });
 });
 
+test.each([
+  [false, {}, '14/14'],
+  [false, {edit_rank: true}, '13/14'],
+  [true, {manage_topics: true}, '14/15'],
+  [true, {}, '15/15']
+] as const)('permissions for members (forum: %s, restrictions: %j) show %s', async(forum, defaultBanned, expected) => {
+  const chat = makeSupergroup({admin: {ban_users: true}, defaultBanned});
+  if(forum) chat.pFlags.forum = true;
+  await open(chat);
+  const title = Array.from(document.querySelectorAll('.row-title')).find((node) => node.textContent === 'ChannelPermissions');
+  expect(title?.closest('.row')?.querySelector('.row-subtitle')?.textContent).toBe(expected);
+});
+
 test('topics are offered by the count of members the chat itself may come without', async() => {
   const chat = makeSupergroup({creator: true});
   expect(chat.participants_count).toBeUndefined();
   expect(await open(chat, {participants_count: 200})).toContain('Topics');
   dispose();
   expect(await open(chat, {participants_count: 199})).not.toContain('Topics');
+});
+
+test('a group never offers to add a discussion group', async() => {
+  const chat = makeSupergroup({admin: {ban_users: true}});
+  expect(await open(chat)).not.toContain('LinkedChannel');
+  expect(document.body.textContent).not.toContain('DiscussionInfo');
+  dispose();
+  expect(await open(chat, {linked_chat_id: 100})).toContain('LinkedChannel');
+  expect(document.body.textContent).not.toContain('DiscussionInfo');
 });
 
 describe('a channel without a discussion group', () => {
@@ -113,7 +142,12 @@ describe('a channel without a discussion group', () => {
 
   test('is offered one only to an admin who may change its info', async() => {
     expect(await open(makeChannel({change_info: true}))).toContain('PeerInfo.Discussion');
+    expect(document.body.textContent).toContain('DiscussionInfo');
+    dispose();
+    expect(await open(makeChannel({change_info: true}), {linked_chat_id: 100})).toContain('PeerInfo.Discussion');
+    expect(document.body.textContent).not.toContain('DiscussionInfo');
     dispose();
     expect(await open(makeChannel({post_messages: true}))).not.toContain('PeerInfo.Discussion');
+    expect(document.body.textContent).not.toContain('DiscussionInfo');
   });
 });

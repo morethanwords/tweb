@@ -83,6 +83,7 @@ vi.mock('@lib/rootScope', () => {
 });
 
 import addChatUsers, {handleMissingInvitees} from '@components/addChatUsers';
+import showPeerPopup from '@components/popups/peer';
 
 const CHAT_ID = 100 as ChatId, BOT_ID = 7 as UserId, USER_ID = 8 as UserId;
 
@@ -95,14 +96,14 @@ function makeChannel(pFlags: Chat.channel['pFlags'], addAdmins: boolean): Chat.c
   } as Chat.channel;
 }
 
-async function openAddMembers(chat: Chat.channel) {
+async function openAddMembers(chat: Chat.channel, skippable = false) {
   mocks.chats.set(CHAT_ID, chat);
   const attachToPromise = vi.fn();
   const open = vi.fn<(options: {takeOut: (peerIds: PeerId[]) => any, onInviteViaLink?: () => Promise<void>}) => void>();
   const tab = {open, payload: {attachToPromise}};
   const openOver = vi.fn();
   const createTab = (ctor: string) => ctor === mocks.tabs.AppAddMembersTab ? tab : {open: (payload: object) => openOver(ctor, payload)};
-  await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab} as any});
+  await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab} as any, skippable});
   return {...open.mock.calls[0][0], attachToPromise, openOver};
 }
 
@@ -125,6 +126,14 @@ describe('adding members', () => {
     } as UserFull.userFull;
     mocks.inviteToChannel.mockResolvedValue([]);
     mocks.getProfile.mockImplementation(async() => mocks.userFull);
+  });
+
+  test('skipping the first subscribers neither asks for confirmation nor sends an invite', async() => {
+    const {takeOut} = await openAddMembers(makeChannel({broadcast: true, creator: true}, true), true);
+    takeOut([]);
+    await pause(0);
+    expect(showPeerPopup).not.toHaveBeenCalled();
+    expect(mocks.inviteToChannel).not.toHaveBeenCalled();
   });
 
   test('offers a bot added to a channel to be made an admin, and sends nothing', async() => {

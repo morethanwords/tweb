@@ -1,7 +1,11 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {render} from 'solid-js/web';
-import {afterEach, expect, test, vi} from 'vitest';
+import PrivacyType from '@appManagers/utils/privacy/privacyType';
+import EventListenerBase from '@helpers/eventListenerBase';
+import ListenerSetter from '@helpers/listenerSetter';
+import {getMiddleware} from '@helpers/middleware';
+import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 
@@ -9,43 +13,82 @@ const fake = vi.hoisted(() => ({tab: undefined as any, pick: vi.fn()}));
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [fake.tab]}));
 vi.mock('@components/avatarEdit', () => ({pickAvatarAndUpload: fake.pick}));
-vi.mock('@components/privacySection', () => ({default: class {}}));
-vi.mock('@components/section', () => ({default: (props: any) => <div>{props.children}</div>}));
-vi.mock('@components/rowTsx', () => {
-  const Row = (props: any) => <div ref={props.ref} class={props.class} onClick={() => props.clickable()}>{props.children}</div>;
-  Row.Icon = (): null => null;
-  Row.Title = Row.Media = (props: any) => <div ref={props.ref}>{props.children}</div>;
-  return {default: Row};
-});
+vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
+vi.mock('@components/toast', () => ({hideToast: vi.fn(), toastNew: vi.fn()}));
 vi.mock('@components/avatarNew', () => ({}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/toastError', () => ({default: vi.fn()}));
-vi.mock('@lib/langPack', () => ({i18n: (key: string) => document.createTextNode(key)}));
+vi.mock('@lib/langPack', async() => {
+  const {textSpan: i18n} = await import('@/tests/helpers/domMocks');
+  return {
+    i18n,
+    _i18n: (el: HTMLElement, key: string) => el.replaceChildren(i18n(key)),
+    join: (items: HTMLElement[]) => items
+  };
+});
 vi.mock('@lib/rootScope', () => ({default: {myId: 1, addEventListener: () => {}, removeEventListener: () => {}}}));
-vi.mock('@lib/accounts/getCurrentAccount', () => ({getAccountSession: () => 0, isSessionLeaving: () => false}));
-vi.mock('@helpers/solid/wrapSolidComponent', () => ({wrapSolidComponent: (component: () => any) => {
-  const root = document.createElement('div');
-  render(component, root);
-  return root;
-}}));
 
 import ProfilePhotoTab from '@components/sidebarLeft/tabs/privacy/profilePhoto';
 
-afterEach(() => {
-  document.body.replaceChildren();
+async function openTab(rule = 'privacyValueAllowAll') {
+  const scrollable = document.createElement('div');
+  document.body.append(scrollable);
+  const tab = {
+    container: document.createElement('div'),
+    scrollable,
+    managers: {
+      appPrivacyManager: {getPrivacy: async() => [{_: rule}]},
+      appProfileManager: {getProfile: async() => ({})}
+    },
+    eventListener: new EventListenerBase(),
+    middlewareHelper: getMiddleware(),
+    listenerSetter: new ListenerSetter(),
+    slider: {createTab: vi.fn()}
+  };
+  fake.tab = tab;
+  const dispose = render(() => <ProfilePhotoTab />, document.createElement('div'));
+  onTestFinished(() => {
+    dispose();
+    tab.listenerSetter.removeAll();
+    tab.middlewareHelper.destroy();
+    scrollable.remove();
+  });
+  await pause(0);
+  const choose = (type: PrivacyType) => scrollable.querySelector<HTMLInputElement>(`input[value="${type}"]`)!.click();
+  return {...tab, choose};
+}
+
+test('the public photo section follows who cannot see the main photo', async() => {
+  registerHotReloadGuard({tabs: {AppAddMembersTab: class {}} as any});
+  const {scrollable, slider, choose} = await openTab();
+  const section = scrollable.querySelector('.privacy-public-photo-remove')!.closest('.sidebar-left-section-container')!;
+  expect(scrollable.querySelector<HTMLInputElement>('input:checked')?.value).toBe(String(PrivacyType.Everybody));
+  expect(section.classList.contains('hide')).toBe(true);
+  for(const type of [PrivacyType.Contacts, PrivacyType.Nobody]) {
+    choose(type);
+    expect(section.classList.contains('hide')).toBe(false);
+  }
+  choose(PrivacyType.Everybody);
+  expect(section.classList.contains('hide')).toBe(true);
+
+  const never = [...scrollable.querySelectorAll<HTMLElement>('.row')].find((row) =>
+    row.textContent.includes('PrivacySettingsController.NeverShare')
+  )!;
+  const open = vi.fn();
+  slider.createTab.mockReturnValue({open});
+  const exclude = async(peerIds: PeerId[]) => {
+    never.click();
+    await pause(0);
+    open.mock.lastCall![0].takeOut(peerIds);
+  };
+  await exclude([(2).toPeerId(false)]);
+  expect(section.classList.contains('hide')).toBe(false);
+  await exclude([]);
+  expect(section.classList.contains('hide')).toBe(true);
 });
 
 test('the ring of a public photo stays while the one chosen after it is uploaded', async() => {
-  const scrollable = document.createElement('div');
-  document.body.append(scrollable);
-  fake.tab = {
-    container: document.createElement('div'),
-    scrollable,
-    managers: {appProfileManager: {getProfile: async() => ({})}},
-    middlewareHelper: {get: () => () => true},
-    listenerSetter: {add: () => () => {}}
-  };
-  const dispose = render(() => <ProfilePhotoTab />, document.createElement('div'));
+  const {scrollable, choose} = await openTab('privacyValueAllowContacts');
   const row = scrollable.querySelector<HTMLElement>('.privacy-public-photo-remove')!;
   const setPhoto = () => {
     (row.previousElementSibling as HTMLElement).click();
@@ -58,7 +101,10 @@ test('the ring of a public photo stays while the one chosen after it is uploaded
   const first = setPhoto();
   const second = setPhoto();
   first.upload.reject(new Error('canceled'));
+  choose(PrivacyType.Everybody);
+  choose(PrivacyType.Contacts);
   await pause(500);
+  expect(row.closest('.hide')).toBeNull();
   expect(row.querySelectorAll('.preloader-container')).toHaveLength(1);
 
   second.upload.resolve({});
@@ -66,5 +112,4 @@ test('the ring of a public photo stays while the one chosen after it is uploaded
   await pause(500);
   expect(row.querySelector('.preloader-container')).toBeNull();
   expect(row.classList.contains('is-uploading')).toBe(false);
-  dispose();
 });

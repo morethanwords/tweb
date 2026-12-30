@@ -5,6 +5,7 @@ import Button from '@components/button';
 import Section from '@components/section';
 import createInviteViaLinkRow from '@components/groupCall/inviteViaLinkRow';
 import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
+import focusNewChatField from '@components/sidebarLeft/tabs/focusNewChatField';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
 import {i18n} from '@lib/langPack';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
@@ -180,6 +181,8 @@ const AddMembersTab = () => {
   }
 
   tab.payload.attachToPromise = attachToPromise;
+
+  if(type === 'chat') focusNewChatField(tab, selector.input);
 
   return <></>;
 };

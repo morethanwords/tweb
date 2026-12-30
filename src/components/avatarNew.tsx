@@ -508,7 +508,6 @@ export const AvatarNew = (props: {
     readyThumbPromise.resolve();
   };
 
-  const getKey = () => getAvatarQueueKey(props.peerId, props.threadId);
   // The tab's peer mirrors only cover its current account. Read other peers through their own account.
   const isOtherAccount = () => !!props.accountNumber && props.accountNumber !== getCurrentAccount();
   const cleanLastKey = () => {
@@ -921,7 +920,14 @@ export const AvatarNew = (props: {
   let selfRef: WeakRef<TrackedAvatar> | undefined;
   let believeRef: WeakRef<TrackedAvatar> | undefined;
   const render = async(_props?: Modify<typeof props, {size?: never, peerId?: PeerId}>) => {
-    const key = getKey();
+    if(_props?.peerId !== undefined && props.peerId !== _props.peerId) {
+      node.dataset.peerId = '' + _props.peerId;
+      unwatchPeerStories(node);
+    }
+
+    if(_props) Object.assign(props, _props);
+
+    const key = getAvatarQueueKey(props.peerId, props.threadId);
     if(key !== lastKey) {
       cleanLastKey();
       lastKey = key;
@@ -935,12 +941,6 @@ export const AvatarNew = (props: {
       collectedAvatars.register(ret, {map: avatarsMap, key, ref: selfRef}, ret);
     }
 
-    if(_props?.peerId !== undefined && props.peerId !== _props.peerId) {
-      node.dataset.peerId = '' + _props.peerId;
-      unwatchPeerStories(node);
-    }
-
-    if(_props) Object.assign(props, _props);
     middlewareHelper.clean();
     const middleware = middlewareHelper.get();
 
@@ -949,7 +949,6 @@ export const AvatarNew = (props: {
         if(addedToQueue) return;
         addedToQueue = true;
 
-        const key = getKey();
         let set = believeMe.get(key);
         if(!set) {
           believeMe.set(key, set = new WeakRefSet());

@@ -6,6 +6,7 @@ import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
 import ButtonCorner from '@components/buttonCorner';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
+import focusNewChatField from '@components/sidebarLeft/tabs/focusNewChatField';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import Section from '@components/section';
 import addChatUsers from '@components/addChatUsers';
@@ -79,6 +80,8 @@ const NewChannel = () => {
 
     nameField.input.addEventListener('input', onLengthChange);
     descField.input.addEventListener('input', onLengthChange);
+
+    focusNewChatField(tab, nameField.input);
 
     nameField.input.addEventListener('keydown', (e) => {
       if(e.key !== 'Enter' || isImeKeyEvent(e) || nameField.isEmpty()) return;

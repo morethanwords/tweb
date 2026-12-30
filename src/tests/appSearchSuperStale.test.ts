@@ -34,6 +34,9 @@ import '@helpers/peerIdPolyfill';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {makeMessageBubble} from '@/tests/helpers/messageBubble';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
+import {getSimulatedEvent} from '@helpers/dom/dispatchEvent';
+import Modes from '@config/modes';
+import mediaSizes from '@helpers/mediaSizes';
 import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import {onTestFinished} from 'vitest';
@@ -50,8 +53,56 @@ beforeAll(async() => {
   vi.stubGlobal('fetch', () => new Promise(() => {}));
   stubBrowserGlobals();
   vi.doUnmock('@components/wrappers/getChatMembersString');
+  vi.doMock('@components/sortedUserList', () => ({default: class {
+    list = document.createElement('ul');
+    ranks = new Map();
+    has() { return false; }
+    add(peerId: PeerId) {
+      const row = document.createElement('a');
+      row.dataset.peerId = String(peerId);
+      this.list.append(row);
+    }
+  }}));
   proto = (await import('@components/appSearchSuper')).default.prototype;
 }, 60_000);
+
+test.each(['docked', 'floating', 'popup'])('a group in common opens its chat from a %s profile', async(place) => {
+  const a11y = Modes.a11y;
+  document.body.classList.toggle('right-column-floats', place === 'floating');
+  Modes.a11y = place === 'docked';
+  onTestFinished(() => {
+    document.body.classList.remove('right-column-floats');
+    Modes.a11y = a11y;
+  });
+  const open = vi.fn(), showPeerProfilePopup = vi.fn();
+  const appSidebarRight = {toggleSidebar: vi.fn(async() => {})};
+  const popup = {closeAllTabs: vi.fn()};
+  registerHotReloadGuard({appImManager: {open}, appSidebarRight, showPeerProfilePopup} as any);
+  const chat = place === 'popup' ? {_: 'channel', id: 45, pFlags: {forum: true}} : {_: 'chat', id: 45, pFlags: {}};
+  const itemsTab = document.createElement('div');
+  await proto.loadMembers.call({
+    uncoverChat: proto.uncoverChat,
+    slider: place === 'popup' ? popup : appSidebarRight,
+    managers: {
+      appUsersManager: {getCommonChats: async() => ({chats: [chat]})},
+      appPeersManager: {getPeer: async() => chat}
+    },
+    searchContext: {peerId: (77).toPeerId(false)},
+    nextRates: {}, loaded: {}, counters: {}, middleware: getMiddleware(),
+    setCounter: noop, afterPerforming: noop
+  }, {mediaTab: {type: 'groups', itemsTab}});
+
+  const row = itemsTab.querySelector('a')!;
+  const click = new MouseEvent('click', {bubbles: true, cancelable: true});
+  if(!Modes.a11y) row.dispatchEvent(getSimulatedEvent('mousedown'));
+  row.dispatchEvent(click);
+  await Promise.resolve();
+  expect(showPeerProfilePopup).not.toHaveBeenCalled();
+  expect(open).toHaveBeenCalledExactlyOnceWith({peerId: (45).toPeerId(true)});
+  if(Modes.a11y) expect(click.defaultPrevented).toBe(true);
+  expect(appSidebarRight.toggleSidebar).toHaveBeenCalledTimes(place === 'floating' ? 1 : 0);
+  expect(popup.closeAllTabs).toHaveBeenCalledTimes(place === 'popup' ? 1 : 0);
+});
 
 describe('AppSearchSuper stale loads', () => {
   test('prefetching Files leaves Groups on Messages and searches all chats for documents', async() => {
@@ -153,9 +204,19 @@ test('a press on a saved preview reaches the list that opens the saved copy', as
   expect(pressed).toHaveBeenCalledTimes(2);
   expect(rows[0].tabIndex).toBe(0);
   const {onFound} = setListClickListener.mock.calls[0][0];
+  const floated = document.body.classList.contains('right-column-floats');
+  onTestFinished(() => {
+    document.body.classList.toggle('right-column-floats', floated);
+  });
+  document.body.classList.remove('right-column-floats');
   expect(onFound()).not.toBe(false);
+  expect(appSidebarRight.toggleSidebar).not.toHaveBeenCalled();
+  document.body.classList.add('right-column-floats');
+  expect(onFound()).not.toBe(false);
+  expect(appSidebarRight.toggleSidebar).toHaveBeenCalledExactlyOnceWith(false);
   search.selection = {isSelecting: true};
   expect(onFound()).toBe(false);
+  expect(appSidebarRight.toggleSidebar).toHaveBeenCalledTimes(1);
 });
 
 test.each([true, false])('a media search says so when it found nothing, with matches: %s', async(hasMatches) => {

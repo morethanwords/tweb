@@ -4743,7 +4743,7 @@ export class AppImManager extends EventListenerBase<{
     };
   }
 
-  private async getUserStatus(userId: UserId, ignoreSelf?: boolean) {
+  private async getUserStatus(userId: UserId, ignoreSelf?: boolean, inProfile?: boolean) {
     const result: AckedResult<HTMLElement | undefined> = {
       cached: true,
       result: Promise.resolve(undefined)
@@ -4754,7 +4754,7 @@ export class AppImManager extends EventListenerBase<{
       return result;
     }
 
-    const subtitle = getUserStatusString(user);
+    const subtitle = getUserStatusString(user, inProfile);
 
     if(!user.pFlags.support) {
       let typingEl = await this.getPeerTyping(userId.toPeerId());
@@ -4774,13 +4774,13 @@ export class AppImManager extends EventListenerBase<{
     return result;
   }
 
-  private async getPeerStatus(peerId: PeerId, ignoreSelf?: boolean, noTyping?: boolean) {
+  private async getPeerStatus(peerId: PeerId, ignoreSelf?: boolean, noTyping?: boolean, inProfile?: boolean) {
     if(!peerId) return;
     let promise: Promise<AckedResult<HTMLElement | undefined>>;
     if(peerId.isAnyChat()) {
       promise = this.getChatStatus(peerId.toChatId(), noTyping);
     } else {
-      promise = this.getUserStatus(peerId.toUserId(), ignoreSelf);
+      promise = this.getUserStatus(peerId.toUserId(), ignoreSelf, inProfile);
     }
 
     return promise;
@@ -4794,9 +4794,10 @@ export class AppImManager extends EventListenerBase<{
     middleware: () => boolean,
     ignoreSelf?: boolean,
     noTyping?: boolean,
+    inProfile?: boolean,
     resize?: boolean
   }) {
-    const {peerId, element, needClear, useWhitespace, middleware, ignoreSelf, noTyping, resize} = options;
+    const {peerId, element, needClear, useWhitespace, middleware, ignoreSelf, noTyping, inProfile, resize} = options;
 
     if(!needClear) {
       // not the one still fading out after the last activity (`crossfadeContent`)
@@ -4806,7 +4807,7 @@ export class AppImManager extends EventListenerBase<{
       }
     }
 
-    const result = await this.getPeerStatus(peerId, ignoreSelf, noTyping);
+    const result = await this.getPeerStatus(peerId, ignoreSelf, noTyping, inProfile);
     if(!middleware()) {
       return;
     }

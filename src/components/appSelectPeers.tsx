@@ -439,7 +439,7 @@ export default class AppSelectPeers {
           focusAfterPick(e);
           const li = this.getElementByKey(key) as HTMLElement;
           if(!li) {
-            this.remove(key);
+            this.removeBatch([key]);
           } else {
             simulateClickEvent(li);
           }

@@ -86,6 +86,33 @@ describe('a group\'s permissions, saved', () => {
     expect(flagsOf(permissions.takeOut())).toEqual(expect.arrayContaining(['send_gifs']));
   });
 
+  test('the media switch changes member permissions without lifting group bans', () => {
+    const {permissions, appendTo} = open({defaults: ['send_polls'], member: ['send_photos', 'send_plain', 'embed_links']});
+    const toggle = appendTo.querySelector<HTMLInputElement>('.accordion-toggler input')!;
+
+    expect(toggle.checked).toBe(true);
+    toggle.click();
+    expect(toggle.checked).toBe(false);
+    expect(flagsOf(permissions.takeOut())).toEqual(expect.arrayContaining(['send_photos', 'send_videos', 'send_polls', 'embed_links']));
+
+    toggle.click();
+    expect(toggle.checked).toBe(true);
+    expect(flagsOf(permissions.takeOut())).toEqual(['send_polls']);
+    expect(appendTo.querySelector('.accordion-counter')!.textContent).toBe('8/9');
+  });
+
+  test('turning off text also clears the media switch if only link previews were enabled', () => {
+    const {permissions, appendTo} = open({});
+    const toggle = appendTo.querySelector<HTMLInputElement>('.accordion-toggler input')!;
+    toggle.click();
+    const field = (name: Flag) => permissions.fields.find(({flags}) => flags[0] === name)!.checkboxField!;
+    field('embed_links').input.click();
+    expect(toggle.checked).toBe(true);
+    field('send_plain').input.click();
+    expect(toggle.checked).toBe(false);
+    expect(appendTo.querySelector('.accordion-counter')!.textContent).toBe('0/9');
+  });
+
   test('never send the old flag that stood for every kind of message', () => {
     const {permissions} = open({defaults: ['send_messages', 'send_plain']});
     expect(flagsOf(permissions.takeOut())).not.toContain('send_messages');

@@ -406,8 +406,9 @@ const useAnimatedValueFromZero = (value: Accessor<number>, canAnimate: Accessor<
   const [current, setCurrent] = createSignal(canAnimate() ? 0 : value());
 
   createEffect(() => {
-    if(!canAnimate()) {
+    if(!canAnimate() || !liteMode.isAvailable('animations')) {
       prevValue = value();
+      setCurrent(prevValue);
       return;
     }
 

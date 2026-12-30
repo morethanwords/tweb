@@ -61,7 +61,7 @@ const ChatInviteLinks: Component = () => {
 
       caption = document.createElement('div');
       caption.classList.add('caption');
-      caption.append(i18n('ChannelLinkInfo'));
+      caption.append(i18n(chat._ === 'channel' && chat.pFlags.broadcast ? 'ChannelLinkInfo' : 'InviteLink.CreatePrivateLinkHelp'));
     }
 
     const wrapInviteTitle = (invite: ChatInvite) => {
