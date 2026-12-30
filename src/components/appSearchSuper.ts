@@ -68,6 +68,7 @@ import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId'
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import contextMenuController from '@helpers/contextMenuController';
 import positionMenu from '@helpers/positionMenu';
+import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import ListenerSetter from '@helpers/listenerSetter';
 import SwipeHandler from '@components/swipeHandler';
@@ -1464,10 +1465,16 @@ export default class AppSearchSuper {
       return;
     }
 
+    // * a row found in a forum is named after its topic, the forum is the same for all of them;
+    // * in the search of all chats the topic is in the line under the forum's name (as Android)
+    const topicId = !isSaved && apiManagerProxy.isForum(peerId) ? getMessageThreadId(message, {isForum: true}) : undefined;
+    const threadId = this.searchContext.peerId === peerId ? topicId : undefined;
+
     const loadPromises: Promise<any>[] = [];
     const dialogElement = hotReloadGuard.appDialogsManager.addDialogNew({
       dontSetActive: true,
       peerId,
+      threadId,
       container: false,
       avatarSize: 'bigger',
       loadPromises,
@@ -1488,7 +1495,8 @@ export default class AppSearchSuper {
       lastMessage: message,
       dialogElement,
       highlightWord: query,
-      noForwardIcon: isSaved
+      noForwardIcon: isSaved,
+      subtitleThreadId: threadId ? undefined : topicId
     });
 
     loadPromises.push(setLastMessagePromise);
@@ -2513,7 +2521,10 @@ export default class AppSearchSuper {
           return;
         }
 
-        const count = (messagesChats as MessagesChats.messagesChatsSlice).count ?? messagesChats.chats.length;
+        // * the server sends the chats without their number: the first page's length is not it
+        const count = (messagesChats as MessagesChats.messagesChatsSlice).count ??
+          (getCachedFullPeer(this.searchContext.peerId) as UserFull | undefined)?.common_chats_count ??
+          messagesChats.chats.length;
         if(!this.counters[mediaTab.type]) {
           this.setCounter(mediaTab.type, count);
         }

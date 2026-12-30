@@ -2,6 +2,7 @@ import partition from '@helpers/array/partition';
 import assumeType from '@helpers/assumeType';
 import {formatDate} from '@helpers/date';
 import htmlToDocumentFragment from '@helpers/dom/htmlToDocumentFragment';
+import {findSearchSpans} from '@helpers/dom/textHighlight';
 import limitSymbols from '@helpers/string/limitSymbols';
 import {Message, MessageMedia, Document, Photo, WebPage} from '@layer';
 import getAudioAttribute from '@appManagers/utils/docs/getAudioAttribute';
@@ -13,6 +14,7 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import I18n, {LangPackKey, i18n, UNSUPPORTED_LANG_PACK_KEY, FormatterArguments} from '@lib/langPack';
 import getLoginCodeEntity from '@appManagers/utils/messages/getLoginCodeEntity';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
+import {sliceTextWithEntities} from '@lib/richTextProcessor/sliceTextWithEntities';
 import sortEntities from '@lib/richTextProcessor/sortEntities';
 import {truncateTextWithEntities} from '@lib/richTextProcessor/truncateTextWithEntities';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
@@ -31,6 +33,7 @@ import getMessageForReplyContent from '@components/wrappers/messageForReplyConte
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const PINNED_TEXT_LIMIT = 16;
+const SEARCH_LEFT_SHIFT = 15;
 
 export type WrapMessageForReplyOptions = Modify<WrapMessageActionTextOptions, {
   message: MyMessage | MyDraftMessage
@@ -396,6 +399,16 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
     entities = [];
     textMessage = undefined;
     isRichPreview = false;
+  }
+
+  if(options.text && !plain && options.highlightWord) {
+    // * as in Desktop: the row is cut at its end, so a word found far in starts it
+    const from = (findSearchSpans(options.text, options.highlightWord)[0]?.[0] ?? 0) - SEARCH_LEFT_SHIFT;
+    if(from > 0) {
+      const slice = sliceTextWithEntities(options.text, entities ?? [], from, options.text.length);
+      options.text = '…' + slice.text;
+      entities &&= slice.entities.map((entity) => ({...entity, offset: entity.offset! + 1}));
+    }
   }
 
   if(options.text) {

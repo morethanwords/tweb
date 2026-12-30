@@ -15,6 +15,7 @@ import EmojiTab from '@components/emoticonsDropdown/tabs/emoji';
 import InputField from '@components/inputField';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
+import focusNewChatField from '@components/sidebarLeft/tabs/focusNewChatField';
 import toastError from '@components/toastError';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {wrapTopicIcon} from '@components/wrappers/messageActionTextNewUnsafe';
@@ -226,6 +227,7 @@ const EditTopic: Component = () => {
       });
 
       inputWrapper.append(nameInputField.container);
+      focusNewChatField(tab, nameInputField.input);
 
       tab.scrollable.append(wrapSolidComponent(() => (
         <Section name={isGeneral ? 'CreateGeneralTopicTitle' : 'CreateTopicTitle'}>

@@ -241,6 +241,25 @@ describe('renderDialogSubtitleParts', () => {
     ))).toEqual([false, false, false, false, true]);
   });
 
+  it('names the topic after the sender, as Android in the search of all chats', async() => {
+    const peerTitleRenderer = vi.fn(async({threadId}: PeerTitleOptions) => {
+      const title = document.createElement('span');
+      title.textContent = threadId ? 'Food' : 'Sender';
+      return title;
+    });
+    const parts = await renderDialogSubtitleParts({
+      peerId: (-1) as PeerId,
+      isSaved: false,
+      lastMessage: {_: 'message', pFlags: {}, peerId: (-1) as PeerId, fromId: 1 as PeerId, message: 'body'} as any,
+      prependThreadId: 7,
+      middleware: (value) => value,
+      peerTitleRenderer,
+      textColor: 'secondary-text-color'
+    });
+    expect(parts.map((part) => part.textContent).join('')).toMatch(/^SenderFood: .*body$/);
+    expect(peerTitleRenderer).toHaveBeenCalledWith({peerId: (-1) as PeerId, threadId: 7, dialog: false});
+  });
+
   it.each([
     {imported: undefined, isSaved: false, noForwardIcon: false, show: true},
     {imported: true, isSaved: false, noForwardIcon: false, show: false},

@@ -2423,6 +2423,7 @@ export class AppDialogsManager {
     highlightWord?: string,
     noForwardIcon?: boolean,
     subtitlePeerId?: PeerId,
+    subtitleThreadId?: number,
     isRestricted?: boolean,
     isSensitive?: boolean
   }) {
@@ -2440,6 +2441,7 @@ export class AppDialogsManager {
       options.highlightWord,
       options.noForwardIcon,
       options.subtitlePeerId,
+      options.subtitleThreadId,
       options.isRestricted,
       options.isSensitive,
       draftMessage?.date,
@@ -2488,7 +2490,8 @@ export class AppDialogsManager {
     setUnread = false,
     noForwardIcon,
     setMessageId = true,
-    subtitlePeerId
+    subtitlePeerId,
+    subtitleThreadId
   }: {
     dialog: PossibleDialog,
     lastMessage?: Message.message | Message.messageService | null,
@@ -2498,7 +2501,8 @@ export class AppDialogsManager {
     setUnread?: boolean | null,
     noForwardIcon?: boolean,
     setMessageId?: boolean,
-    subtitlePeerId?: PeerId
+    subtitlePeerId?: PeerId,
+    subtitleThreadId?: number
   }) {
     if(!dialogElement) {
       dialogElement = this.xd.getDialogElement(dialog.peerId);
@@ -2533,6 +2537,7 @@ export class AppDialogsManager {
       highlightWord,
       noForwardIcon,
       subtitlePeerId,
+      subtitleThreadId,
       isRestricted,
       isSensitive
     });
@@ -2572,9 +2577,8 @@ export class AppDialogsManager {
       dom.listEl.dataset.mid = '' + lastMessage.mid;
 
       const replyTo = lastMessage.reply_to as MessageReplyHeader.messageReplyHeader;
-      if(replyTo?.pFlags?.forum_topic) {
-        dom.listEl.dataset.threadId = '' + getMessageThreadId(lastMessage);
-      }
+      const threadId = subtitleThreadId || (replyTo?.pFlags?.forum_topic && getMessageThreadId(lastMessage));
+      if(threadId) dom.listEl.dataset.threadId = '' + threadId;
     }
 
     if(highlightWord) dom.listEl.dataset.searchQuery = highlightWord;
@@ -2646,11 +2650,13 @@ export class AppDialogsManager {
           isSearch,
           lastMessage,
           draftMessage,
+          highlightWord,
           noForwardIcon,
           mediaParts,
           withoutMediaType,
           withoutMessageIcon: !!mediaContainer,
           prependPeerId: subtitlePeerId,
+          prependThreadId: subtitleThreadId,
           middleware,
           wrapMiddleware: subtitleMiddlewareHelper?.get(),
           messageRenderer: wrapMessageForReply,

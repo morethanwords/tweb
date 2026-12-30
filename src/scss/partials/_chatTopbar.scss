@@ -251,6 +251,11 @@ body.is-pinned-audio-shown, body.is-calling.forwards {
     @include respond-to(handhelds) {
       max-width: 9rem;
     }
+
+    // the chip is one line of its own height, not a title of the topbar
+    .peer-title {
+      line-height: inherit;
+    }
   }
 
 	.chat:not([data-type="chat"]) & {

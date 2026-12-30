@@ -31,6 +31,8 @@ export default async function renderDialogSubtitleParts(options: {
   withoutMediaType?: boolean,
   withoutMessageIcon?: boolean,
   prependPeerId?: PeerId,
+  /** The topic of `peerId` the message is in */
+  prependThreadId?: number,
   middleware: MiddlewarePromise,
   wrapMiddleware?: Middleware,
   textColor: string,
@@ -85,7 +87,7 @@ export default async function renderDialogSubtitleParts(options: {
   }
 
   const names: (Promise<HTMLElement> | HTMLElement)[] = [];
-  const withChatName = !!options.prependPeerId;
+  const withChatName = !!(options.prependPeerId || options.prependThreadId);
   let draftLabel: HTMLElement | undefined;
 
   if(draftMessage) {
@@ -140,8 +142,9 @@ export default async function renderDialogSubtitleParts(options: {
     })
     .then((wrapPeerTitle) => {
       return middleware(wrapPeerTitle({
-        peerId: options.prependPeerId,
-        dialog: true
+        peerId: options.prependPeerId || peerId,
+        threadId: options.prependThreadId,
+        dialog: !options.prependThreadId
       }));
     })
     .then((element) => {

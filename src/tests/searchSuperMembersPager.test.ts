@@ -96,3 +96,23 @@ describe('a channel members tab pages by what the server returned', () => {
     expect(onLengthChange).toHaveBeenCalledWith('members', 42);
   });
 });
+
+it('the groups in common are as many as the profile says, not as the first page has', async() => {
+  getCachedFullPeer.mockReturnValueOnce({_: 'userFull', common_chats_count: 67});
+  const onLengthChange = vi.fn();
+  const self = Object.assign(Object.create(AppSearchSuper.prototype), {
+    managers: {appUsersManager: {getCommonChats: async(_userId: UserId, limit: number) => ({_: 'messages.chats', chats: Array.from({length: limit}, (_, i) => ({id: 100 - i}))})}},
+    searchContext: {peerId: CHAT_ID.toPeerId()},
+    middleware: {get: () => {
+      let calls = 0;
+      return () => ++calls === 1;
+    }},
+    loadMutex: Promise.resolve(),
+    nextRates: {},
+    loaded: {},
+    counters: {},
+    onLengthChange
+  });
+  await self.loadMembers({mediaTab: {type: 'groups', itemsTab: document.createElement('div')}});
+  expect(onLengthChange).toHaveBeenCalledWith('groups', 67);
+});

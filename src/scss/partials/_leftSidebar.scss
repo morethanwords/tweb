@@ -811,8 +811,8 @@
 
     &-content-music {
       .audio:not(.audio-show-progress) {
-        .audio-time, 
-        .audio-description:before {
+        .audio-time,
+        .audio-time-separator {
           display: none;
         }
       }

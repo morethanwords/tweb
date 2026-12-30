@@ -394,7 +394,10 @@ async function wrapAudio(ctx: AudioRowContext): Promise<WrappedAudio> {
       parts.push(await wrapSenderToPeer(message));
     }
 
-    descriptionEl.append(SUBTITLE_SEPARATOR, ...joinElementsWith(parts, SUBTITLE_SEPARATOR));
+    const timeSeparator = document.createElement('span');
+    timeSeparator.classList.add('audio-time-separator');
+    timeSeparator.textContent = SUBTITLE_SEPARATOR;
+    descriptionEl.append(timeSeparator, ...joinElementsWith(parts, SUBTITLE_SEPARATOR));
   }
 
   const middleEllipsisEl = MiddleEllipsisElement.create();

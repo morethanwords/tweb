@@ -79,6 +79,8 @@ test.each([
     listenerSetter: new ListenerSetter(),
     middlewareHelper: getMiddleware(),
     close: vi.fn(),
+    shown: Promise.resolve(),
+    slider: {getHistory: () => [mocks.tab]},
     managers: {dialogsStorage: {getForumTopic: async() => topic}},
     payload: {peerId: (100 as ChatId).toPeerId(true), threadId: topic.id}
   };
