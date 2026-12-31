@@ -11,7 +11,7 @@ vi.mock('@lib/langPack', async(importOriginal) => {
   };
 });
 
-import {DateData, earliestSelectableMinuteMs, fillTipDates, getMonths, getWeekDays, getWeekNumber, MILLIS_IN_MINUTE} from '@helpers/date';
+import {DateData, earliestSelectableMinuteMs, fillLocalizedDates, fillTipDates, getMonths, getWeekDays, getWeekNumber, MILLIS_IN_MINUTE} from '@helpers/date';
 
 describe('earliestSelectableMinuteMs', () => {
   const t = (m: number, s = 0) => (m * 60 + s) * 1000;
@@ -133,5 +133,22 @@ describe('localized date names', () => {
         'July', 'August', 'September', 'October', 'November', 'December'
       ]);
     });
+  });
+
+  test('fillTipDates resolves weekday names after fillLocalizedDates', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2024, 5, 20, 12));
+    try {
+      fillLocalizedDates();
+      ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].forEach((day, expectedDay) => {
+        const dates: DateData[] = [];
+        fillTipDates(day, dates);
+        expect(dates).toHaveLength(1);
+        expect(dates[0].title).toBe(day);
+        expect(new Date(dates[0].minDate).getDay()).toBe(expectedDay);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

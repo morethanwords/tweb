@@ -1,5 +1,6 @@
 import {MOUNT_CLASS_TO} from '@config/debug';
 import I18n, {i18n} from '@lib/langPack';
+import rotateArray from '@helpers/array/rotate';
 import {days, months} from '@helpers/date/common';
 import capitalizeFirstLetter from '@helpers/string/capitalizeFirstLetter';
 
@@ -57,7 +58,8 @@ export function getMonths() {
 
 export function fillLocalizedDates() {
   monthsLocalized.splice(0, monthsLocalized.length, ...getMonths());
-  daysLocalized.splice(0, daysLocalized.length, ...getWeekDays());
+  // Date.getDay() starts on Sunday, while opening hours start on Monday.
+  daysLocalized.splice(0, daysLocalized.length, ...rotateArray(getWeekDays(), -1));
 }
 
 export const getWeekNumber = (date: Date) => {
