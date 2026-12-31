@@ -52,6 +52,7 @@ import attachClickEventRef from '@helpers/solid/attachClickEventRef';
 import ListenerSetter from '@helpers/listenerSetter';
 import {resolveFirst} from '@solid-primitives/refs';
 import differenceInYears from '@helpers/date/differenceInYears';
+import getBirthdayDate from '@helpers/date/getBirthdayDate';
 import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesForCopying';
 import generateVerifiedIcon from '@components/generateVerifiedIcon';
 import {IconTsx} from './iconTsx';
@@ -1011,7 +1012,7 @@ PeerProfile.Birthday = () => {
     const birthday$ = birthday();
     if(!birthday$) return '';
 
-    const date = new Date(birthday$.year ?? new Date().getFullYear(), birthday$.month - 1, birthday$.day);
+    const date = getBirthdayDate(birthday$);
 
     const el = new I18n.IntlDateElement({
       date,
