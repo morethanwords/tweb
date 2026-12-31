@@ -18,6 +18,14 @@ describe('formatNumber', () => {
     expect(formatNumber(1e12)).toBe('1T');
   });
 
+  test('rounding up to 1000 moves to the next unit', () => {
+    expect(formatNumber(999949, 1)).toBe('999.9K');
+    expect(formatNumber(999950, 1)).toBe('1M');
+    expect(formatNumber(999999, 0)).toBe('1M');
+    expect(formatNumber(999999999, 1)).toBe('1B');
+    expect(formatNumber(-999999, 1)).toBe('-1M');
+  });
+
   test('negative numbers keep the sign', () => {
     expect(formatNumber(-1500)).toBe('-1.5K');
     expect(formatNumber(-1e9)).toBe('-1B');

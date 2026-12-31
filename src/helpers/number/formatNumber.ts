@@ -9,7 +9,14 @@ export default function formatNumber(bytes: number, decimals = 2): string {
   // * `i` is log-derived and otherwise unbounded at the top, so clamp it to the last
   // * available unit: an out-of-range magnitude would index past `sizes`, making
   // * `value + undefined` === NaN and breaking the declared `: string` return.
-  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
+  let i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
+  let value = parseFloat((bytes / Math.pow(k, i)).toFixed(dm));
 
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + sizes[i];
+  // Rounding can reach the next unit: 999999 is 1M, not 1000K
+  if(value >= k && i < sizes.length - 1) {
+    value /= k;
+    ++i;
+  }
+
+  return value + sizes[i];
 }
