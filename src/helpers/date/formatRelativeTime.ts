@@ -1,3 +1,4 @@
+import {MAX_TIMEOUT} from '@lib/constants';
 import type {LangPackKey} from '@lib/langPack';
 
 export default function formatRelativeTime(timestampSec: number, nowSec: number): {
@@ -76,5 +77,5 @@ function nextBoundaryDelay(absDiff: number, unit: number, isPast: boolean): numb
   // `remainder` seconds — and at an exact boundary (`remainder === 0`) it drops
   // on the very next second, so refresh in ~1s rather than waiting a full unit.
   const seconds = isPast ? (unit - remainder) : (remainder || 1);
-  return seconds * 1000;
+  return Math.min(seconds * 1000, MAX_TIMEOUT);
 }

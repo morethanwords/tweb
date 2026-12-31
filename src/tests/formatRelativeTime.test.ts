@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {MAX_TIMEOUT} from '@lib/constants';
 import formatRelativeTime from '../helpers/date/formatRelativeTime';
 
 const SECOND = 1000;
@@ -7,6 +8,11 @@ const HOUR = 3600;
 const DAY = 86400;
 
 describe('formatRelativeTime', () => {
+  test('keeps long relative date updates within the browser timer limit', () => {
+    expect(formatRelativeTime(0, 30 * DAY).updateInterval).toBe(MAX_TIMEOUT);
+    expect(formatRelativeTime(400 * DAY, 0).updateInterval).toBe(MAX_TIMEOUT);
+  });
+
   describe('past times', () => {
     test('just now under 3s', () => {
       const r = formatRelativeTime(100, 102);
