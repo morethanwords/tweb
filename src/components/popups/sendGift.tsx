@@ -1190,16 +1190,13 @@ export default async function showSendGiftPopup(options: {
     onPop: () => void setCurrentPage(0)
   }
 
-  onCleanup(() => {
-    appNavigationController.removeItem(secondPageNavigationItem);
-  });
-
   createPopup(() => (
     <PopupElement
       managers={managers}
       class={styles.popup}
       closable
       show={show()}
+      onClose={() => appNavigationController.removeItem(secondPageNavigationItem)}
       containerProps={{ref: (element) => containerEl = element}}
     >
       <TransitionSliderTsx

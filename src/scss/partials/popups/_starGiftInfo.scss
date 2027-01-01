@@ -194,11 +194,21 @@
 }
 
 .popup-star-gift-info-snackbar {
-  top: -3.5rem;
-  bottom: initial !important;
   left: 0;
   right: 0;
-  z-index: -1;
+
+  &.from-bottom {
+    top: -3.5rem;
+    bottom: initial;
+    z-index: -1;
+  }
+
+  // below the popup's buttons, and from behind the edge of the window, at most 3.5rem above the popup
+  &.from-top {
+    --push-quiz: 7rem;
+    top: 3.5rem;
+    z-index: 4;
+  }
 }
 
 .popup-star-gift-info-original {

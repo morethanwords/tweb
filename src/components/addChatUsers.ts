@@ -80,9 +80,12 @@ export async function handleMissingInvitees(
   // * those only the link would bring are still named, with nothing to choose or send, as in tdesktop
   const cantShareLink = !canShareLink && !(cantSendMessages && hasPremiumSection);
 
+  // * the number is there again at the end: a language with one plural form names both the person and the number, and
+  // * there a bare %d beside %2$s takes what comes after the name
   const getPeopleArgs = async(peerIds: PeerId[]): Promise<FormatterArguments> => [
     peerIds.length,
-    peerIds.length > 1 ? peerIds.length : await wrapPeerTitle({peerId: peerIds[0], onlyFirstName: true})
+    peerIds.length > 1 ? peerIds.length : await wrapPeerTitle({peerId: peerIds[0], onlyFirstName: true}),
+    peerIds.length
   ];
   const [peopleArgs, premiumArgs, isBroadcast] = await Promise.all([
     getPeopleArgs(missingInviteeIds),

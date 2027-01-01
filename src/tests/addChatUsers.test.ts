@@ -359,7 +359,7 @@ describe('handleMissingInvitees', () => {
         [9, 70],
         [11, undefined]
       ]);
-      expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'InviteViaLink.LinkShared', langPackArguments: [3, 3]});
+      expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'InviteViaLink.LinkShared', langPackArguments: [3, 3, 3]});
     });
 
     it('names the one who charges when it is one', async() => {

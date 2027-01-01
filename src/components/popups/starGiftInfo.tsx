@@ -1067,7 +1067,8 @@ export default function showStarGiftInfoPopup(options: {
       return setQuizHint({
         class: 'popup-star-gift-info-snackbar',
         appendTo: containerEl,
-        from: 'bottom',
+        // * over the popup where the window has less room above it than the styles lift the hint by
+        from: containerEl.getBoundingClientRect().top < 56 ? 'top' : 'bottom',
         duration: 5000,
         ...params
       });
