@@ -49,7 +49,7 @@ export default function formatRelativeTime(timestampSec: number, nowSec: number)
     return {
       key: isPast ? 'FormattedDate.WeeksAgo' : 'FormattedDate.InWeeks',
       args: [absDiff / 604800 | 0],
-      updateInterval: nextBoundaryDelay(absDiff, 604800, isPast)
+      updateInterval: nextBoundaryDelay(absDiff, 604800, isPast, 2592000)
     };
   }
 
@@ -57,7 +57,7 @@ export default function formatRelativeTime(timestampSec: number, nowSec: number)
     return {
       key: isPast ? 'FormattedDate.MonthsAgo' : 'FormattedDate.InMonths',
       args: [absDiff / 2592000 | 0],
-      updateInterval: nextBoundaryDelay(absDiff, 2592000, isPast)
+      updateInterval: nextBoundaryDelay(absDiff, 2592000, isPast, 31536000)
     };
   }
 
@@ -68,8 +68,13 @@ export default function formatRelativeTime(timestampSec: number, nowSec: number)
   };
 }
 
-function nextBoundaryDelay(absDiff: number, unit: number, isPast: boolean): number {
+function nextBoundaryDelay(absDiff: number, unit: number, isPast: boolean, nextUnit = Infinity): number {
   const remainder = absDiff % unit;
+  // A month starts before the fifth week ends, and a year before the thirteenth month ends.
+  if(isPast && nextUnit - absDiff < unit - remainder) {
+    return (nextUnit - absDiff) * 1000;
+  }
+
   // Past: the displayed whole-unit count increments at the next multiple of
   // `unit`, so a count valid at an exact boundary stays valid for a full unit.
   // Future: the count decrements as `absDiff` shrinks, so it changes in
