@@ -605,13 +605,8 @@ export default function showNewMediaPopup(
 
       const isThere = isChatThere();
       const isGoneWithChat = !isThere || isSessionLeaving(getManagersSession(context.managers));
-      if(isGoneWithChat && isDraft && !richMessageInsert && messageInputField && !messageInputField.isEmpty()) {
-        // * nobody cancelled the window, it goes with its chat, or with the account (a lock, a switch): the caption is kept as it is by now
-        const {value, entities} = getRichValueWithCaret(messageInputField.input, true, false);
-        // * a link's preview is of the text it was made for
-        const media = wasDraft?.message === value ? wasDraft.media : undefined;
-        wasDraft = {_: 'draftMessage', pFlags: {}, date: tsNow(true), ...wasDraft, message: value, entities, media};
-      }
+      // * nobody cancelled the window, it goes with its chat, or with the account (a lock, a switch)
+      if(isGoneWithChat && isDraft) keepCaption();
 
       if(wasDraft) handDraftBack(isThere ? chat : undefined, openedTarget, wasDraft, isDraft, context.managers);
       wasDraft = undefined;
@@ -2239,12 +2234,28 @@ export default function showNewMediaPopup(
     return promise;
   }
 
+  /** What is given back to the chat's field is the caption as it is by now */
+  function keepCaption() {
+    if(richMessageInsert || !messageInputField || messageInputField.isEmpty()) return;
+    const {value, entities} = getRichValueWithCaret(messageInputField.input, true, false);
+    // * a link's preview is of the text it was made for
+    const media = wasDraft?.message === value ? wasDraft.media : undefined;
+    wasDraft = {_: 'draftMessage', pFlags: {}, date: tsNow(true), ...wasDraft, message: value, entities, media};
+  }
+
   function removeFile(params: SendFileParams) {
     const idx = files.findIndex((file) => file === params.file);
     if(idx < 0 || send.isPending()) return;
     hideActiveActionsMenu();
     files.splice(idx, 1);
-    files.length ? attachFiles() : context.destroy();
+    if(files.length) {
+      attachFiles();
+      return;
+    }
+
+    // * with its last file taken out the window gives the text back, as in tdesktop
+    keepCaption();
+    context.destroy();
   }
 
   async function hideActiveActionsMenu() {

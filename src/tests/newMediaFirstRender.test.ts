@@ -276,6 +276,18 @@ test('a media popup cancelled leaves a newer draft that has taken the field mean
   expect(host.setDraft).not.toHaveBeenCalled();
 });
 
+test.each(['', 'words'])('a media popup left without files gives the caption written in it back (taken from the field: "%s")', async(taken) => {
+  await clearPopups(destroyPopups);
+  const {host, chat} = openOverDraft(taken);
+  const {field, popup} = await openActiveDocument(chat);
+  getChatInputEditor(field)!.setTextWithEntities('A new caption');
+  const find = () => popup.querySelector<HTMLElement>('.popup-item-document-delete');
+  await vi.waitFor(() => expect(find()).not.toBeNull(), {timeout: 5000});
+  find()!.click();
+  await vi.advanceTimersByTimeAsync(1e3);
+  expect(host.setDraft.mock.calls).toEqual([[expect.objectContaining({message: 'A new caption'}), false, true]]);
+});
+
 test('a file over the limit among others is told of over the window, once it is shown', async() => {
   await clearPopups(destroyPopups);
   showLimitPopup.mockClear();
