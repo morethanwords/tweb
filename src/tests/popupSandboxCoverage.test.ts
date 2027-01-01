@@ -106,7 +106,9 @@ describe('popup sandbox live-readiness', () => {
         // Check the whole story because live mode drops the canned manager answers, which can also depend on fixtures.
         const usesFixture = names.some((name) => new RegExp(`\\b${name}\\b`).test(story.block));
         // Count inline synthetic IDs and canned refusals as fixtures too. The sandbox- prefix can appear inside a URL.
+        // A mark that says why on its line (a click that deletes what it finds, an update that reaches the real state) stands too.
         const looksSynthetic = usesFixture ||
+          /^ +fixtureOnly: true, \/\/ /m.test(story.block) ||
           /_: '/.test(story.block) ||
           /makeError\(|Promise\.reject\(/.test(story.block) ||
           /localhost|location\.origin|['/]sandbox-/.test(story.block);

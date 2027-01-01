@@ -29,7 +29,8 @@ function collectLayoutComplaints() {
 
   const body = scroll?.querySelector(':scope > .popup-body') as HTMLElement;
   if(scroll && body) {
-    const escaped = round(scroll.getBoundingClientRect().top - body.getBoundingClientRect().top);
+    // Expanding a section can scroll it into view. Only content above scrollTop zero is unreachable.
+    const escaped = round(scroll.getBoundingClientRect().top - body.getBoundingClientRect().top - scroll.scrollTop);
     if(escaped > 1) complaints.push(`body starts ${escaped}px above its scroll`);
 
     const overflow = round(body.getBoundingClientRect().height - scroll.clientHeight);
@@ -51,7 +52,7 @@ function collectLayoutComplaints() {
   });
 
   if(scroll && shadedFooter) {
-    const atEnd = scroll.scrollHeight - scroll.clientHeight <= 1;
+    const atEnd = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1;
     if(shadedFooter.classList.contains('scrolled-end') !== atEnd) {
       complaints.push(`footer reads ${atEnd ? 'mid-scroll while the scroll cannot move' : 'settled while the scroll still has ' + (scroll.scrollHeight - scroll.clientHeight) + 'px to go'}`);
     }

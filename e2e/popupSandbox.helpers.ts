@@ -94,12 +94,12 @@ export function takeStoryPart<T>(stories: T[], part: number, parts: number) {
  * and the box then moves under a press already measured. Each face is asked rather than `document.fonts.status`, which
  * WebKit leaves at "loading" for good once one of them has failed.
  */
-export async function fontsLoaded(page: Page) {
+export async function fontsLoaded(page: Page, timeout?: number) {
   await page.evaluate(() => {
     // Force layout before polling so fonts used by the page have started loading.
     document.body.getBoundingClientRect();
   });
-  await page.waitForFunction(() => [...document.fonts].every((face) => face.status !== 'loading'));
+  await page.waitForFunction(() => [...document.fonts].every((face) => face.status !== 'loading'), null, {timeout});
 }
 
 export function nextFrames(page: Page) {

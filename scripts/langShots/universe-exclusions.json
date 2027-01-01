@@ -1,0 +1,12 @@
+[
+  {"key": "Code", "class": "dead", "reason": "its only literal in src/ is a label in the bubble sandbox, not a language key"},
+  {"key": "Profile", "class": "dead", "reason": "its only literal in src/ is a sandbox story name, not a language key"},
+  {"key": "Animations", "class": "dead", "reason": "its only match in src/ is inside a comment in settingsSearch/index.ts"},
+  {"key": "LiteMode.Key.emoji.Title", "class": "dead", "reason": "powerSaving.tsx does not list emoji in its keys"},
+  {"key": "LiteMode.Key.emoji_messages.Title", "class": "dead", "reason": "powerSaving.tsx does not list emoji_messages in its keys"},
+  {"key": "LiteMode.Key.emoji_panel.Title", "class": "dead", "reason": "powerSaving.tsx does not list emoji_panel in its keys"},
+  {"key": "Experimental.Title", "class": "developer", "reason": "Settings → Experimental is a developer screen"},
+  {"key": "Experimental.OnNotice", "class": "developer", "reason": "Settings → Experimental is a developer screen"},
+  {"key": "PrivacyMessagesContactsAndPremium", "class": "dead", "reason": "PrivacySection's myContactsAndPremium option is passed by no caller"},
+  {"key": "PrivacyMiniAppsStatus", "class": "dead", "reason": "AppAddMembersExtraCategory.statusLangKey is never read anywhere in src/"}
+]

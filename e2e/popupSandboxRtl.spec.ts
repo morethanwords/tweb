@@ -6,7 +6,8 @@ const SHOWN_TIMEOUT = 10_000;
 const LAYOUT_SETTLE = 450;
 const TOLERANCE = 1.5;
 const MOTION_PROBE = 150;
-const PARTS = Number(process.env.POPUP_STORY_PARTS) || 8;
+// * each part opens its stories twice, so it takes twice the sweep's: at 8 parts a full run's came to 4.2–5 of its 5 min
+const PARTS = Number(process.env.POPUP_STORY_PARTS) || 12;
 const SHOWN_PER_STORY = 6;
 
 type Box = {path: string, tag: string, cls: string, start: number, top: number, width: number};

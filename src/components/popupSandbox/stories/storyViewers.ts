@@ -16,6 +16,7 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import tsNow from '@helpers/tsNow';
 import setSandboxPremium from '@components/popupSandbox/premium';
 import noop from '@helpers/noop';
+import {openMenuWhenShown, storyGuard} from '@components/popupSandbox/waitForElement';
 
 const MORE_VIEWERS = [
   'Kate Kim', 'Liam Lee', 'Mia Moore', 'Noah Nash', 'Olga Orlova', 'Paul Price', 'Quinn Quade', 'Rosa Ruiz',
@@ -106,16 +107,19 @@ function answerViewsList(all: StoryInteraction[], viewsCount: number) {
   };
 }
 
-function storyViewersStory(options: {
+export function storyViewersStory(options: {
   id: string,
   title: string,
   views: number,
-  listed: number,
+  listed: number | StoryInteraction[],
+  peerKind?: 'self' | 'channel',
+  afterOpen?: () => Promise<void>,
   reactions?: number,
   forwards?: number,
   expired?: boolean,
   premium?: boolean,
-  isPublic?: boolean
+  isPublic?: boolean,
+  sortMenu?: boolean
 }): Omit<PopupStory, 'group'> {
   return {
     id: options.id,
@@ -135,11 +139,15 @@ function storyViewersStory(options: {
           forwards_count: options.forwards ?? 0
         }
       });
-      const items = options.listed ? makeViews(story, options.listed) : [];
+      const items = Array.isArray(options.listed) ? options.listed : options.listed ? makeViews(story, options.listed) : [];
       return {
         appStoriesManager: {
           getStoryById: () => story,
-          getStoryViewsList: answerViewsList(items, options.views)
+          getStoryViewsList: answerViewsList(items, options.views),
+          getStoryReactionsList: (): StoryInteractionsList => ({
+            count: story.views!.reactions_count! + story.views!.forwards_count!,
+            items
+          })
         },
         appReactionsManager: {
           getReaction: () => ({_: 'availableReaction', static_icon: stickerDocument})
@@ -151,18 +159,23 @@ function storyViewersStory(options: {
       };
     },
     open: async(ctx) => {
+      const current = storyGuard();
+      const {default: showStoryViewersPopup} = await import('@components/popups/storyViewers');
+      if(!current()) return;
       MORE_VIEWERS.forEach((user) => seedMirror('peers', '' + user.id.toPeerId(false), user));
       const restorePremium = options.premium === false ? setSandboxPremium(false) : undefined;
 
-      const {default: showStoryViewersPopup} = await import('@components/popups/storyViewers');
       await showStoryViewersPopup({
-        peerId: ctx.peer('self'),
+        peerId: ctx.peer(options.peerKind ?? 'self'),
         storyId: storyItem.id,
         onOpenPeer: noop,
         onOpenStory: noop,
         onOpenMessage: noop,
         onClose: restorePremium
       });
+      if(!current()) return;
+      if(options.sortMenu) return openMenuWhenShown('.popup.active .btn-menu-toggle');
+      await options.afterOpen?.();
     }
   };
 }
@@ -175,6 +188,14 @@ defineStories('Stories', [
     listed: 24,
     reactions: 12,
     forwards: 2
+  }),
+  storyViewersStory({
+    id: 'storyViewers/sortMenu',
+    title: 'Story viewers — how to order them',
+    views: 26,
+    listed: 24,
+    reactions: 12,
+    sortMenu: true
   }),
   storyViewersStory({
     id: 'storyViewers/few',

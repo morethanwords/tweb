@@ -18,6 +18,8 @@ import callbackify from '@helpers/callbackify';
 import makeError from '@helpers/makeError';
 import deferredPromise from '@helpers/cancellablePromise';
 import Modes from '@config/modes';
+import {isFlagInURL} from '@config/flags';
+import MTPNetworker from '@lib/mtproto/networker';
 import {IS_SANDBOX_PAGE} from '@config/debug';
 import {IS_WORKER} from '@helpers/context';
 import {ActiveAccountNumber} from '@lib/accounts/types';
@@ -36,9 +38,75 @@ import {announceLock, announcePasscodeChange, isReloadForThisBuild, listenPassco
 import objectUrlRegistry from '@lib/mainWorker/objectUrlRegistry';
 import SharedObjectUrlCache, {getSharedObjectURLCacheStats, resetSharedObjectURLCaches} from '@lib/mainWorker/sharedObjectUrlCache';
 import TabIntervals from '@lib/mainWorker/tabIntervals';
+import anonymize, {maskedFile} from '@lib/debug/langShotsAnonymize';
+import fallbackAnswer from '@lib/debug/langShotsFallback';
+import {NetworkerFactory} from '@appManagers/networkerFactory';
 
 
 const log = logger('MTPROTO');
+
+// Dialog and history reads can themselves send delivery receipts before the page installs its manager stubs.
+if((import.meta.env.DEV || import.meta.env.VITE_PREVIEW) && isFlagInURL('langShotsReadOnly')) {
+  const allowed = new Set([
+    // A media DC can require the existing session's authorization before a file read.
+    'auth.exportAuthorization', 'auth.importAuthorization',
+    'account.getAccountTTL', 'account.getAuthorizations', 'account.getAutoDownloadSettings', 'account.getAutoSaveSettings',
+    'account.getBusinessChatLinks', 'account.getChatThemes', 'account.getConnectedBots', 'account.getContactSignUpNotification',
+    'account.getContentSettings', 'account.getDefaultEmojiStatuses', 'account.getDefaultGroupPhotoEmojis',
+    'account.getDefaultProfilePhotoEmojis', 'account.getGlobalPrivacySettings', 'account.getNotifyExceptions',
+    'account.getNotifySettings', 'account.getPasskeys', 'account.getPassword', 'account.getPrivacy', 'account.getReactionsNotifySettings',
+    'account.getRecentEmojiStatuses', 'account.getSavedMusicIds', 'account.getSavedRingtones', 'account.getThemes',
+    'account.getUniqueGiftChatThemes', 'account.getWallPapers', 'account.getWebAuthorizations',
+    'aicompose.getTones', 'bots.getBotInfo', 'bots.getBotRecommendations', 'channels.getAdminedPublicChannels', 'channels.getChannelRecommendations', 'channels.getChannels',
+    'channels.getFullChannel', 'channels.getGroupsForDiscussion', 'channels.getMessages', 'channels.getParticipant', 'channels.getParticipants', 'channels.getSendAs',
+    'chatlists.getChatlistUpdates', 'chatlists.getExportedInvites', 'communities.getJoinedCommunities',
+    'contacts.getBirthdays', 'contacts.getBlocked', 'contacts.getContacts', 'contacts.getStatuses', 'contacts.getTopPeers',
+    'contacts.resolveUsername', 'contacts.search', 'ephemeral.getWelcomeMessages', 'help.getAppConfig', 'help.getCdnConfig', 'help.getConfig', 'help.getCountriesList',
+    'help.getNearestDc', 'help.getPeerColors', 'help.getPeerProfileColors', 'help.getPremiumPromo', 'help.getPromoData',
+    'help.getTimezonesList', 'langpack.getDifference', 'langpack.getLangPack', 'langpack.getLanguage', 'langpack.getLanguages',
+    'langpack.getStrings', 'messages.getAdminsWithInvites', 'messages.getAllDrafts', 'messages.getAllStickers', 'messages.getArchivedStickers', 'messages.getAttachMenuBots',
+    'messages.getAvailableEffects', 'messages.getAvailableReactions', 'messages.getChats', 'messages.getCommonChats',
+    'messages.getCustomEmojiDocuments', 'messages.getDefaultHistoryTTL', 'messages.getDefaultTagReactions', 'messages.getDialogFilters',
+    'messages.getDialogUnreadMarks', 'messages.getDialogs', 'messages.getDiscussionMessage', 'messages.getEmojiGroups',
+    'messages.getEmojiKeywords', 'messages.getEmojiKeywordsDifference', 'messages.getEmojiKeywordsLanguages', 'messages.getEmojiStickers',
+    'messages.getEmojiStickerGroups', 'messages.getExportedChatInvites', 'messages.getFavedStickers', 'messages.getFeaturedEmojiStickers', 'messages.getFeaturedStickers', 'messages.getForumTopics',
+    'messages.getForumTopicsByID', 'messages.getFullChat', 'messages.getHistory', 'messages.getMessages', 'messages.getMessagesReactions',
+    'messages.getOutboxReadDate', 'messages.getPaidReactionPrivacy', 'messages.getPeerDialogs', 'messages.getPeerSettings', 'messages.getPinnedDialogs',
+    'messages.getPinnedSavedDialogs', 'messages.getQuickReplies', 'messages.getRecentReactions', 'messages.getRecentStickers',
+    'messages.getReplies', 'messages.getSavedDialogs', 'messages.getSavedGifs', 'messages.getSavedHistory', 'messages.getSavedReactionTags',
+    'messages.getScheduledHistory', 'messages.getScheduledMessages', 'messages.getSearchCounters', 'messages.getSearchResultsCalendar', 'messages.getSponsoredMessages',
+    'messages.getStickerSet', 'messages.getStickers',
+    'messages.getSuggestedDialogFilters', 'messages.getTopReactions', 'messages.getTranscriptionLangs', 'messages.getTranscriptionModels',
+    'messages.search', 'messages.searchGlobal', 'payments.getPremiumGiftCodeOptions', 'payments.getSavedStarGifts',
+    'payments.getStarGiftCollections', 'payments.getStarGifts', 'payments.getStarsStatus', 'payments.getStarsTopupOptions', 'payments.getStarsTransactions',
+    'phone.getCallConfig', 'photos.getUserPhotos', 'premium.getBoostsList', 'premium.getBoostsStatus', 'stories.getAlbums', 'stories.getAllReadPeerStories', 'stories.getAllStories', 'stories.getPeerMaxIDs',
+    'stories.getPeerStories', 'stories.getPinnedStories', 'stories.getStoriesArchive', 'stories.getStoriesByID', 'stories.searchPosts',
+    'updates.getChannelDifference', 'updates.getDifference', 'updates.getState', 'upload.getCdnFile', 'upload.getCdnFileHashes',
+    'upload.getFile', 'upload.getFileHashes', 'upload.getWebFile', 'users.getFullUser', 'users.getRequirementsToContact',
+    'users.getSavedMusic', 'users.getUsers', 'wallet.getState'
+  ]);
+  // * what the server sends unasked names people too
+  const {setUpdatesProcessor} = NetworkerFactory.prototype;
+  NetworkerFactory.prototype.setUpdatesProcessor = function(callback) {
+    return setUpdatesProcessor.call(this, (obj: any) => callback(anonymize(obj)));
+  };
+
+  const send = MTPNetworker.prototype.wrapApiCall;
+  MTPNetworker.prototype.wrapApiCall = function(method, params, options) {
+    const masked = maskedFile(method, params);
+    if(masked) return Promise.resolve(masked as any);
+    if(Modes.test && allowed.has(method)) {
+      return send.call(this, method, params, options).then(anonymize, (err: ApiError) => {
+        const answer = (err as any)?.type === 'RPC_CALL_FAIL' && fallbackAnswer(method, params);
+        if(!answer) throw err;
+        console.info('[langshots] answered for the server:', method);
+        return answer;
+      });
+    }
+    console.info('[langshots] blocked in worker:', method);
+    return Promise.resolve(method === 'messages.receivedMessages' ? [] : undefined);
+  };
+}
 
 // isMaster=false so the non-master singleton lookup is right when this module is imported into the main thread under Modes.noWorker (else MTProtoMessagePort.MASTER_INSTANCE would be overwritten)
 const port = new MTProtoMessagePort<false>(false);

@@ -1,3 +1,4 @@
+import {IS_SANDBOX_PAGE} from '@config/debug';
 import type {ManagerHandlers} from './mockManagers';
 import type {PopupStoryContext} from './context';
 
@@ -21,11 +22,17 @@ export type PopupStory = {
    * `ctx` hands out the peers, messages and gifts the popup needs — fixtures, or the signed-in
    * session's own data when the sandbox runs live. Never reach for a fixture directly here.
    */
-  open: (ctx: PopupStoryContext) => MaybePromise<void | (() => void)>,
+  open: (ctx: PopupStoryContext, onClose?: (cleanup: () => void) => void) => MaybePromise<void | (() => void)>,
   fixtureOnly?: boolean
 };
 
 const stories: PopupStory[] = [];
+
+// These stories drive controls and replace session methods. In the signed-in overlay even fixture
+// managers give way to the account's own as soon as the panel closes, before pending awaits finish.
+export function defineScreenshotStories(...args: Parameters<typeof defineStories>) {
+  if(IS_SANDBOX_PAGE) defineStories(...args);
+}
 
 export function defineStories(group: string, groupStories: Array<Omit<PopupStory, 'group'>>) {
   for(const story of groupStories) {

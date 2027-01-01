@@ -470,8 +470,9 @@ document.addEventListener('DOMContentLoaded', async() => {
   const onLanguageApply = () => {
     fillLocalizedDates();
     setUnreadMessagesText();
-    // the start's first apply included: a snapshot painted in the other direction must not stay till the real list comes
-    Modes.snapshot && dropBootSnapshotsOfOtherDirection();
+    // the start's first apply included: a snapshot painted in the other direction must not stay till the real list comes.
+    // * A page of ?langMarks=1 may show a pack of its own (@lib/langMarks): the account's snapshots are of its own language
+    Modes.snapshot && !Modes.langMarks && dropBootSnapshotsOfOtherDirection();
   };
 
   const langPack = await I18n.getCacheLangPackAndApply();
@@ -498,7 +499,8 @@ document.addEventListener('DOMContentLoaded', async() => {
     importAuthFlow().then(({preloadAuthFlow}) => preloadAuthFlow(startingAuthState))
   ).catch(noop);
 
-  apiManagerProxy.onLanguageChange(I18n.getLastRequestedLangCode());
+  // * a page of ?langMarks=1 may show a pack of its own (@lib/langMarks): the worker, which other tabs share, keeps its language
+  if(!Modes.langMarks) apiManagerProxy.onLanguageChange(I18n.getLastRequestedLangCode());
 
   // the worker the tab joins may have made managers for an account Web A signed out of the slot, or put another in its
   // place: they go and every tab of the worker starts again (this one at its address, a handed-over sign-in included)

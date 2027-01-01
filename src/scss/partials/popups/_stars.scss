@@ -23,12 +23,15 @@
     width: 194px;
     margin: 1.125rem auto 0;
     display: block;
-    transform: translateX(-3px); // * fix image alignment
+
+    // the stars of the picture stand off the middle of its file
+    @at-root img#{&} {
+      transform: translateX(-3px);
+    }
   }
 
   &-hero {
     height: 144px;
-    transform: none; // the picture's alignment fix does not apply to a centred star
     display: flex;
     align-items: center;
     justify-content: center;

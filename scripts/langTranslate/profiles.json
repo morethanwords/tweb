@@ -1,0 +1,709 @@
+{
+  "*": {
+    "latin": [
+      "Telegram Premium",
+      "Telegram Business",
+      "Telegram Desktop",
+      "Telegram Web",
+      "Telegram",
+      "Premium",
+      "Business",
+      "Fragment",
+      "The Open Network",
+      "TON",
+      "Gram",
+      "NFT",
+      "QR",
+      "GIF",
+      "SMS",
+      "URL",
+      "IP",
+      "API",
+      "RTMP",
+      "AI",
+      "Face ID",
+      "Touch ID",
+      "SIM",
+      "Android",
+      "iOS",
+      "iPhone",
+      "iPad",
+      "macOS",
+      "Windows",
+      "Linux",
+      "Chrome",
+      "Safari",
+      "Firefox",
+      "Edge",
+      "Opera",
+      "Google",
+      "Apple",
+      "Gmail",
+      "YouTube",
+      "Instagram",
+      "TikTok",
+      "Twitter",
+      "WebK",
+      "Web K",
+      "Web A",
+      "Ctrl",
+      "Cmd",
+      "Alt",
+      "Shift",
+      "Enter",
+      "Esc",
+      "Tab",
+      "PDF",
+      "HEX",
+      "RGB",
+      "PIN",
+      "OK",
+      "ID",
+      "GB",
+      "MB",
+      "KB"
+    ],
+    "invisible": " ​‌‍⁠﻿"
+  },
+  "ky": {
+    "forbidden": [
+      {
+        "pattern": "[қғәіұһўҚҒӘІҰҺЎ]",
+        "level": "error",
+        "message": "a letter of another Turkic alphabet, not Kyrgyz"
+      },
+      {
+        "pattern": "[\"“”„]",
+        "level": "error",
+        "message": "quotes are «…»"
+      },
+      {
+        "pattern": "[A-Za-z]['’][А-Яа-яЁёӨөҮүҢң]",
+        "level": "error",
+        "message": "a suffix after an apostrophe on a brand"
+      }
+    ]
+  },
+  "si": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "[෦-෯]",
+        "level": "error",
+        "message": "Sinhala digits; the pack uses 0-9"
+      },
+      {
+        "pattern": "්[රය]",
+        "level": "error",
+        "message": "a conjunct that lost its ZWJ (al-lakuna + ra / ya)"
+      },
+      {
+        "pattern": "(?:%(?:\\d+\\$)?[sd@]|(?<![A-Za-z])un\\d)(?:\\*\\*|__)?[඀-෿]",
+        "level": "error",
+        "message": "a particle glued to a placeholder"
+      },
+      {
+        "pattern": "[A-Za-z]['’-]?[ං-෿]",
+        "level": "error",
+        "message": "a Sinhala ending glued to a Latin word"
+      },
+      {
+        "pattern": "[\"„]|(?<![A-Za-z])'|'(?![A-Za-z])",
+        "level": "error",
+        "message": "quotes are U+201C ... U+201D"
+      },
+      {
+        "pattern": "ඔයා|නුඹ|ඔබගේ|(?<![඀-෿])(?:ඔහු|ඇය)(?![඀-෿])",
+        "level": "warn",
+        "message": "register or a gendered pronoun (glossary 1-2)"
+      },
+      {
+        "pattern": "(?<!්)‍",
+        "level": "warn",
+        "message": "ZWJ that does not follow al-lakuna"
+      }
+    ]
+  },
+  "ps": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View",
+      "Cocoon"
+    ],
+    "invisible": " ​‌‍⁠﻿‎‏؜",
+    "forbidden": [
+      {
+        "pattern": "[‪-‮⁦-⁩]",
+        "level": "error",
+        "message": "a bidi embedding or isolate: the browser orders the line itself"
+      },
+      {
+        "pattern": "[٠-٩۰-۹]",
+        "level": "error",
+        "message": "Eastern Arabic digits; the pack uses 0-9"
+      },
+      {
+        "pattern": "[كىگةۀھہے]",
+        "level": "error",
+        "message": "an Arabic, Persian or Urdu letter that Pashto does not use (kaf, alef maksura, gaf, teh marbuta, heh variants)"
+      },
+      {
+        "pattern": "[ﭐ-﷿ﹰ-ﻼ]",
+        "level": "error",
+        "message": "an Arabic presentation form"
+      },
+      {
+        "pattern": "ـ",
+        "level": "error",
+        "message": "tatweel"
+      },
+      {
+        "pattern": "[ء-يٮ-ۓ][*_»)]*[;?]",
+        "level": "error",
+        "message": "punctuation after Pashto text is ؛ ؟"
+      },
+      {
+        "pattern": "[ء-يٮ-ۓ][*_»)]*,",
+        "level": "warn",
+        "message": "a Latin comma after Pashto text; the comma is ، (only *.SearchKeywords keep the Latin one: the code splits the list by it)",
+        "exceptKeys": "\\.SearchKeywords$"
+      },
+      {
+        "pattern": "[\"“”„‘’'][ء-يٮ-ۓ]|[ء-يٮ-ۓ][\"“”„‘’']",
+        "level": "error",
+        "message": "quotes are «...»"
+      },
+      {
+        "pattern": "(?:%(?:\\d+\\$)?[sd@]|(?<![A-Za-z])un\\d)(?:\\*\\*|__)?[ء-يٮ-ۓ]|[ء-يٮ-ۓ](?:\\*\\*|__)?(?:%(?:\\d+\\$)?[sd@]|un\\d(?![A-Za-z0-9]))",
+        "level": "error",
+        "message": "a word glued to a placeholder"
+      },
+      {
+        "pattern": "[A-Za-z][ء-يٮ-ۓ]|[ء-يٮ-ۓ][A-Za-z]",
+        "level": "error",
+        "message": "Pashto letters glued to a Latin word"
+      },
+      {
+        "pattern": "ي(?!ي)(?=[ء-يٮ-ۓ])",
+        "level": "warn",
+        "message": "Arabic yeh (U+064A) inside a word; Pashto writes U+06CC there"
+      },
+      {
+        "pattern": "(?<![؀-ۿ])(?:ستا|تاسې|ستاسې|آیا)(?![؀-ۿ])|لطفا|بخښنه",
+        "level": "warn",
+        "message": "register or spelling the glossary rules out (glossary 1, 9.5)"
+      },
+      {
+        "pattern": "[ً-ْ](?<!اً)",
+        "level": "warn",
+        "message": "a vowel mark other than tanwin on alef"
+      }
+    ]
+  },
+  "ku": {
+    "forbidden": [
+      {
+        "pattern": "[ıİöÖüÜğĞ]",
+        "level": "error",
+        "message": "a Turkish letter, not Kurmanji"
+      },
+      {
+        "pattern": "[\\u0600-\\u06ff]",
+        "level": "error",
+        "message": "Arabic script (Sorani); the pack is Latin"
+      },
+      {
+        "pattern": "(?:%(?:\\d+\\$)?[sd@]|(?<![A-Za-z])un\\d)(?:\\*\\*|__)?[-'’]?[a-zêîûçş]",
+        "level": "error",
+        "message": "an ending glued to a placeholder"
+      },
+      {
+        "pattern": "[A-Za-z]['’][êîa-z]",
+        "level": "error",
+        "message": "an apostrophe: Kurmanji has none (brand endings are written solid or apart)"
+      },
+      {
+        "pattern": "[\"„«»]|(?<![\\p{L}])'|'(?![\\p{L}])",
+        "level": "warn",
+        "message": "quotes are “…”"
+      },
+      {
+        "pattern": "—",
+        "level": "warn",
+        "message": "the dash is – with spaces"
+      },
+      {
+        "pattern": "(?<![\\p{L}])(?:[Hh]ûn|[Hh]ûnê)(?![\\p{L}])",
+        "level": "warn",
+        "message": "register: the pack says tu (glossary 1)"
+      },
+      {
+        "pattern": "[Jj]i kerema xwe|(?<![\\p{L}])[Bb]ibore(?![\\p{L}])",
+        "level": "warn",
+        "message": "Please is not translated, Sorry is Mixabin (glossary 1)"
+      },
+      {
+        "pattern": "(?<![\\p{L}])(?:hate|[Rr]êveber\\p{L}*|wek|[Ee]?ger|[Xx]urt bik\\p{L}*|[Şş]andyar\\p{L}*)(?![\\p{L}])",
+        "level": "warn",
+        "message": "a Telegram Desktop variant (glossary 12.2)"
+      },
+      {
+        "pattern": "(?<![\\p{L}])(?:[Bb]izeliqîne|[Zz]eliqand\\p{L}*)(?![\\p{L}])",
+        "level": "warn",
+        "message": "Pin is Sabît bike; bizeliqîne is Paste only (glossary 12.1)",
+        "keys": "[Pp]in(?![a-z])|Pinned"
+      },
+      {
+        "pattern": "(?<![\\p{L}])[Tt]u (?:(?!dikarî|nikarî|dixwazî|dê )\\S+ ){0,6}?(?:kir|da|şand|afirand|guherand|dît|bir|girt|xist|rakir|vekir)(?![\\p{L}])",
+        "level": "warn",
+        "message": "ergative: a transitive past takes Te, not Tu (glossary 9.3)"
+      },
+      {
+        "pattern": "(?<![\\p{L}])(?:wî|wê) (?:re|ra)(?![\\p{L}])",
+        "level": "warn",
+        "message": "a gendered pronoun for a person? (glossary 2)"
+      }
+    ]
+  },
+  "pa": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "invisible": " ​‌‍⁠﻿",
+    "forbidden": [
+      {
+        "pattern": "[੦-੯]",
+        "level": "error",
+        "message": "Gurmukhi digits; the pack uses 0-9"
+      },
+      {
+        "pattern": "[ਲ਼ਸ਼ਖ਼-ਜ਼ਫ਼]",
+        "level": "error",
+        "message": "a precomposed nukta letter; write the base letter + U+0A3C (NFC)"
+      },
+      {
+        "pattern": "(?:%(?:\\d+\\$)?[sd@]|(?<![A-Za-z])un\\d)(?:\\*\\*|__)?[਀-੿]",
+        "level": "error",
+        "message": "a postposition glued to a placeholder"
+      },
+      {
+        "pattern": "[A-Za-z]['’-]?[਀-੿]",
+        "level": "error",
+        "message": "a Gurmukhi word glued to a Latin one"
+      },
+      {
+        "pattern": "[\"„]|'(?!ਤੇ(?![਀-੿]))",
+        "level": "error",
+        "message": "quotes are U+201C ... U+201D; the apostrophe stays only in 'ਤੇ"
+      },
+      {
+        "pattern": "[’ʼ]ਤੇ",
+        "level": "error",
+        "message": "'ਤੇ takes the plain apostrophe U+0027, as the published packs"
+      },
+      {
+        "pattern": "(?<=[਀-੿])(?<!(?<![਀-੿])(?:ਕਿ|ਮੀ))\\.(?!\\.)",
+        "level": "error",
+        "message": "a sentence ends with the danda U+0964, not a full stop"
+      },
+      {
+        "pattern": "॥|[ऀ-ॣ०-ॿ]|[؀-ۿ]",
+        "level": "error",
+        "message": "Devanagari or Shahmukhi; the pack is Gurmukhi (the danda U+0964 alone is shared)"
+      },
+      {
+        "pattern": "(?<![਀-੿])(?:ਵਿਚ|ਨਹੀ|ਤੁਸੀ|ਇਕ)(?![਀-੿])",
+        "level": "error",
+        "message": "a lost addak or bindi: ਵਿੱਚ, ਨਹੀਂ, ਤੁਸੀਂ, ਇੱਕ"
+      },
+      {
+        "pattern": "(?<![਀-੿])(?:ਤੂੰ|ਤੇਰ[ਾੀੇ]|ਤੈਨੂੰ)(?![਀-੿])",
+        "level": "warn",
+        "message": "the familiar ਤੂੰ; the pack says ਤੁਸੀਂ (glossary 1)"
+      },
+      {
+        "pattern": "(?<![਀-੿'])ਤੇ(?![਀-੿])",
+        "level": "warn",
+        "message": "a bare ਤੇ: ਅਤੇ (and) or 'ਤੇ (on)"
+      },
+      {
+        "pattern": "ਫ(?!਼)(?:ੋਟੋ|ਾਈਲ|ੋਲਡਰ|ੋਨ|ੀਸ|ੀਚਰ|ੌਂਟ|ਿਲਟਰ|ਾਰਮੈਟ|ਾਲੋਅਰ)|(?:ਪ੍ਰੋ|ਟ੍ਰਾਂਸ|ਡਰਾ|ਡਿ|ਤੋਹ|ਮੁ|ਸਾ|ਹ|ਮਾ|ਸਿਰ|ਕਾ)ਫ(?!਼)",
+        "level": "warn",
+        "message": "ਫ without its nukta in a word the pack writes with ਫ਼ (glossary 9.5)"
+      },
+      {
+        "pattern": "ਵੇਖ|ਵਿਖਾ|ਉਹਨਾਂ|ਇਹਨਾਂ|(?<![਀-੿])ਉੱਤੇ(?![਀-੿])",
+        "level": "warn",
+        "message": "one spelling per pack: ਦੇਖ-, ਦਿਖਾ-, ਉਨ੍ਹਾਂ, ਇਨ੍ਹਾਂ, 'ਤੇ (glossary 9.5, 12.2)"
+      }
+    ]
+  },
+  "ckb": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View",
+      "Cocoon",
+      "Passkey",
+      "Spoiler",
+      "Mono",
+      "TB",
+      "PB",
+      "dApp",
+      "Walt"
+    ],
+    "invisible": " ​‌‍⁠﻿‎‏؜‪‫‬‭‮⁦⁧⁨⁩",
+    "forbidden": [
+      {
+        "pattern": "[٠-٩۰-۹]",
+        "level": "error",
+        "message": "Eastern Arabic digits; the pack uses 0-9"
+      },
+      {
+        "pattern": "[كيىةۀھہےؤأإ]",
+        "level": "error",
+        "message": "an Arabic, Persian or Urdu letter that this Sorani orthography does not use (kaf, yeh, alef maksura, teh marbuta, heh variants, hamza carriers)"
+      },
+      {
+        "pattern": "[ثذصضطظ]",
+        "level": "error",
+        "message": "an Arabic-only consonant (Sorani respells: s, z, t)"
+      },
+      {
+        "pattern": "[ﭐ-﷿ﹰ-ﻼ]",
+        "level": "error",
+        "message": "an Arabic presentation form"
+      },
+      {
+        "pattern": "ـ",
+        "level": "error",
+        "message": "tatweel"
+      },
+      {
+        "pattern": "[ً-ْ]",
+        "level": "error",
+        "message": "a vowel mark; Sorani writes its vowels as letters"
+      },
+      {
+        "pattern": "[ء-يٮ-ە][*_»)]*[;?]",
+        "level": "error",
+        "message": "punctuation after Kurdish text is ؛ ؟"
+      },
+      {
+        "pattern": "[ء-يٮ-ە][*_»)]*,",
+        "level": "warn",
+        "message": "a Latin comma after Kurdish text; the comma is ، (only *.SearchKeywords keep the Latin one: the code splits the list by it)",
+        "exceptKeys": "\\.SearchKeywords$"
+      },
+      {
+        "pattern": "[\"“”„‘’'][ء-يٮ-ە]|[ء-يٮ-ە][\"“”„‘’']",
+        "level": "error",
+        "message": "quotes are «...»"
+      },
+      {
+        "pattern": "(?:%(?:\\d+\\$)?[sd@]|(?<![A-Za-z])un\\d)(?:\\*\\*|__)?[ء-يٮ-ە]|[ء-يٮ-ە](?:\\*\\*|__)?(?:%(?:\\d+\\$)?[sd@]|un\\d(?![A-Za-z0-9]))",
+        "level": "error",
+        "message": "a suffix or a word glued to a placeholder"
+      },
+      {
+        "pattern": "[A-Za-z][ء-يٮ-ە]|[ء-يٮ-ە][A-Za-z]",
+        "level": "error",
+        "message": "Kurdish letters glued to a Latin word"
+      },
+      {
+        "pattern": "(?:%(?:\\d+\\$)?[sd@]|(?<![A-Za-z])un\\d|[A-Za-z])(?:\\*\\*|__|»)* (?:ی|ت|م|ە|یش|تان|مان|ەکە|ەکان|ێک|ەوە)(?![؀-ۿ])",
+        "level": "warn",
+        "message": "a clitic standing alone after a placeholder or a Latin word: rebuild the phrase (glossary 9.1); keep only with notes: placeholder (clitic)"
+      },
+      {
+        "pattern": "ه(?![؀-ۿ])",
+        "level": "warn",
+        "message": "Arabic heh (U+0647) at the end of a word; the vowel is U+06D5"
+      },
+      {
+        "pattern": "(?<![؀-ۿ])ر",
+        "level": "warn",
+        "message": "a word starting with plain reh; initial r is always U+0695"
+      },
+      {
+        "pattern": "(?<![؀-ۿ])[اەێۆ](?=[؀-ۿ])",
+        "level": "warn",
+        "message": "a word starting with a bare vowel letter; it needs the hamza seat U+0626"
+      },
+      {
+        "pattern": "(?<![؀-ۿ])(?:ئێوە|خۆتان)(?![؀-ۿ])|دەتانەوێت|لطفا|ئایا دڵنیایت",
+        "level": "warn",
+        "message": "register the glossary rules out (plural address, a Persian 'please', the question particle before 'are you sure')"
+      },
+      {
+        "pattern": "(?<![؀-ۿ])(?:ستۆری|دیاری|ڕاپرسی|پەیوەندی|زانیاری|تایبەتمەندی|داواکاری|گۆڕانکاری|ئیمۆجی|ئاگاداری|وردەکاری|تایبەتێتی|پاڵپشتی|ئەنۆنیمی)ە",
+        "level": "warn",
+        "message": "a word ending in the vowel ی takes a doubled ی before a vowel suffix: ستۆرییەکان, دیارییەکە, ئەم ستۆرییە (glossary 9.5)"
+      }
+    ]
+  },
+  "ja": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "[０-９Ａ-Ｚａ-ｚ]",
+        "level": "error",
+        "message": "full-width digits or Latin letters; the pack uses ASCII ones"
+      },
+      {
+        "pattern": "[｡-ﾟ]",
+        "level": "error",
+        "message": "half-width katakana"
+      },
+      {
+        "pattern": "[぀-ヿ一-鿿][,.?!:;](?![\\d.])",
+        "level": "warn",
+        "message": "ASCII punctuation after Japanese text",
+        "exceptKeys": "\\.SearchKeywords$"
+      },
+      {
+        "pattern": "[가-힯]",
+        "level": "error",
+        "message": "Hangul"
+      }
+    ]
+  },
+  "he": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "invisible": " ​‌‍⁠﻿‎‏",
+    "forbidden": [
+      {
+        "pattern": "[‪-‮⁦-⁩]",
+        "level": "error",
+        "message": "a bidi embedding or isolate: the browser orders the line itself"
+      },
+      {
+        "pattern": "[֑-ׇ]",
+        "level": "error",
+        "message": "niqqud or cantillation"
+      },
+      {
+        "pattern": "[؀-ۿ]",
+        "level": "error",
+        "message": "an Arabic letter"
+      }
+    ]
+  },
+  "ga": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "[àèìòùâêîôû]",
+        "level": "error",
+        "message": "a grave or a circumflex: Irish has only the fada"
+      },
+      {
+        "pattern": "\\b(?:the|and|your|you|with|please|message|messages|settings|user)\\b",
+        "level": "warn",
+        "message": "an English word",
+        "exceptKeys": "\\.SearchKeywords$"
+      }
+    ]
+  },
+  "ta": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "[௦-௲]",
+        "level": "error",
+        "message": "Tamil digits; the pack uses 0-9"
+      },
+      {
+        "pattern": "[ऀ-ॿఀ-෿]",
+        "level": "error",
+        "message": "a letter of another Indic script"
+      }
+    ]
+  },
+  "tr": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "\\b(?:the|and|your|you|with|please|message|messages|settings|this)\\b",
+        "level": "warn",
+        "message": "an English word",
+        "exceptKeys": "\\.SearchKeywords$"
+      },
+      {
+        "pattern": "[âîû]{2}|[ÂÎÛ]{2}|\\bi̇",
+        "level": "warn",
+        "message": "a decomposed dotted i"
+      }
+    ]
+  },
+  "id": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "\\b(?:the|and|your|you|with|please|message|messages|settings|this)\\b",
+        "level": "warn",
+        "message": "an English word",
+        "exceptKeys": "\\.SearchKeywords$"
+      }
+    ]
+  },
+  "de": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "\\b(?:the|and|your|you|with|please|message|messages|settings|this)\\b",
+        "level": "warn",
+        "message": "an English word",
+        "exceptKeys": "\\.SearchKeywords$"
+      }
+    ]
+  },
+  "hu": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "\\b(?:the|and|your|you|with|please|message|messages|settings|this)\\b",
+        "level": "warn",
+        "message": "an English word",
+        "exceptKeys": "\\.SearchKeywords$"
+      }
+    ]
+  },
+  "zh-hans": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "forbidden": [
+      {
+        "pattern": "[０-９Ａ-Ｚａ-ｚ]",
+        "level": "error",
+        "message": "full-width digits or Latin letters"
+      },
+      {
+        "pattern": "[぀-ヿ가-힯]",
+        "level": "error",
+        "message": "kana or Hangul"
+      },
+      {
+        "pattern": "[一-鿿][,?!:;](?![\\d.])",
+        "level": "warn",
+        "message": "ASCII punctuation after Chinese text",
+        "exceptKeys": "\\.SearchKeywords$"
+      },
+      {
+        "pattern": "[們這個來時為說對會過還沒開關電話戶號貼圖頻發錄檔]",
+        "level": "error",
+        "message": "a traditional character"
+      }
+    ]
+  },
+  "ar": {
+    "latin": [
+      "Mini Apps",
+      "Mini App",
+      "TON Connect",
+      "SpamBot",
+      "Instant View"
+    ],
+    "invisible": " ​‌‍⁠﻿‎‏",
+    "forbidden": [
+      {
+        "pattern": "[‪-‮⁦-⁩]",
+        "level": "error",
+        "message": "a bidi embedding or isolate: the browser orders the line itself"
+      },
+      {
+        "pattern": "[٠-٩۰-۹]",
+        "level": "warn",
+        "message": "Eastern Arabic digits; the pack uses 0-9"
+      },
+      {
+        "pattern": "[ىي]?[یکپچژگ]",
+        "level": "error",
+        "message": "a Persian or Urdu letter"
+      },
+      {
+        "pattern": "[ء-ي][*_»)]*[;?]",
+        "level": "error",
+        "message": "punctuation after Arabic text is ؛ ؟"
+      },
+      {
+        "pattern": "[ء-ي][*_»)]*,",
+        "level": "warn",
+        "message": "a Latin comma after Arabic text",
+        "exceptKeys": "\\.SearchKeywords$"
+      }
+    ],
+    "countInWord": [
+      "one",
+      "two"
+    ]
+  }
+}

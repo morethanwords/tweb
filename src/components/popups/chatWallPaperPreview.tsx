@@ -21,6 +21,8 @@ import throttle from '@helpers/schedulers/throttle';
 import classNames from '@helpers/string/classNames';
 import noop from '@helpers/noop';
 import {GrowHeightReveal} from '@helpers/solid/animations';
+import {useObserveResize} from '@hooks/useObserveResize';
+import type {ScrollableContextValue} from '@components/scrollable2';
 import {useFullPeer} from '@stores/fullPeers';
 import {useAppConfig} from '@stores/appState';
 import I18n, {i18n} from '@lib/langPack';
@@ -118,6 +120,10 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
       managers.appPeersManager.getStarsAmount(peerId).catch((): number => 0);
   });
   const [isNight, setIsNight] = createSignal(themeController.isNight());
+  const [section, setSection] = createSignal<HTMLElement>();
+  let scrollable: ScrollableContextValue | undefined;
+  // the dimming comes and goes with the night, and the line over the button with what no longer fits
+  useObserveResize(() => section()!, () => scrollable?.onSizeChange());
   const [blur, setBlur] = createSignal(!!settings.pFlags.blur);
   const [drawnBlur, setDrawnBlur] = createSignal(blur());
   const [dimming, setDimming] = createSignal(settings.intensity ?? DEFAULT_DIMMING);
@@ -238,7 +244,7 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
         />
       </PopupElement.Header>
       <PopupElement.Body>
-        <PopupElement.Scrollable>
+        <PopupElement.Scrollable contextRef={(ref) => scrollable = ref}>
           <FakeBubbles class={styles.preview} contentClass={styles.messages} theme={theme()} wallPaper={drawn()}>
             <Show when={!starsAmount.loading}>
               <div class={classNames(serviceStyles.text, styles.service)}>
@@ -251,7 +257,7 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
             <BubbleLayout text={I18n.format('BackgroundPreviewLooksGood', true)} tail out group="single" />
           </FakeBubbles>
           <Show when={isImage}>
-            <Section noShadow noMarginBottom>
+            <Section ref={setSection} noShadow noMarginBottom>
               <Row>
                 <Row.CheckboxFieldToggle>
                   <CheckboxFieldTsx

@@ -21,7 +21,8 @@ import {
   userFullWithRating
 } from '../fixtures';
 
-async function openAiEditorStory(ctx: PopupStoryContext, savedSendStyle?: AiSendStyle) {
+// * the editor keeps what it composed of a text for the page's life: a story that is to fail asks with a text of its own
+export async function openAiEditorStory(ctx: PopupStoryContext, savedSendStyle?: AiSendStyle, text = 'a draft the editor will rewrite') {
   const [{openAiEditorPopup}, {default: HotReloadGuard}] = await Promise.all([
     import('@components/popups/aiEditorPopup'),
     import('@lib/solidjs/hotReloadGuardProvider')
@@ -29,7 +30,7 @@ async function openAiEditorStory(ctx: PopupStoryContext, savedSendStyle?: AiSend
 
   openAiEditorPopup({
     peerId: ctx.peer('private'),
-    text: {_: 'textWithEntities', text: 'a draft the editor will rewrite', entities: []},
+    text: {_: 'textWithEntities', text, entities: []},
     onApply: noop,
     onSend: () => true,
     savedSendStyle,
@@ -105,23 +106,23 @@ export function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
   };
 }
 
-async function loadSandboxFile(url: string, name: string, type: string) {
+export async function loadSandboxFile(url: string, name: string, type: string) {
   const response = await fetch(url);
   if(!response.ok) throw new Error('Sandbox media fixture could not be loaded');
   return new File([await response.blob()], name, {type});
 }
 
-async function openSendingAttach(ctx: PopupStoryContext, files: File[], type: 'media' | 'document') {
+export async function openSendingAttach(ctx: PopupStoryContext, files: File[], type: 'media' | 'document') {
   const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
   showNewMediaPopup(makeSendingChat(ctx.chat()), files, type);
 }
 
-async function loadSandboxPhoto(name: string) {
+export async function loadSandboxPhoto(name: string) {
   const {CHAT_INPUT_EDITOR_TEST_MEDIA_URL} = await import('@components/chat/inputEditor/testData');
   return loadSandboxFile(CHAT_INPUT_EDITOR_TEST_MEDIA_URL, name, 'image/jpeg');
 }
 
-async function loadSandboxAnimation() {
+export async function loadSandboxAnimation() {
   const {WEBP_PICTURE_URLS} = await import('@/tests/fixtures/webpPictures');
   return loadSandboxFile(WEBP_PICTURE_URLS.animation, 'sandbox-animation.webp', 'image/webp');
 }

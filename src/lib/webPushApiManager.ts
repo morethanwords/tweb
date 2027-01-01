@@ -152,7 +152,9 @@ export class WebPushApiManager extends EventListenerBase<{
   }
 
   public isAliveNotify = async() => {
-    if(!this.isAvailable || singleInstance.deactivatedReason) {
+    // * the service worker keeps what a ping hands it (the strings, the address) for the notifications after this tab:
+    // * a page of ?langMarks=1 has marked strings and a pack of its own
+    if(!this.isAvailable || singleInstance.deactivatedReason || Modes.langMarks) {
       return;
     }
 

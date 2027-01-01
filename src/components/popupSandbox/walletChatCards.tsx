@@ -21,7 +21,7 @@ export function mountWalletChatCards(options: {
   peerId: PeerId,
   selfId: PeerId,
   address: string,
-  scene?: 'arrival' | 'flight'
+  scene?: 'arrival' | 'flight' | 'anonymous'
 }) {
   const {peerId, selfId, address, scene} = options;
   const now = Math.floor(Date.now() / 1000);
@@ -64,7 +64,9 @@ export function mountWalletChatCards(options: {
     failing
   ];
   const flying = {...make(true, transfer('12500000000', {transaction_id: ''}), {is_outgoing: true}, true), random_id: FLIGHT_RANDOM_ID};
-  const [messages, setMessages] = createSignal(scene ? (scene === 'flight' ? [flying] : []) : all);
+  const [messages, setMessages] = createSignal(scene === 'anonymous' ?
+    [make(false, transfer('5000000000', {transaction_id: 'sandbox:anon'}))] :
+    scene ? (scene === 'flight' ? [flying] : []) : all);
 
   const container = document.createElement('div');
   container.className = styles.WalletChatCards;

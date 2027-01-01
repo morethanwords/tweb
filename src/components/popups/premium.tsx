@@ -30,7 +30,9 @@ export type ShowPremiumPopupOptions = {
   stack?: ChatSetPeerOptions['stack'],
   emojiStatusId?: DocId,
   ref?: string,
-  business?: boolean
+  business?: boolean,
+  // * the popup sandbox's stories of an account without Premium, shown over one with it
+  isPremiumActive?: boolean
 };
 
 const prepareArguments = async<T, >(managers: AppManagers, obj: {
@@ -165,7 +167,7 @@ export default function showPremiumPopup(options: ShowPremiumPopupOptions = {}):
         managers,
         middleware,
         listenerSetter,
-        isPremiumActive: rootScope.premium,
+        isPremiumActive: options.isPremiumActive ?? rootScope.premium,
         gift: options.gift,
         peerId: options.peerId || options.stack?.peerId,
         emojiStatusId: options.emojiStatusId,

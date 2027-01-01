@@ -6,6 +6,17 @@ import setSandboxPremium from '@components/popupSandbox/premium';
 import {defineStories, type PopupStory} from '../registry';
 import {NOW, botUser} from '../fixtures';
 import type {PopupStoryContext} from '@components/popupSandbox/context';
+import {clickInPopup, popupOpenedBy} from '../waitForElement';
+
+export async function openMultiForward(ctx: PopupStoryContext, current: () => boolean) {
+  const {default: showForwardPopup} = await import('@components/popups/forward');
+  if(!current()) return;
+  const picker = await popupOpenedBy(() => showForwardPopup({[ctx.peer('private')]: [ctx.mid('private')]}), '.popup-forward.active');
+  if(!picker || !current()) return;
+  await clickInPopup(picker, '.popup-forward-multiselect', current);
+  if(current() && picker.isConnected && picker.querySelector('.selector:not(.selector-multiselect-hidden)') &&
+    !picker.querySelector('.popup-forward-multiselect')) return picker;
+}
 
 
 const reportOptions = {
@@ -22,7 +33,7 @@ const qrBackdrop = (backdrop_id: number, name: string, center_color: number, edg
   {_: 'shareThemeBackdropOption', backdrop_id, name, center_color, edge_color, pattern_color, text_color}
 );
 
-const QR_BACKDROPS = [
+export const QR_BACKDROPS = [
   qrBackdrop(1, 'Black', 0x363738, 0x0E0F0F, 0x000000, 0x8C8F91),
   qrBackdrop(2, 'Emerald', 0x4BCB97, 0x137F5D, 0x0A5A40, 0x127A58),
   qrBackdrop(3, 'Pink', 0xFF8FB3, 0xE0507C, 0xB22F5B, 0xC2305E),
@@ -37,27 +48,37 @@ const QR_BACKDROPS = [
   qrBackdrop(12, 'Sand', 0xE8CFA3, 0xB89560, 0x8A6A38, 0x7A5A2C)
 ];
 
-const QR_PROFILE_ANSWERS = {
+export const QR_PROFILE_ANSWERS = {
   getCachedShareTheme: () => ({_: 'shareThemeDefault'}),
   getShareThemeBackdrops: () => QR_BACKDROPS,
   getProfileByPeerId: (): undefined => undefined,
   setShareTheme: () => true
 };
 
-const QR_EMOJI_ANSWERS = {
+export const QR_FEE_PRIVACY = {
+  getGlobalPrivacySettings: () => ({_: 'globalPrivacySettings', noncontact_peers_paid_stars: 250}),
+  getPrivacy: (): [] => []
+};
+
+export const QR_EMOJI_ANSWERS = {
   appStickersManager: {getStickerSet: (): {documents: any[]} => ({documents: []})},
   appEmojiManager: {getCustomEmojis: () => ({_: 'messages.allStickers', hash: 0, sets: [] as any[]}), getCachedCustomEmojiDocuments: (): any[] => []}
 };
 
-const openOwnQrCode = async(ctx: PopupStoryContext) => {
+export const openOwnQrCode = async(ctx: PopupStoryContext) => {
   const {default: showMyQrCodePopup} = await import('@components/popups/myQrCode');
   await showMyQrCodePopup(ctx.peer('self'));
 };
 
-async function openStoriesStealthMode(premium?: boolean) {
+async function openStoriesStealthMode() {
   const {default: showStoriesStealthModePopup} = await import('@components/popups/storiesStealthMode');
-  await showStoriesStealthModePopup({onClose: premium ? setSandboxPremium(true) : undefined});
+  await showStoriesStealthModePopup();
 }
+
+export const openStoriesStealthModeWithPremium: PopupStory['open'] = (_ctx, onClose) => {
+  onClose!(setSandboxPremium(true));
+  return openStoriesStealthMode();
+};
 
 const botUsernameManagers = () => ({
   apiManager: {getAppConfig: () => ({bot_allowed_suffixes: ['agent', 'ai', 'app', 'game'], bot_additional_usernames_limit: 2})},
@@ -262,10 +283,7 @@ defineStories('Chat & moderation', [
     managers: {
       appProfileManager: QR_PROFILE_ANSWERS,
       ...QR_EMOJI_ANSWERS,
-      appPrivacyManager: {
-        getGlobalPrivacySettings: () => ({_: 'globalPrivacySettings', noncontact_peers_paid_stars: 250}),
-        getPrivacy: () => []
-      },
+      appPrivacyManager: QR_FEE_PRIVACY,
       appUsersManager: {
         getKeptNoPaidMessagesToken: () => null,
         setKeptNoPaidMessagesTokenPermanent: () => undefined,
@@ -449,17 +467,18 @@ defineStories('Chat & moderation', [
     managers: {
       appStoriesManager: {getStealthMode: () => ({_: 'storiesStealthMode', pFlags: {}})}
     },
-    open: () => openStoriesStealthMode()
+    open: openStoriesStealthMode
   },
   {
     id: 'storiesStealthMode/cooldown',
+    fixtureOnly: true, // forces Premium state
     title: 'Stories stealth mode — used, available again in an hour',
     managers: {
       appStoriesManager: {
         getStealthMode: () => ({_: 'storiesStealthMode', pFlags: {}, cooldown_until_date: tsNow(true) + 3600})
       }
     },
-    open: () => openStoriesStealthMode(true)
+    open: openStoriesStealthModeWithPremium
   }
 ]);
 

@@ -1,0 +1,10 @@
+{
+ "type": "object", "additionalProperties": false, "required": ["checked", "notes"],
+ "properties": {
+  "checked": {"type": "integer"},
+  "notes": {"type": "array", "items": {
+   "type": "object", "additionalProperties": false, "required": ["key", "note"],
+   "properties": {"key": {"type": "string"}, "note": {"type": "string"}}
+  }}
+ }
+}

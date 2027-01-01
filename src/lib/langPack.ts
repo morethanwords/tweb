@@ -23,6 +23,7 @@ import Icon from '@components/icon';
 import currencyStarIcon from '@components/currencyStarIcon';
 import whenIdle from '@helpers/schedulers/whenIdle';
 import {getAppWindow} from '@helpers/appWindow';
+import {isUnmarkedKey, markParts, markString} from '@lib/langMarks/codec';
 
 export const langPack: {[actionType: string]: LangPackKey} = {
   'messageActionChatCreate': 'ActionCreateGroup',
@@ -89,6 +90,7 @@ export type FormatterArguments = FormatterArgument[];
 export const UNSUPPORTED_LANG_PACK_KEY: LangPackKey = IS_MOBILE ? 'Message.Unsupported.Mobile' : 'Message.Unsupported.Desktop';
 // a branch's strings are not on the server yet
 const IS_UNRELEASED = IS_BETA || IS_PREVIEW;
+const LANG_MARKS = (import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) && Modes.langMarks;
 
 export type LocalLangPackString = LangPackString & {local?: true};
 
@@ -207,11 +209,34 @@ namespace I18n {
     if(langCode) root.lang = langCode;
   }
 
-  function setLangCode(langCode: string) {
+  // * also what applies a pack of the page's own (@lib/langMarks), which no storage or server knows of
+  export function setLangCode(langCode: string) {
     lastRequestedLangCode = langCode;
     lastRequestedNormalizedLangCode = langCode.split('-')[0];
     intlLocale = resolveIntlLocale(lastRequestedNormalizedLangCode);
     setLangCodeNormalized(lastRequestedNormalizedLangCode.split('-')[0] as any);
+  }
+
+  // * a pack of the page's own (@lib/langMarks), handed to it before it started: it is shown in place of the kept one and
+  // * of any other asked for, and it stays the page's — never kept (saveLangPack), never told to the other tabs and the
+  // * workers (`language_change`), never updated from the server: the stored pack is not it
+  let langMarksPack: Promise<LangPackDifference | undefined>;
+  export function setLangMarksPack(pack: typeof langMarksPack) {
+    langMarksPack = pack;
+  }
+
+  export function applyPagePack(pack: LangPackDifference) {
+    setLangCode(pack.lang_code);
+    applyLangPack(pack, true);
+  }
+
+  function orPagePack(other: () => Promise<LangPackDifference>) {
+    if(!(LANG_MARKS && langMarksPack)) return other();
+    return langMarksPack.then((pagePack) => {
+      if(!pagePack) return other();
+      applyPagePack(pagePack);
+      return pagePack;
+    });
   }
 
   export function getCacheLangPack(dontLoadLocal: true): Promise<LangPackDifference | undefined>;
@@ -236,6 +261,10 @@ namespace I18n {
   }
 
   export function getCacheLangPackAndApply() {
+    return orPagePack(getStoredLangPackAndApply);
+  }
+
+  function getStoredLangPackAndApply() {
     return cacheLangPackPromise ||= getCacheLangPack(true).then(async(langPack) => {
       if(!langPack) {
         langPack = await loadLocalLangPack();
@@ -338,6 +367,10 @@ namespace I18n {
   }
 
   export function getLangPackAndApply(langCode: string, web?: boolean, ignoreCache?: boolean) {
+    return orPagePack(() => getLangPackFromServerAndApply(langCode, web, ignoreCache));
+  }
+
+  function getLangPackFromServerAndApply(langCode: string, web?: boolean, ignoreCache?: boolean) {
     setLangCode(langCode);
     return loadLangPack(langCode, web, ignoreCache).catch((err) => {
       // * roll back to the language shown, so date formatters aren't built from a language that was never applied - not
@@ -380,7 +413,7 @@ namespace I18n {
     }
   })();
 
-  export function applyLangPack(langPack: LangPackDifference) {
+  export function applyLangPack(langPack: LangPackDifference, pageOnly?: boolean) {
     const currentLangCode = lastRequestedLangCode;
     if(langPack.lang_code !== currentLangCode) {
       return;
@@ -437,7 +470,8 @@ namespace I18n {
     applyDirection(currentLangCode, rtl);
 
     if(lastAppliedLangCode !== currentLangCode) {
-      if(lastAppliedLangCode && rootScope.myId) {
+      // * the worker's language, which a page-only pack leaves as it is
+      if(lastAppliedLangCode && rootScope.myId && !pageOnly) {
         rootScope.managers.appReactionsManager.resetAvailableReactions();
         rootScope.managers.appUsersManager.indexMyself();
         rootScope.managers.dialogsStorage.indexMyDialog();
@@ -445,7 +479,7 @@ namespace I18n {
 
       lastAppliedLangCode = currentLangCode;
       cachedDateTimeFormats.clear();
-      rootScope.dispatchEvent('language_change', currentLangCode);
+      if(!pageOnly) rootScope.dispatchEvent('language_change', currentLangCode);
     }
 
     updateElements();
@@ -724,12 +758,15 @@ namespace I18n {
     args?: FormatterArguments
   ): T extends true ? string : ReturnType<typeof superFormatter> {
     const str = strings.get(key);
-    let input: string;
+    let input: string, form: string | undefined;
     if(str) {
       if(str._ === 'langPackStringPluralized' && args?.length) {
         const s = selectPlural(args[0] as number | string);
         // @ts-ignore
-        input = str[s + '_value'] || str['other_value'];
+        input = str[s + '_value'];
+        form = input ? s : 'other';
+        // @ts-ignore
+        input ||= str['other_value'];
       } else if(str._ === 'langPackString') {
         input = str.value;
       } else {
@@ -741,9 +778,11 @@ namespace I18n {
 
     const result = superFormatter(input, args, undefined, plain);
     if(plain) {
-      return result.map((item) => item instanceof HTMLBRElement ? '\n' : (item instanceof Node ? item.textContent : item)).join('') as any;
+      const text = result.map((item) => item instanceof HTMLBRElement ? '\n' : (item instanceof Node ? item.textContent : item)).join('');
+      return (LANG_MARKS && !isUnmarkedKey(input) ? markString(key, form, text) : text) as any;
     } else {
-      return result as any;
+      // * drawn, even an address: what is drawn as text is no link's address
+      return (LANG_MARKS ? markParts(key, form, result) : result) as any;
     }
   }
 
@@ -1160,6 +1199,10 @@ rootScope.addEventListener('langpack_update_too_long', handleUpdateLangPackTooLo
 rootScope.addEventListener('state_cleared', handleStateCleared);
 
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.I18n = I18n);
+
+if((import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) && LANG_MARKS) {
+  I18n.setLangMarksPack(import('@lib/langMarks/install').then(({default: install}) => install(I18n)));
+}
 
 // An edit of the strings or the dev-server version bump (watch-lang.js) would reload every open page. Stays out of the workers: they have no HMR client
 if(import.meta.hot) {

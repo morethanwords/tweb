@@ -976,7 +976,7 @@ const BUILTINS = new Set(['Map', 'Set', 'WeakMap', 'WeakSet', 'WeakRef', 'Array'
 const STATE_CALLS = new Set(['createRoot', 'createSignal', 'createStore', 'createMutable', 'createReaction', 'createContext', 'createComponentContext', 'setInterval']);
 const LISTEN_CALLS = new Set(['addEventListener', 'addMultipleEventsListeners', 'setInterval', 'bindActiveWindowListener', 'onAppWindowChange', 'onBeforeAppWindowChange']);
 // Called at the top level, any other function of another module may listen to something, and would once more each time this one runs
-const REPEATABLE_CALLS = new Set(['hotListen', 'hotEffect', 'hotHostsBy', 'keepMe', 'registerHotReloadGuard', 'defineStories', 'setWorkerProxy', 'preloadTrackingMonkey']);
+const REPEATABLE_CALLS = new Set(['hotListen', 'hotEffect', 'hotHostsBy', 'keepMe', 'registerHotReloadGuard', 'defineStories', 'defineScreenshotStories', 'setWorkerProxy', 'preloadTrackingMonkey']);
 
 /** Whether a statement of the module sets something up each time it runs: a top-level construct of a class, a Solid root, signal or store, a custom element, a listener. A declaration's value is kept, a `define` behind `if(!customElements.get(name))` runs once */
 export function setsUpAtTopLevel(ast, source) {

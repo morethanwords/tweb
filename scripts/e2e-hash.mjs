@@ -29,7 +29,9 @@ export function namedE2eModules(rootDir) {
   const named = new Set();
   const dir = path.resolve(rootDir, 'e2e');
   if(!fs.existsSync(dir)) return [];
-  for(const file of fs.readdirSync(dir).filter((name) => name.endsWith('.ts'))) {
+  const shots = path.join(dir, 'langShots');
+  const files = [...fs.readdirSync(dir), ...(fs.existsSync(shots) ? fs.readdirSync(shots).map((name) => `langShots/${name}`) : [])];
+  for(const file of files.filter((name) => name.endsWith('.ts'))) {
     const source = fs.readFileSync(path.join(dir, file), 'utf8');
     for(const [, modulePath] of source.matchAll(E2E_IMPORT_RE)) named.add(modulePath);
   }

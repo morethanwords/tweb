@@ -22,18 +22,19 @@ import Modes from '@config/modes';
 
 const cnPopup = (className = '') => `rtmp-record-popup${className}`;
 
-export function showRtmpRecordPopup() {
+function recordCurrentCall(params: CallRecordParams) {
+  const {currentCall} = rtmpCallsController;
+  return currentCall?.managers.appGroupCallsManager.startRecording(currentCall.inputCall, params);
+}
+
+// * `record`: the popup sandbox's stories pass one that records nothing
+export function showRtmpRecordPopup(record: (params: CallRecordParams) => Promise<unknown> | undefined = recordCurrentCall) {
   const [show, setShow] = createSignal(true);
 
   const onSubmit = (params: CallRecordParams) => {
     if(!show()) return;
     setShow(false);
-    const {currentCall} = rtmpCallsController;
-    if(!currentCall) return;
-    currentCall.managers.appGroupCallsManager.startRecording(
-      currentCall.inputCall,
-      params
-    ).catch(() => {
+    record(params)?.catch(() => {
       toastNew({
         langPackKey: 'Rtmp.RecordPopup.Failed'
       });
@@ -96,7 +97,7 @@ const RtmpRecordPopupContent = (props: RtmpRecordPopupContentProps) => {
           class={cnPopup('-config-name')}
           value={name()}
           onRawInput={setName}
-          labelText={i18n('Rtmp.RecordPopup.RecordingTitle').innerText}
+          label="Rtmp.RecordPopup.RecordingTitle"
           maxLength={TITLE_MAX_LENGTH}
         />
 

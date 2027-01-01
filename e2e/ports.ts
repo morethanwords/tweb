@@ -8,9 +8,9 @@ import {resolve} from 'path';
  * cloudflared's metrics (20241-20245) and the system's ephemeral ports (32768 on).
  */
 const FIRST = 21_000;
-const BLOCKS = 1_300;
-const SLOTS = 9;
-const SERVERS = ['default', 'editor', 'popups', 'popupsModules', 'focus', 'a11y', 'widgetCanary', 'workers', 'sim'] as const;
+const BLOCKS = 1_170;
+const SLOTS = 10;
+const SERVERS = ['default', 'editor', 'popups', 'popupsModules', 'focus', 'a11y', 'widgetCanary', 'workers', 'sim', 'langshots'] as const;
 
 const checkout = realpathSync(resolve(__dirname, '..'));
 const block = parseInt(createHash('sha1').update(checkout).digest('hex').slice(0, 8), 16) % BLOCKS;

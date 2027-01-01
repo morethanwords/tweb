@@ -12,12 +12,14 @@ import type {TonConnectConnectPhase} from '@components/wallet/tonConnect/connect
 import type {LangPackKey} from '@lib/langPack';
 import {createSignal} from 'solid-js';
 import pause from '@helpers/schedulers/pause';
+import {waitForMenu} from '../waitForElement';
 import {formatTonAddress} from '@lib/wallet/tonAddress';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import bytesFromHex from '@helpers/bytes/bytesFromHex';
 
 const INFO: TonConnectManifestInfo = {name: 'Fragment', domain: 'fragment.com', url: 'https://fragment.com'};
-const CONTRACT = formatTonAddress({workchain: 0, hash: new Uint8Array(32).fill(0x5a), bounceable: true});
+const UNNAMED_INFO: TonConnectManifestInfo = {...INFO, name: ''};
+export const CONTRACT = formatTonAddress({workchain: 0, hash: new Uint8Array(32).fill(0x5a), bounceable: true});
 
 function withTonConnect(base: ReturnType<ReturnType<typeof walletSandboxManagers>>) {
   return {
@@ -30,7 +32,7 @@ function withTonConnect(base: ReturnType<ReturnType<typeof walletSandboxManagers
   };
 }
 
-async function showConnect(phase: TonConnectConnectPhase, notice?: LangPackKey) {
+export async function showConnect(phase: TonConnectConnectPhase, notice?: LangPackKey) {
   const [{default: showTonConnectConnectPopup}, {default: rootScope}] = await Promise.all([
     import('@components/wallet/tonConnect/connectPopup'),
     import('@lib/rootScope')
@@ -56,7 +58,7 @@ async function parseRequest(method: string, payload: object) {
   });
 }
 
-function preview(options: {traceSucceeded?: boolean} = {}): SendPreview {
+function preview(options: {traceSucceeded?: boolean, everyKind?: boolean} = {}): SendPreview {
   const action = (kind: string, details: object, succeeded = true): SendPreview['emulation']['actions'][number] => ({
     actionId: 'AAAA' as any,
     kind,
@@ -78,19 +80,24 @@ function preview(options: {traceSucceeded?: boolean} = {}): SendPreview {
       actions: [
         action('ton_transfer', {source: walletSandboxAddress, destination: walletSandboxOtherAddress, value: '1500000000', comment: 'Order #1042'}),
         action('call_contract', {source: walletSandboxAddress, destination: CONTRACT}, options.traceSucceeded ?? true),
-        action('ton_transfer', {source: CONTRACT, destination: walletSandboxAddress, value: '48210000'})
+        action('ton_transfer', {source: CONTRACT, destination: walletSandboxAddress, value: '48210000'}),
+        ...(options.everyKind ? [
+          action('contract_deploy', {source: walletSandboxAddress, destination: CONTRACT}),
+          action('excess', {source: CONTRACT, destination: walletSandboxAddress}),
+          action('nft_mint', {source: CONTRACT, destination: walletSandboxAddress})
+        ] : [])
       ],
       transactions: [],
       traceSucceeded: options.traceSucceeded ?? true,
-      isIncomplete: false
+      isIncomplete: !!options.everyKind
     }
   };
 }
 
-async function showTransfer(previewPromise: Promise<SendPreview>, messages: object[] = [
+export async function showTransfer(previewPromise: Promise<SendPreview>, messages: object[] = [
   {address: walletSandboxOtherAddress, amount: '1500000000', payload: 'te6cckEBAQEADAAAFAAAAABIZWxsbyGVgYQo'},
   {address: CONTRACT, amount: '50000000'}
-]) {
+], info = INFO) {
   const {default: showTonConnectRequestPopup} = await import('@components/wallet/tonConnect/requestPopup');
   const request = await parseRequest('sendTransaction', {
     valid_until: Math.floor(Date.now() / 1000) + 300,
@@ -98,7 +105,7 @@ async function showTransfer(previewPromise: Promise<SendPreview>, messages: obje
   });
   if(request.kind !== 'sendTransaction') return;
   showTonConnectRequestPopup({
-    info: INFO,
+    info,
     request,
     walletAddress: walletSandboxAddress,
     preview: previewPromise,
@@ -107,12 +114,12 @@ async function showTransfer(previewPromise: Promise<SendPreview>, messages: obje
   });
 }
 
-async function showSign(payload: object) {
+async function showSign(payload: object, info = INFO) {
   const {default: showTonConnectRequestPopup} = await import('@components/wallet/tonConnect/requestPopup');
   const request = await parseRequest('signData', payload);
   if(request.kind !== 'signData') return;
   showTonConnectRequestPopup({
-    info: INFO,
+    info,
     request,
     walletAddress: walletSandboxAddress,
     onConfirm: () => pause(1500),
@@ -269,6 +276,39 @@ defineStories('Wallet', [
     open: () => showTransfer(Promise.resolve(preview({traceSucceeded: false})))
   },
   {
+    id: 'wallet/tonConnect/transferEveryKind',
+    fixtureOnly: true,
+    title: 'Wallet: an app requests a transfer that deploys, refunds and does what the wallet cannot name',
+    managers: (ctx: PopupStoryContext) => withTonConnect(walletSandboxManagers()(ctx)),
+    open: () => showTransfer(Promise.resolve(preview({everyKind: true})))
+  },
+  {
+    id: 'wallet/tonConnect/transferPreviewFailed',
+    fixtureOnly: true,
+    title: 'Wallet: an app requests a transfer the wallet could not emulate',
+    managers: (ctx: PopupStoryContext) => withTonConnect(walletSandboxManagers()(ctx)),
+    open: () => {
+      const failed = Promise.reject(new Error('sandbox-emulation-failed'));
+      // handled by the popup only once the request is parsed
+      failed.catch(() => {});
+      return showTransfer(failed);
+    }
+  },
+  {
+    id: 'wallet/tonConnect/transferUnnamed',
+    fixtureOnly: true,
+    title: 'Wallet: an app with no name requests a transfer',
+    managers: (ctx: PopupStoryContext) => withTonConnect(walletSandboxManagers()(ctx)),
+    open: () => showTransfer(Promise.resolve(preview()), undefined, UNNAMED_INFO)
+  },
+  {
+    id: 'wallet/tonConnect/signUnnamed',
+    fixtureOnly: true,
+    title: 'Wallet: an app with no name asks to sign text',
+    managers: (ctx: PopupStoryContext) => withTonConnect(walletSandboxManagers()(ctx)),
+    open: () => showSign({type: 'text', text: SIGN_TEXT}, UNNAMED_INFO)
+  },
+  {
     id: 'wallet/tonConnect/signText',
     fixtureOnly: true,
     title: 'Wallet: an app asks to sign text',
@@ -360,6 +400,7 @@ defineStories('Wallet', [
       await showWalletPopup();
       await pause(1500);
       document.querySelector<HTMLElement>('.popup.active .popup-header .btn-menu-toggle')?.click();
+      await waitForMenu();
     }
   },
   {

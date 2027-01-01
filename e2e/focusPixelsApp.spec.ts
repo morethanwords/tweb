@@ -2,6 +2,7 @@ import {expect, test} from '@playwright/test';
 import {createSweepRecorder} from './focusPixels.helpers';
 import {clickVisible} from './accessibility.helpers';
 import {tabOntoChatListSearch} from './chatList.helpers';
+import {waitForTestDc} from './testDc.helpers';
 
 /*
  * Needs an authorized preview of an account on the test servers (AGENTS.md, under test:focus:app) and skips without
@@ -30,20 +31,8 @@ test.describe('keyboard focus is visible across the signed-in client', () => {
     // The shared worker is the one thing a preview pane cannot load.
     const reset = async() => {
       await page.goto('/?noSharedWorker=1&a11y=1');
-      // A preview still building its bundle for a remote page answers with a page that reloads itself: wait for the app's own document (its icons' definitions).
-      await page.waitForSelector('#svg-defs', {state: 'attached', timeout: 180_000});
-      await page.waitForLoadState('load');
-      // The test servers or nothing, every page anew: the badge is put in as the document loads.
-      if(!(await page.locator('.test-dc-badge').count())) {
-        throw new Error(
-          'focusPixelsApp refuses to run: ' + page.url() + ' is not on the test servers (no "Test DC" badge). ' +
-          'It opens every Settings screen and presses their rows, Privacy included, which would rewrite a real ' +
-          'account\'s settings. Point PLAYWRIGHT_BASE_URL at a preview of a test-DC account: AGENTS.md, under ' +
-          'test:focus:app, shows how to start one.'
-        );
-      }
-      await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0,
-        null, {timeout: 180_000});
+      await waitForTestDc(page, 'focusPixelsApp',
+        'It opens every Settings screen and presses their rows, Privacy included, which would rewrite a real account\'s settings. ');
       await page.waitForTimeout(2500);
     };
     await reset();

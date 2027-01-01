@@ -24,6 +24,8 @@ export function createE2eViteServer(port: number) {
 // Lottie commit timing depends on the real SharedWorker and transferred OffscreenCanvas, so run against the app in a browser.
 export default defineConfig({
   testDir: './e2e',
+  // * run by hand through configs of their own: the signed-in ones write to the account they are pointed at
+  testIgnore: '**/langShots/**',
   fullyParallel: false,
   workers: playwrightWorkers(1), // one sticker on screen at a time keeps the screenshot detector unambiguous
   globalSetup: path.join(__dirname, 'scripts/testQueue.ts'),

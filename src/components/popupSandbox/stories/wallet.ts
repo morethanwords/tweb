@@ -1,4 +1,4 @@
-import {defineStories} from '../registry';
+import {defineStories, PopupStory} from '../registry';
 import {
   walletSandboxAddress,
   walletSandboxGiftBySlug,
@@ -15,7 +15,7 @@ import {
 } from '../fixtures';
 import pause from '@helpers/schedulers/pause';
 import type {PopupStoryContext} from '../context';
-import waitForElement, {clickWhenShown} from '../waitForElement';
+import waitForElement, {clickWhenShown, openMenuWhenShown} from '../waitForElement';
 import type {Message, WalletTransaction} from '@layer';
 import type {WalletPendingTransfer} from '@components/wallet/store';
 import type {WalletTransactionLive} from '@components/wallet/transactionPopup';
@@ -27,7 +27,7 @@ import Modes from '@config/modes';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
-function overlay<T extends object>(target: T, values: Partial<T>) {
+export function overlay<T extends object>(target: T, values: Partial<T>) {
   const previous = Object.keys(values).map((key) => [key, Object.getOwnPropertyDescriptor(target, key)] as const);
   Object.assign(target, values);
   return () => previous.forEach(([key, descriptor]) => {
@@ -36,7 +36,7 @@ function overlay<T extends object>(target: T, values: Partial<T>) {
   });
 }
 
-async function openSignableSend(options: ShowWalletPopupOptions) {
+export async function openSignableSend(options: ShowWalletPopupOptions) {
   const [{default: showWalletPopup}, {default: WalletSession}] = await Promise.all([
     import('@components/wallet'),
     import('@lib/wallet/walletSession')
@@ -116,12 +116,12 @@ async function openWalletSendToUser(ctx: PopupStoryContext, settled: () => boole
   for(let attempt = 0; attempt < 400 && !settled(); ++attempt) await pause(50);
 }
 
-async function openWalletWindow() {
+export async function openWalletWindow() {
   const {default: showWalletPopup} = await import('@components/wallet');
   showWalletPopup();
 }
 
-async function showWalletRecipientQuery(query: string) {
+export async function showWalletRecipientQuery(query: string) {
   const {default: showWalletPopup} = await import('@components/wallet');
   await showWalletPopup({screen: 'recipient', params: {}});
   const input = await waitForElement<HTMLInputElement>('.popup .selector-search-input-container input', 100, 50);
@@ -131,7 +131,7 @@ async function showWalletRecipientQuery(query: string) {
   }
 }
 
-async function showWalletAmount(ctx: PopupStoryContext, options: {address?: boolean, nanograms?: string, comment?: string} = {}) {
+export async function showWalletAmount(ctx: PopupStoryContext, options: {address?: boolean, nanograms?: string, comment?: string} = {}) {
   const {default: showWalletPopup} = await import('@components/wallet');
   showWalletPopup({screen: 'amount', params: {
     recipient: options.address ?
@@ -752,10 +752,10 @@ defineStories('Wallet', [
       }});
     }
   })),
-  {
-    id: 'wallet/transaction/chat',
+  ...[false, true].map((menu): Omit<PopupStory, 'group'> => ({
+    id: menu ? 'wallet/transaction/chatMenu' : 'wallet/transaction/chat',
     fixtureOnly: true,
-    title: 'Wallet: transfer from a chat',
+    title: menu ? 'Wallet: transfer from a chat, its menu' : 'Wallet: transfer from a chat',
     managers: walletSandboxManagers(),
     open: async(ctx) => {
       const {default: showWalletTransactionPopup} = await import('@components/wallet/transactionPopup');
@@ -780,8 +780,9 @@ defineStories('Wallet', [
         } as Message.messageService,
         openWallet: () => {}
       });
+      if(menu) return openMenuWhenShown('.popup.active .btn-menu-toggle');
     }
-  },
+  })),
   {
     id: 'wallet/transaction/chatLoading',
     fixtureOnly: true,
@@ -1511,11 +1512,12 @@ defineStories('Wallet', [
   }
 ]);
 
-const SANDBOX_FIAT = {fiatPerGram: () => 2.12, currency: () => 'USD'};
+export const SANDBOX_FIAT = {fiatPerGram: () => 2.12, currency: () => 'USD'};
 
 const tickRotationUpdate = () => clickWhenShown('.popup .popup-peer-checkbox-row input[type="checkbox"]');
 
-function openBackupDisable(options: {
+export function openBackupDisable(options: {
+  fiat?: typeof SANDBOX_FIAT,
   quote?: {fee: string, insufficient: boolean} | 'fail' | 'never',
   balance?: string,
   tick?: boolean,
@@ -1525,7 +1527,7 @@ function openBackupDisable(options: {
     const {confirmWalletBackupDisable} = await import('@components/wallet/rotation');
     const quote = options.quote;
     confirmWalletBackupDisable({
-      fiat: SANDBOX_FIAT,
+      fiat: options.fiat ?? SANDBOX_FIAT,
       balance: () => options.balance ?? '1720580000000',
       offered: true,
       quote: () => !quote || quote === 'never' ? new Promise(() => {}) :

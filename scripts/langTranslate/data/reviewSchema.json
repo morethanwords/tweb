@@ -1,0 +1,19 @@
+{
+ "type": "object", "additionalProperties": false, "required": ["checked", "findings"],
+ "properties": {
+  "checked": {"type": "integer"},
+  "findings": {"type": "array", "items": {
+   "type": "object", "additionalProperties": false, "required": ["key", "severity", "confidence", "forms", "why"],
+   "properties": {
+    "key": {"type": "string"},
+    "severity": {"type": "string", "enum": ["error", "awkward"]},
+    "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+    "forms": {"type": "array", "items": {
+     "type": "object", "additionalProperties": false, "required": ["form", "text"],
+     "properties": {"form": {"type": "string"}, "text": {"type": "string"}}
+    }},
+    "why": {"type": "string"}
+   }
+  }}
+ }
+}

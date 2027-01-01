@@ -1,4 +1,4 @@
-import {defineStories} from '@components/popupSandbox/registry';
+import {defineStories, PopupStory} from '@components/popupSandbox/registry';
 import {toastNew} from '@components/toast';
 import type {StorySettings} from '@components/popups/storySettings';
 import rootScope from '@lib/rootScope';
@@ -7,7 +7,25 @@ import {storyItem as fixtureStory} from '@components/popupSandbox/fixtures';
 let saved: Partial<StorySettings>;
 let published: StorySettings;
 
+const peerTypeStories = (['channel', 'group'] as const).map((peerType): Omit<PopupStory, 'group'> => ({
+  id: `storySettings/${peerType}`,
+  title: `Story Settings — a ${peerType}'s story`,
+  open: async() => {
+    const {default: showStorySettingsPopup} = await import('@components/popups/storySettings');
+    showStorySettingsPopup({initial: {peerType}, onSave: () => {}});
+  }
+}));
+
 defineStories('Stories', [
+  ...peerTypeStories,
+  {
+    id: 'storySettings/hidden',
+    title: 'Story Settings — hidden from some people',
+    open: async(ctx) => {
+      const {default: showStorySettingsPopup} = await import('@components/popups/storySettings');
+      showStorySettingsPopup({initial: {hideFrom: [ctx.peer('private'), ctx.peer('bot')]}, onSave: () => {}});
+    }
+  },
   {
     id: 'storySettings',
     title: 'Story Settings',

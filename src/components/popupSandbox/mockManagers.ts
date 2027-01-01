@@ -130,6 +130,7 @@ function createDefaultHandlers(): ManagerHandlers {
     },
     appPeersManager: {
       getPeer: peerOf,
+      getPeerUsername: (peerId: PeerId) => (peerOf(peerId) as any)?.username ?? '',
       getInputPeerById: (peerId: PeerId) => (peerId < 0 ?
         {_: 'inputPeerChannel', channel_id: (-peerId).toString(), access_hash: '0'} :
         {_: 'inputPeerUser', user_id: peerId.toString(), access_hash: '0'}),

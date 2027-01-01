@@ -82,7 +82,8 @@ export function onChatListFirstPage(rows: number) {
   if(started) return;
   started = true;
 
-  if(!Modes.snapshot || !api.version) return;
+  // * a page of ?langMarks=1 writes none: its chat list is marked, maybe in a pack of its own, and the next start shows it
+  if(!Modes.snapshot || !api.version || Modes.langMarks) return;
   setTimeout(() => {
     import('@lib/bootSnapshot/writer').then(({startBootSnapshotWriter}) => startBootSnapshotWriter(api)).catch(noop);
   }, WRITER_START_DELAY);

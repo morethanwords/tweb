@@ -21,6 +21,7 @@ ServiceWorker. Author: Eduard Kuzmenko. License: GPL v3.
 | Accessibility (`?a11y=1`, `Modes.a11y`) & Right-to-left (`?rtl=1`, logical CSS, mirroring) | `docs/agents/a11y-rtl.md` |
 | Media devices (`getStream`), Opus DRED, `blob:` URLs, `highlightText`, Animation levels, Settings search, Changelog | `docs/agents/ui-patterns.md` |
 | Playwright E2E suites, cached static E2E server, `scripts/test-queue.sh`, shared agent skills/commands | `docs/agents/testing-and-tooling.md` |
+| Translations: the `webk` pack on translations.telegram.org, `scripts/langTranslate/`, screenshots of every phrase (`?langMarks=1`, `e2e/langShots/`, `scripts/langShots/`) | `docs/agents/translations.md` |
 
 ## Development
 

@@ -16,7 +16,7 @@ export {KEPT_FLAGS, getKeptFlags, isFlagInURL, type KeptFlag};
 // * own, where switching one would start a second SharedWorker for the same accounts. 'spoiler2' is read by nothing
 // * now (the dust is everyone's spoiler), but a tab whose address still carries it must share the others' worker;
 // * 'noOpusDred' is read by the page's calls alone, 'snapshot' by the page's chat list alone
-const PAGE_ONLY_FLAGS: ReadonlySet<string> = new Set(['rtl', 'memoryWatch', 'spoiler2', 'noOpusDred', 'snapshot', 'inlineVideo']);
+const PAGE_ONLY_FLAGS: ReadonlySet<string> = new Set(['rtl', 'memoryWatch', 'spoiler2', 'noOpusDred', 'snapshot', 'inlineVideo', 'langMarks']);
 
 export function isPageOnlyFlag(flag: string) {
   return PAGE_ONLY_FLAGS.has(flag);
@@ -87,6 +87,8 @@ const Modes = {
   a11y: isFlagOn('a11y'),
   rtl: isFlagOn('rtl'),
   memoryWatch: isFlagInURL('memoryWatch'),
+  // * every formatted string carries invisible marks of its key, for the scans of @lib/langMarks; the URL's alone
+  langMarks: !!(import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) && isFlagInURL('langMarks'),
   snapshot: isBootSnapshotOn(LOADED_KEPT_FLAGS)
 };
 

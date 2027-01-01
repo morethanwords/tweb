@@ -5,6 +5,7 @@ import pause from '@helpers/schedulers/pause';
 
 import {defineStories} from '../registry';
 import type {ManagerHandlers} from '../mockManagers';
+import {storyGuard} from '../waitForElement';
 
 const PHONE = '+99966 1234567';
 const HASH = 'sandbox-phone-code-hash';
@@ -49,17 +50,23 @@ const managers: ManagerHandlers = {
 };
 
 async function mount(authState: Exclude<AuthState, AuthState.signedIn>) {
+  // * a card saves its step as it mounts: never with the account's managers, which are back once the panel has closed
+  const {managers} = rootScope;
+  const current = storyGuard();
   const {mountAuthFlow} = await import('@/pages/mountAuthFlow');
+  if(!current()) return;
 
   return mountAuthFlow(authState, {
     accountNumber: 1,
-    managers: rootScope.managers,
+    managers,
     toIm: () => {},
     openAccount: () => {}
   }).dispose;
 }
 
-function sentCode(type: AuthSentCodeType, rest?: {next_type?: any, timeout?: number}) {
+type CodeRest = {next_type?: any, timeout?: number, resend_deadline?: number};
+
+function sentCode(type: AuthSentCodeType, rest?: CodeRest) {
   return {
     _: 'auth.sentCode',
     type,
@@ -69,7 +76,7 @@ function sentCode(type: AuthSentCodeType, rest?: {next_type?: any, timeout?: num
   } as AuthState.authCode['sentCode'];
 }
 
-function code(type: AuthSentCodeType, rest?: {next_type?: any, timeout?: number}) {
+function code(type: AuthSentCodeType, rest?: CodeRest) {
   return () => mount({_: 'authStateAuthCode', sentCode: sentCode(type, rest)});
 }
 
@@ -79,6 +86,8 @@ const phoneCardManagers = {
 };
 
 const surface = '#auth-pages';
+
+const pending = () => new Promise<never>(() => {});
 
 const passwordManager = {
   checkRecoveryPassword: () => true,
@@ -253,6 +262,231 @@ defineStories('SIGN IN', [
       const {default: showPasswordRecovery} = await import('@components/popups/passwordRecovery');
       showPasswordRecovery(rootScope.managers, 'sandbox-code', () => {});
     }
+  },
+  {
+    id: 'auth/codeCall',
+    title: 'Code read out in a call',
+    surface,
+    fixtureOnly: true,
+    managers,
+    open: code({_: 'auth.sentCodeTypeCall', length: 5}, {next_type: {_: 'auth.codeTypeSms'}, timeout: 20})
+  },
+  {
+    id: 'auth/codeUnknown',
+    title: 'Code of a kind this client does not know',
+    surface,
+    fixtureOnly: true,
+    managers,
+    open: code({_: 'auth.sentCodeTypeFlashCall', pattern: '*'})
+  },
+  {
+    id: 'auth/codeResendSms',
+    title: 'Code by SMS, resend by SMS offered',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {...managers.appAccountManager, resendCode: pending}
+    },
+    open: code({_: 'auth.sentCodeTypeApp', length: 5}, {next_type: {_: 'auth.codeTypeSms'}, resend_deadline: 1})
+  },
+  {
+    id: 'auth/codeResendCall',
+    title: 'Code by SMS, a call offered',
+    surface,
+    fixtureOnly: true,
+    managers,
+    open: code({_: 'auth.sentCodeTypeSms', length: 5}, {next_type: {_: 'auth.codeTypeCall'}, resend_deadline: 1})
+  },
+  {
+    id: 'auth/codeResendFragment',
+    title: 'Code by SMS, Fragment offered',
+    surface,
+    fixtureOnly: true,
+    managers,
+    open: code({_: 'auth.sentCodeTypeSms', length: 5}, {next_type: {_: 'auth.codeTypeFragmentSms'}})
+  },
+  {
+    id: 'auth/codeExpired',
+    title: 'Code expired',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {
+        ...managers.appAccountManager,
+        ...refuseSignIn('PHONE_CODE_EXPIRED', 'PHONE_CODE_INVALID')
+      }
+    },
+    open: code({_: 'auth.sentCodeTypeSms', length: 5})
+  },
+  {
+    id: 'auth/codeWordPlain',
+    title: 'Secret word from an SMS, no first letters',
+    surface,
+    fixtureOnly: true,
+    managers,
+    open: code({_: 'auth.sentCodeTypeSmsWord'})
+  },
+  {
+    id: 'auth/codePhraseBeginning',
+    title: 'Secret phrase from an SMS, first words',
+    surface,
+    fixtureOnly: true,
+    managers,
+    open: code({_: 'auth.sentCodeTypeSmsPhrase', beginning: 'The quick'})
+  },
+  {
+    id: 'auth/codeEmailPleaseWait',
+    title: 'Login email reset due',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {...managers.appAccountManager, resetLoginEmail: pending}
+    },
+    open: code({
+      _: 'auth.sentCodeTypeEmailCode',
+      pFlags: {},
+      email_pattern: EMAIL_PATTERN,
+      length: 6,
+      reset_pending_date: Math.floor(Date.now() / 1000) - 10
+    })
+  },
+  {
+    id: 'auth/codeEmailNeedPremium',
+    title: 'Login email reset needs Premium',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {...managers.appAccountManager, resetLoginEmail: refuse('TASK_ALREADY_EXISTS')}
+    },
+    open: code({
+      _: 'auth.sentCodeTypeEmailCode',
+      pFlags: {},
+      email_pattern: EMAIL_PATTERN,
+      length: 6,
+      reset_available_period: 86400
+    })
+  },
+  {
+    id: 'auth/phoneInvalid',
+    title: 'Phone number: invalid',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {
+        ...managers.appAccountManager,
+        sendCode: refuse('PHONE_NUMBER_INVALID'),
+        initPasskeyLogin: phoneCardManagers.initPasskeyLogin
+      },
+      apiManager: {
+        getNearestDc: phoneCardManagers.getNearestDc
+      }
+    },
+    open: () => mount({_: 'authStateSignIn'})
+  },
+  {
+    id: 'auth/qr',
+    title: 'Log in by QR code',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {
+        ...managers.appAccountManager,
+        exportLoginToken: () => ({
+          _: 'auth.loginToken',
+          expires: Math.floor(Date.now() / 1000) + 30,
+          token: new Uint8Array(32).fill(7)
+        }),
+        initPasskeyLogin: phoneCardManagers.initPasskeyLogin
+      },
+      apiManager: {
+        getNearestDc: phoneCardManagers.getNearestDc
+      },
+      timeManager: {
+        getServerTimeOffset: () => 0
+      }
+    },
+    open: () => mount({_: 'authStateSignQr'})
+  },
+  {
+    id: 'auth/signUp',
+    title: 'Sign up: name and photo',
+    surface,
+    fixtureOnly: true,
+    managers,
+    open: () => mount({_: 'authStateSignUp', authCode: {phone_number: PHONE, phone_code_hash: HASH}})
+  },
+  {
+    id: 'auth/emailRecover',
+    title: 'Password recovery code from email',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      passwordManager: {
+        ...passwordManager,
+        checkRecoveryPassword: refuse('CODE_INVALID')
+      }
+    },
+    open: async() => {
+      const current = storyGuard();
+      const dispose = await mount({_: 'authStatePassword'});
+      const {navigateAuth} = await import('@/pages/authFlow');
+      if(current()) navigateAuth({name: 'emailRecover', payload: {email_pattern: EMAIL_PATTERN}});
+      return dispose;
+    }
+  },
+  {
+    id: 'auth/passwordWrong',
+    title: 'Password: wrong',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {...managers.appAccountManager, initPasskeyLogin: phoneCardManagers.initPasskeyLogin},
+      apiManager: {getNearestDc: phoneCardManagers.getNearestDc},
+      passwordManager: {...passwordManager, check: refuse('PASSWORD_HASH_INVALID')}
+    },
+    open: () => mount({_: 'authStatePassword'})
+  },
+  {
+    id: 'auth/passwordNoRecovery',
+    title: 'Password: no recovery email, account reset refused as just confirmed',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {
+        ...managers.appAccountManager,
+        initPasskeyLogin: phoneCardManagers.initPasskeyLogin,
+        deleteAccount: refuse('2FA_RECENT_CONFIRM')
+      },
+      apiManager: {getNearestDc: phoneCardManagers.getNearestDc},
+      passwordManager: {...passwordManager, requestRecovery: refuse('PASSWORD_RECOVERY_NA')}
+    },
+    open: () => mount({_: 'authStatePassword'})
+  },
+  {
+    id: 'auth/passwordResetWait',
+    title: 'Password: no recovery email, account reset to wait for',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {
+        ...managers.appAccountManager,
+        initPasskeyLogin: phoneCardManagers.initPasskeyLogin,
+        deleteAccount: refuse('2FA_CONFIRM_WAIT_604800')
+      },
+      apiManager: {getNearestDc: phoneCardManagers.getNearestDc},
+      passwordManager: {...passwordManager, requestRecovery: refuse('PASSWORD_RECOVERY_NA')}
+    },
+    open: () => mount({_: 'authStatePassword'})
   },
   {
     id: 'auth/phoneToPassword',

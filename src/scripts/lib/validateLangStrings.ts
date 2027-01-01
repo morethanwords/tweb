@@ -1,32 +1,31 @@
 // The texts I18n.superFormatter would render wrong. It hands the arguments out in a fixed way: an explicit
 // %N$ / unN slot takes argument N, a bare slot the next one after the highest explicit index, and a link
 // with no address of its own takes the next one for its anchor before the slots in its label.
-const SLOTS_AND_LINKS = /\[(.+?)\]\((.*?)\)|un\d|%\d\$.|%[ds@]/g;
+const SLOTS_AND_LINKS = /(\*\*|__)(.+?)\1|\[(.+?)\]\((.*?)\)|un(\d)|%(\d)\$(.)|%([ds@])/g;
 
-function getCountedArgumentIndexes(input: string) {
+export function walkLangArguments(input: string, takesAnchor: (target: string) => boolean, visit: (index: number, kind: string) => void) {
   const explicit = input.match(/%\d+(?=\$)|un\d+/g);
   let nextIndex = explicit?.length ? Math.max(...explicit.map((slot) => +slot.replace(/\D/g, ''))) : 0;
-  const indexes: number[] = [];
-  const walk = (text: string) => text.replace(SLOTS_AND_LINKS, (slot, label: string, target: string) => {
-    if(label !== undefined) {
-      if(!target || target.startsWith('%')) nextIndex++;
-      walk(label);
-    } else {
-      const index = slot.replace(/\D/g, '');
-      const argumentIndex = index ? +index - 1 : nextIndex++;
-      if(slot.endsWith('d')) indexes.push(argumentIndex);
+  const walk = (text: string) => {
+    for(const [, , inner, label, target, unIndex, index, type, nextType] of text.matchAll(SLOTS_AND_LINKS)) {
+      if(inner) walk(inner);
+      else if(label !== undefined) {
+        if(takesAnchor(target)) visit(nextIndex++, 'link');
+        walk(label);
+      } else if(unIndex) visit(+unIndex - 1, 's');
+      else if(index) visit(+index - 1, type);
+      else visit(nextIndex++, nextType);
     }
-
-    return '';
-  });
-
+  };
   walk(input);
-  return indexes;
 }
 
 // * I18n.format picks the plural form from argument 1, so a counted text has to show its count there
 function countsElsewhere(input: string) {
-  const indexes = getCountedArgumentIndexes(input);
+  const indexes: number[] = [];
+  walkLangArguments(input, (target) => !target || target.startsWith('%'), (index, kind) => {
+    if(kind === 'd') indexes.push(index);
+  });
   return indexes.length && !indexes.includes(0);
 }
 

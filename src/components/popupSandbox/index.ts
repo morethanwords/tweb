@@ -5,11 +5,13 @@ import {render} from 'solid-js/web';
 import rootScope from '@lib/rootScope';
 import I18n from '@lib/langPack';
 import PopupElementTsx, {destroyPopups} from '@components/popups/indexTsx';
+import contextMenuController from '@helpers/contextMenuController';
 import PopupSandboxPanel from './sandbox';
 import {installSandboxEnvironment, getLiveManagers, getMockManagers, getSandboxHash, setSandboxHash, useLiveManagers, useMockManagers, watchForEdits, watchSandboxHash} from './environment';
 import {isLiveSession} from './bootstrapState';
 import {createLiveContext, mockContext, PopupStoryContext, StoryPeerKind} from './context';
 import {getStories, getStory, PopupStory} from './registry';
+import {nextStory, storyGuard} from './waitForElement';
 import './stories';
 
 export type SandboxDataSource = 'fixtures' | 'live';
@@ -35,10 +37,13 @@ let closePanel: (() => void) | undefined;
 let closeSurface: (() => void) | undefined;
 
 export function closeAllPopups() {
+  nextStory();
   const surface = closeSurface;
   closeSurface = undefined;
   surface?.();
 
+  // * a menu lives outside the popups, and a story that opened one would leave it over the next story
+  contextMenuController.close();
   destroyPopups();
 }
 
@@ -80,8 +85,13 @@ export async function openStory(story: PopupStory) {
   setActiveId(story.id);
   if(ownsLocationHash) setSandboxHash(story.id);
 
-  const teardown = await story.open(ctx);
-  if(typeof teardown === 'function') closeSurface = teardown;
+  const current = storyGuard();
+  const onClose = (cleanup: () => void) => {
+    if(current()) closeSurface = cleanup;
+    else cleanup();
+  };
+  const teardown = await story.open(ctx, onClose);
+  if(typeof teardown === 'function') onClose(teardown);
 }
 
 async function refreshLiveContext() {

@@ -616,7 +616,8 @@ export default mergeConfig(baseConfig as any, {
     name: 'preview-auth-seed',
     transformIndexHtml(html: string) {
       return {
-        html,
+        // The signed-in screenshot runner checks the document before it executes any preview code.
+        html: seed.isTest && !seed2 ? html.replace('</head>', '<meta name="langshots-read-only" content="1"></head>') : html,
         tags: [{tag: 'script', injectTo: 'head-prepend', children: seedScript}]
       };
     }
