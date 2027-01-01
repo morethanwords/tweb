@@ -1009,6 +1009,7 @@ describe('chat sponsored messages', () => {
       const setScrollPositionSilently = vi.fn();
       const harness = Object.assign(Object.create(ChatBubbles.prototype), {
         chat: {type: ChatType.Chat, cancelPreservePaddingScroll},
+        getRenderedHistory: (): string[] => [],
         chatInner,
         scrollable: {
           loadedAll: {bottom: true},
@@ -1030,6 +1031,100 @@ describe('chat sponsored messages', () => {
       expect(cancelPreservePaddingScroll).toHaveBeenCalledTimes(sponsored ? 0 : 2);
       expect(setScrollPositionSilently).toHaveBeenCalledTimes(shortHistory && !sponsored ? 1 : 0);
       expect(chatInner.style.paddingTop).toBe('');
+    });
+  });
+
+  describe('messages that come while nobody looks', () => {
+    function setup(isAway: boolean) {
+      const isIdle = vi.spyOn(idleController, 'isIdle', 'get').mockReturnValue(isAway);
+      onTestFinished(() => isIdle.mockRestore());
+      const bubbles: {[mid: string]: HTMLElement} = {};
+      const list = document.createElement('div');
+      document.body.append(list);
+      onTestFinished(() => list.remove());
+      const viewport = document.createElement('div');
+      viewport.getBoundingClientRect = () => ({top: 60} as DOMRect);
+      // * a screen of 500 px, messages of 100 px, the list at its end before each
+      const scrollToEnd = vi.fn(async() => {}), scrollToBubble = vi.fn(async() => {}), updateScrolledDown = vi.fn();
+      const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+        chat: {type: ChatType.Chat, cancelPreservePaddingScroll: noop, bubblesViewport: viewport},
+        chatInner: list,
+        scrollable: {
+          loadedAll: {bottom: true},
+          container: {clientHeight: 500, scrollHeight: 1000},
+          getDistanceToEnd: () => 100
+        },
+        scrolledDown: true,
+        getBubble: (fullMid: string) => bubbles[fullMid],
+        renderGroupedItem: (): Promise<void> | undefined => undefined,
+        getMiddleware: () => () => true,
+        performHistoryResult: async({history: [{mid}]}: {history: Message.message[]}) => {
+          Object.values(bubbles).forEach((bubble, idx, {length}) => {
+            bubble.getBoundingClientRect = () => ({top: 560 - 100 * (length - 1 - idx)} as DOMRect);
+          });
+          const bubble = document.createElement('div');
+          Object.assign(bubble.dataset, {mid, peerId: 10});
+          bubble.getBoundingClientRect = () => ({top: 560} as DOMRect);
+          list.append(bubbles[makeFullMid(10 as PeerId, mid!)] = bubble);
+        },
+        scrollToEnd,
+        scrollToBubble,
+        updateScrolledDown
+      });
+      const come = async(mids: number[], age = 0) => {
+        for(const mid of mids) {
+          await harness._renderNewMessage({_: 'message', pFlags: {}, peerId: 10, mid, date: Date.now() / 1000 - age, message: ''});
+        }
+      };
+      return {harness, bubbles, come, scrollToEnd, scrollToBubble, updateScrolledDown, lines: () => [...list.children].map((bubble) => bubble.classList.contains('is-first-unread'))};
+    }
+
+    it('stop the chat at the first of them once it would leave the screen', async() => {
+      const {bubbles, come, scrollToEnd, scrollToBubble, updateScrolledDown, lines} = setup(true);
+      await come([1, 2, 3, 4]);
+      expect(scrollToEnd).toHaveBeenCalledTimes(4);
+      expect(updateScrolledDown).not.toHaveBeenCalled();
+      expect(lines()).toEqual([false, false, false, false]);
+
+      await come([5, 6, 7]);
+      expect(scrollToEnd.mock.calls.length).toBeLessThan(7);
+      expect(scrollToBubble).toHaveBeenLastCalledWith(bubbles['10_1'], 'start');
+      expect(updateScrolledDown, 'the list is no longer at its end').toHaveBeenCalled();
+      expect(lines()).toEqual([true, false, false, false, false, false, false]);
+    });
+
+    it('are followed to the end by somebody who is there', async() => {
+      const {come, scrollToEnd, scrollToBubble, lines} = setup(false);
+      await come([1, 2, 3, 4, 5, 6, 7]);
+      expect(scrollToEnd).toHaveBeenCalledTimes(7);
+      expect(scrollToBubble).not.toHaveBeenCalled();
+      expect(lines()).not.toContain(true);
+    });
+
+    describe('for the computer slept or the line was lost', () => {
+      it('stop the chat at the first of them, the window in use again or not', async() => {
+        const {bubbles, come, scrollToBubble, lines} = setup(false);
+        await come([1, 2, 3, 4, 5, 6, 7], 60);
+        expect(scrollToBubble).toHaveBeenLastCalledWith(bubbles['10_1'], 'start');
+        expect(lines()).toEqual([true, false, false, false, false, false, false]);
+      });
+
+      it('are followed to the end while they all fit on the screen', async() => {
+        const {come, scrollToEnd, scrollToBubble} = setup(false);
+        await come([1, 2], 60);
+        expect(scrollToEnd).toHaveBeenCalledTimes(2);
+        expect(scrollToBubble).not.toHaveBeenCalled();
+      });
+
+      it('are followed to the end when they have been read on another device', async() => {
+        const {harness, come, scrollToEnd, scrollToBubble, lines} = setup(false);
+        harness.chat.historyStorage = {readMaxId: 7};
+        harness.findFirstUnreadFullMid = (): FullMid | undefined => undefined;
+        await come([1, 2, 3, 4, 5, 6, 7], 60);
+        expect(scrollToEnd).toHaveBeenCalledTimes(7);
+        expect(scrollToBubble).not.toHaveBeenCalled();
+        expect(lines()).not.toContain(true);
+      });
     });
   });
 

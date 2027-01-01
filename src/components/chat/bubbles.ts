@@ -469,6 +469,8 @@ const SPONSORED_MESSAGE_ID_OFFSET = 1;
 const NEWS_VISIT_AWAY_LIMIT = 5 * 60e3;
 export const STICKY_OFFSET = 3;
 const SCROLLED_DOWN_THRESHOLD = 300;
+// Seconds. A message this old when it comes waited for the line or for the computer to wake up: nobody was there to follow it. tdesktop counts a window as left after as long without input (offlineIdleTimeout)
+const MISSED_MESSAGE_AGE = 30;
 // more than its corner, so neither that nor where it is cut shows
 const DOWNWARD_GROWTH_OVERSHOOT = 24;
 const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
@@ -995,6 +997,8 @@ export default class ChatBubbles {
   // Go Down can change firstUnreadFullMid or target a message that never had a visible divider.
   private unreadDelimiterFullMid?: FullMid;
   private attachedUnreadBubble?: boolean;
+  /** The first message that has come to the end of the chat while nobody looked and has not been read since */
+  private firstAwayFullMid?: FullMid;
 
   public lazyLoadQueue: LazyLoadQueue;
 
@@ -4016,6 +4020,7 @@ export default class ChatBubbles {
 
       let callback: () => Promise<any>;
       if(type === 'history') {
+        this.firstAwayFullMid = undefined;
         let maxId = Math.max(...Array.from(this[unreadedSeenKey]));
 
         if(this.scrollable.loadedAll.bottom) {
@@ -6019,6 +6024,17 @@ export default class ChatBubbles {
       scrolledDown = this.scrolledDown && (!this.scrollingToBubble || this.isScrollingToEnd());
     }
 
+    if(
+      scrolledDown &&
+      !message.pFlags.out &&
+      !isNonHistoryChatType(this.chat.type) &&
+      (idleController.isIdle || tsNow(true) - message.date >= MISSED_MESSAGE_AGE)
+    ) {
+      this.firstAwayFullMid ??= fullMid;
+    }
+
+    // * a hidden tab draws nothing: what came meanwhile is put in only on the return
+    const {firstAwayFullMid} = this;
     const middleware = this.getMiddleware();
     const downwardGrowths = this.downwardGrowths, duringDownwardGrowth = !!this.growingDownward;
     if(isEphemeralMessage(message) && this.emptyPlaceholderBubble) {
@@ -6040,15 +6056,19 @@ export default class ChatBubbles {
     if(scrolledDown) {
       promise.then(() => {
         if(!middleware()) return;
+        const unsetPaddingInPlace = () => {
+          if(!isPaddingNeeded || !middleware()) return;
+          // * others hold it still: nothing moves yet
+          if(this.topPaddingHolds > 1) return unsetPadding?.();
+          const scrollSaver = this.createScrollSaver(false);
+          scrollSaver.save();
+          unsetPadding?.();
+          scrollSaver.restore();
+        };
+
         // A downward growth may finish while this message renders. The arrival must still leave the reader at the opened post.
         if((downwardGrowths !== this.downwardGrowths || duringDownwardGrowth) && !sent) {
-          if(isPaddingNeeded) {
-            const scrollSaver = this.createScrollSaver(false);
-            scrollSaver.save();
-            unsetPadding?.();
-            scrollSaver.restore();
-          }
-
+          unsetPaddingInPlace();
           return;
         }
 
@@ -6068,6 +6088,16 @@ export default class ChatBubbles {
         }
 
         const intoAgentAnswerRoom = !agentQuestion && this.hasAgentAnswerRoom() && this.updateAgentAnswerRoom();
+        const awayStop = firstAwayFullMid && !message.pFlags.out && !intoAgentAnswerRoom ? this.getAwayStop(firstAwayFullMid) : undefined;
+        if(awayStop) {
+          this.attachUnreadBubble(awayStop, getBubbleFullMid(awayStop)!, true);
+          this.scrollToFirstUnread(awayStop).then(() => {
+            unsetPaddingInPlace();
+            // * already in its place, the list scrolls no more and would go on as one at its end
+            if(middleware()) this.updateScrolledDown();
+          });
+          return;
+        }
 
         const promise = agentQuestion ?
           this.scrollToBubble(
@@ -6647,6 +6677,7 @@ export default class ChatBubbles {
     this.firstUnreadFullMid = undefined;
     this.unreadDelimiterFullMid = undefined;
     this.attachedUnreadBubble = false;
+    this.firstAwayFullMid = undefined;
     this.reflowAnchor = undefined;
 
     this.batchProcessor.clear();
@@ -15510,6 +15541,18 @@ export default class ChatBubbles {
     }
 
     return false;
+  }
+
+  /** Where a chat nobody looks at stops, as in tdesktop and on Android: the first unread message that came meanwhile, once going to the end would take it off the screen */
+  private getAwayStop(firstAwayFullMid: FullMid) {
+    // * what came while the computer slept may have been read on another device, or deleted
+    const readMaxId = this.chat.historyStorage?.readMaxId ?? 0;
+    const isUnread = splitFullMid(firstAwayFullMid).mid > readMaxId && !!this.getBubble(firstAwayFullMid);
+    const fullMid = isUnread ? firstAwayFullMid : this.findFirstUnreadFullMid(readMaxId);
+    const bubble = fullMid && this.getBubble(fullMid);
+    if(!bubble?.isConnected) return;
+    const top = bubble.getBoundingClientRect().top - this.scrollable.getDistanceToEnd();
+    return top < this.chat.bubblesViewport.getBoundingClientRect().top ? bubble : undefined;
   }
 
   private scrollToFirstUnread(bubble: HTMLElement) {

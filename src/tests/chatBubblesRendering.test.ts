@@ -1430,6 +1430,7 @@ describe('bubble updates', () => {
         chat: {type: 'chat', cancelPreservePaddingScroll: vi.fn()},
         scrolledDown,
         getBubble: (): undefined => undefined,
+        getRenderedHistory: (): string[] => [],
         renderGroupedItem: (): undefined => undefined,
         getMiddleware: () => () => true,
         scrollToEnd: vi.fn(() => Promise.resolve()),

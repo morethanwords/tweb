@@ -4,6 +4,7 @@ import {postStory} from '../src/tests/sim/methods/stories.ts';
 import {bubble, chatRow, composer, expect, openChat, openIn, sendText, test} from './sim.helpers';
 
 const USERS = {me: {contacts: ['bob']}, bob: {contacts: ['me']}, carol: {}};
+const TRIP = {users: USERS, groups: {trip: {title: 'Trip', creator: 'carol', members: ['me', 'bob']}}, messages: [{from: 'carol', to: 'trip', text: 'Before'}]};
 
 test('reactions come, go out and are taken back', async({simWorld}) => {
   const world = await simWorld({users: USERS, messages: [{from: 'me', to: 'bob', text: 'Seven?'}, {from: 'bob', to: 'me', text: 'Seven!'}]});
@@ -88,9 +89,7 @@ test('who may not write has no composer until they may again', async({simWorld})
 });
 
 test('a group made a supergroup goes on with the same history', async({simWorld}) => {
-  const world = await simWorld({
-    users: USERS, groups: {trip: {title: 'Trip', creator: 'carol', members: ['me', 'bob']}}, messages: [{from: 'carol', to: 'trip', text: 'Before'}]
-  });
+  const world = await simWorld(TRIP);
   const page = await openIn(world, 'Trip');
   world.as('carol', 'messages.migrateChat', {chat_id: world.ids.trip});
   const {groups, channels} = world.dc.server.world;
@@ -186,4 +185,63 @@ test('a chat cleared while it is open says so, in the list too', async({simWorld
   world.as('bob', 'messages.sendMessage', {peer: 'me', message: 'Three'});
   await expect(bubble(page, 'Three')).toBeVisible();
   await expect(empty.locator('.bubble-content-wrapper')).toHaveCSS('opacity', '0');
+});
+
+for(const [how, gap] of [['at once', 0], ['one by one', 300]] as const) {
+  test(`a chat left open in a window left for another stops at the first message that comes: ${how}`, async({simWorld}) => {
+    const world = await simWorld(TRIP);
+    const page = await openIn(world, 'Trip');
+    await page.waitForTimeout(1000);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    for(let i = 1; i <= 30; ++i) {
+      world.as(i % 2 ? 'bob' : 'carol', 'messages.sendMessage', {peer: 'trip', message: `Away ${i}.`});
+      if(gap) await page.waitForTimeout(gap);
+    }
+    const first = bubble(page, 'Away 1.'), last = bubble(page, 'Away 30.');
+    await expect(page.locator('.chat.active .is-first-unread')).toContainText('Away 1.');
+    await expect(last).toBeAttached();
+    await expect(first).toBeInViewport();
+
+    // * the ones on the screen are read on the return, those below are counted on the button
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const goDown = page.locator('.chat.active .bubbles-go-down');
+    await expect(goDown).toContainText(/1\d$/);
+    await expect(first).toBeInViewport();
+    await expect(last).not.toBeInViewport();
+    await goDown.click();
+    await expect(last).toBeInViewport();
+  });
+}
+
+test('a chat left open stops at the next message when the first one is taken back', async({simWorld}) => {
+  const world = await simWorld(TRIP);
+  const page = await openIn(world, 'Trip');
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  const send = (i: number) => world.as('bob', 'messages.sendMessage', {peer: 'trip', message: `Away ${i}.`});
+  send(1);
+  await expect(bubble(page, 'Away 1.')).toBeAttached();
+  world.as('bob', 'messages.deleteMessages', {id: [world.lastId('bob', 'trip')], revoke: true});
+  await expect(bubble(page, 'Away 1.')).toHaveCount(0);
+  for(let i = 2; i <= 30; ++i) send(i);
+  await expect(bubble(page, 'Away 30.')).toBeAttached();
+  await expect(page.locator('.chat.active .is-first-unread')).toContainText('Away 2.');
+  await expect(bubble(page, 'Away 2.')).toBeInViewport();
+});
+
+test('what came while the computer slept is not skipped in the open chat', async({simWorld}) => {
+  const world = await simWorld(TRIP);
+  const page = await openIn(world, 'Trip');
+  await page.waitForTimeout(1000);
+  world.dc.setOffline(true);
+  for(let i = 1; i <= 60; ++i) world.as(i % 2 ? 'bob' : 'carol', 'messages.sendMessage', {peer: 'trip', message: `Missed ${i}.`});
+  // * long enough for them not to count as coming now
+  await page.waitForTimeout(31_000);
+  world.dc.setOffline(false);
+  const last = bubble(page, 'Missed 60.');
+  await expect(last).toBeAttached({timeout: 60_000});
+  await expect(page.locator('.chat.active .is-first-unread')).toContainText('Missed 1.');
+  await expect(bubble(page, 'Missed 1.')).toBeInViewport();
+  await expect(page.locator('.chat.active .bubbles-go-down')).toContainText(/[34]\d$/);
+  await expect(last).not.toBeInViewport();
 });
