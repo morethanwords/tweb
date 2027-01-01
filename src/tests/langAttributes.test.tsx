@@ -12,21 +12,23 @@ import AttachMenuButton from '@components/chat/attachMenuButton';
 import RangeSelector from '@components/rangeSelector';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
+import lang from '@/lang';
+import pickKeys from '@helpers/object/pickKeys';
 
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
-const EN_STRINGS = {
-  'Cancel': 'Cancel',
-  'Chat.Input.Attach': 'Attach',
-  'Close': 'Close',
-  'Clear': 'Clear',
-  'Edit': 'Edit',
-  'Search': 'Search',
-  'News': 'News',
-  'News.Search': 'Search News',
-  'AccDescr.Volume': 'Volume',
-  'Save': 'Save'
-};
+const EN_STRINGS = pickKeys(lang, [
+  'Cancel',
+  'Chat.Input.Attach',
+  'Close',
+  'Clear',
+  'Edit',
+  'Search',
+  'News',
+  'News.Search',
+  'AccDescr.Volume',
+  'Save'
+]);
 
 const KY_STRINGS = {
   'Cancel': 'Жокко чыгаруу',
@@ -160,7 +162,7 @@ describe('localized attributes on live language switch', () => {
     expect(range.container.querySelector('input')!.getAttribute('aria-label')).toBe('Volume');
 
     search.setPlaceholder('News.Search');
-    expect(search.input.getAttribute('aria-label')).toBe('Search News');
+    expect(search.input.getAttribute('aria-label')).toBe(lang['News.Search']);
 
     await applyPack('ky', KY_STRINGS);
     expect(btn.getAttribute('aria-label')).toBe('Издөө');

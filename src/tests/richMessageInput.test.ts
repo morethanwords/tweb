@@ -14,9 +14,11 @@ import deferredPromise from '@helpers/cancellablePromise';
 import type {ChatInputRichMedia} from '@components/chat/inputEditor/types';
 import {setAppSettingsSilent} from '@stores/appSettings';
 import {isSendShortcutLeft} from '@helpers/dom/isSendShortcutPressed';
-import I18n, {type LangPackKey} from '@lib/langPack';
+import I18n from '@lib/langPack';
 import {SolidJSHotReloadGuardContext} from '@lib/solidjs/hotReloadGuard';
 import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
+import lang from '@/lang';
+import pickKeys from '@helpers/object/pickKeys';
 
 vi.mock('@components/chat/input', () => ({default: class {constructor() {throw new Error('A field must not construct ChatInput');}}}));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
@@ -253,19 +255,19 @@ test('pending upload completes into the new engine after reload and disposal can
 });
 
 test('toolbar buttons, AI corner button, and expand/collapse toggle update aria-label and title on live language switch', async() => {
-  const EN = {
-    'Chat.Input.ExpandEditor': 'Expand',
-    'Chat.Input.CollapseEditor': 'Collapse',
-    'KeyboardShortcuts.Action.Undo': 'Undo',
-    'KeyboardShortcuts.Action.Redo': 'Redo',
-    'Chat.Input.Editor.Toolbar.AI': 'AI',
-    'Chat.Input.Editor.Toolbar.More': 'More',
-    'Chat.Input.Editor.Toolbar.Lists': 'Lists',
-    'Chat.Input.Editor.Toolbar.Table': 'Table',
-    'Chat.Input.Editor.Toolbar.Link': 'Link',
-    'Chat.Input.Editor.Toolbar.Code': 'Code',
-    'Chat.Input.Editor.Toolbar.Math': 'Math'
-  } satisfies Partial<Record<LangPackKey, string>>;
+  const EN = pickKeys(lang, [
+    'Chat.Input.ExpandEditor',
+    'Chat.Input.CollapseEditor',
+    'KeyboardShortcuts.Action.Undo',
+    'KeyboardShortcuts.Action.Redo',
+    'Chat.Input.Editor.Toolbar.AI',
+    'Chat.Input.Editor.Toolbar.More',
+    'Chat.Input.Editor.Toolbar.Lists',
+    'Chat.Input.Editor.Toolbar.Table',
+    'Chat.Input.Editor.Toolbar.Link',
+    'Chat.Input.Editor.Toolbar.Code',
+    'Chat.Input.Editor.Toolbar.Math'
+  ]);
   const KY = {
     'Chat.Input.ExpandEditor': 'Кеңейтүү',
     'Chat.Input.CollapseEditor': 'Жыйыштыруу',

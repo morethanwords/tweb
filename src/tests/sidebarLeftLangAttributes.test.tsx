@@ -4,6 +4,8 @@ import {render} from 'solid-js/web';
 import I18n, {i18n} from '@lib/langPack';
 import {SolidJSHotReloadGuardContext} from '@lib/solidjs/hotReloadGuard';
 import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
+import lang from '@/lang';
+import pickKeys from '@helpers/object/pickKeys';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 
 const mocks = vi.hoisted(() => ({
@@ -68,14 +70,14 @@ import {FoldersSidebarContent} from '@components/sidebarLeft/foldersSidebarConte
 import {PendingSuggestion} from '@components/sidebarLeft/pendingSuggestionItem';
 import {renderPendingSuggestion} from '@components/sidebarLeft/pendingSuggestion';
 
-const EN = {
-  'PasscodeLock.TapToLock': 'Tap to lock',
-  'MultiAccount.More': 'More',
-  'Filters': 'Folders',
-  'Close': 'Close',
-  'ChatAutomation.ConnectionReview.Title': 'Confirm connection',
-  'ChatList.Filter.Include.AddChat': 'Add Chats'
-};
+const EN = pickKeys(lang, [
+  'PasscodeLock.TapToLock',
+  'MultiAccount.More',
+  'Filters',
+  'Close',
+  'ChatAutomation.ConnectionReview.Title',
+  'ChatList.Filter.Include.AddChat'
+]);
 
 const KY = {
   'PasscodeLock.TapToLock': 'Кулпулоо үчүн басыңыз',

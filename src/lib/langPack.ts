@@ -2,7 +2,7 @@ import type lang from '@/lang';
 import type langSign from '@/langSign';
 import langPackLocalVersion from '@/langPackLocalVersion';
 import type {StateSettings} from '@config/state';
-import {IS_BETA, MOUNT_CLASS_TO} from '@config/debug';
+import {IS_BETA, IS_PREVIEW, MOUNT_CLASS_TO} from '@config/debug';
 import Modes from '@config/modes';
 import {HelpCountry, LangPackDifference, LangPackString} from '@layer';
 import App from '@config/app';
@@ -87,7 +87,8 @@ export type FormatterArgument = string | number | Node | FormatterArgument[];
 export type FormatterArguments = FormatterArgument[];
 
 export const UNSUPPORTED_LANG_PACK_KEY: LangPackKey = IS_MOBILE ? 'Message.Unsupported.Mobile' : 'Message.Unsupported.Desktop';
-const TEST_LOCAL = IS_BETA && true;
+// a branch's strings are not on the server yet
+const IS_UNRELEASED = IS_BETA || IS_PREVIEW;
 
 export type LocalLangPackString = LangPackString & {local?: true};
 
@@ -221,9 +222,9 @@ namespace I18n {
       commonStateStorage.get('langPack').then((langPack) => langPack || (dontLoadLocal ? undefined : loadLocalLangPack())),
       polyfillPromise
     ]).then(async([langPack]) => {
-      // A preview's saved pack gets only the server's differences, which cannot add a string this build introduced:
-      // the build's own go under it every time (a build made without the dev server keeps the local version).
-      if(import.meta.env.VITE_PREVIEW && !IS_BETA && langPack) {
+      // The saved pack may be of another branch served from this address: the build's own strings replace that one's every
+      // time (a build made without the dev server keeps the local version).
+      if(IS_UNRELEASED && langPack) {
         const local = await importLocalStrings();
         const translated = langPack.strings.filter((string) => !(string as LocalLangPackString).local);
         langPack.strings = localFallbacks(local).concat(translated);
@@ -349,7 +350,7 @@ namespace I18n {
     }).then(([langPack1, langPack2, modules, countries, _, language]) => {
       const local = localFallbacks(modules);
       const translated = langPack1.strings.concat(langPack2?.strings || []);
-      langPack1.strings = TEST_LOCAL ? translated.concat(local) : local.concat(translated);
+      langPack1.strings = local.concat(translated);
       langPack1.countries = countries;
       langPack1.localVersion = localVersion;
       if(language) langPack1.rtl = !!language.pFlags.rtl;
@@ -402,8 +403,12 @@ namespace I18n {
     strings.clear();
     untranslatedKeys.clear();
 
+    // Before a release English is the branch's own, which come first: the server still has the old wording
+    const isLocalKept = IS_UNRELEASED && langPack.lang_code === App.langPackCode;
     for(const string of langPack.strings) {
-      strings.set(string.key as LangPackKey, string);
+      const key = string.key as LangPackKey;
+      if(isLocalKept && !(string as LocalLangPackString).local && strings.has(key)) continue;
+      strings.set(key, string);
     }
 
     const rtl = langPack.rtl ?? isRTLLangCode(langPack.lang_code);
@@ -492,13 +497,18 @@ namespace I18n {
       return;
     }
 
-    previous.forEach((module) => Object.keys(module.default).forEach((key) => {
-      strings.delete(key as LangPackKey);
-      untranslatedKeys.delete(key as LangPackKey);
+    const isTranslated = (key: LangPackKey) => lastAppliedLangCode !== App.langPackCode &&
+      strings.has(key) && !(strings.get(key) as LocalLangPackString).local;
+    previous.forEach((module) => (Object.keys(module.default) as LangPackKey[]).forEach((key) => {
+      if(isTranslated(key)) return;
+      strings.delete(key);
+      untranslatedKeys.delete(key);
     }));
     for(const string of localFallbacks(await importLocalStrings())) {
-      strings.set(string.key as LangPackKey, string);
-      if(languageRTL) untranslatedKeys.add(string.key as LangPackKey);
+      const key = string.key as LangPackKey;
+      if(isTranslated(key)) continue;
+      strings.set(key, string);
+      if(languageRTL) untranslatedKeys.add(key);
     }
     updateElements();
   }

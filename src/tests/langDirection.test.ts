@@ -7,6 +7,9 @@ import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import formatBytes from '@helpers/formatBytes';
 import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
 
+// As released: before that the build's own English replaces the saved one.
+vi.mock('@config/debug', async(importOriginal) => ({...await importOriginal<typeof import('@config/debug')>(), IS_BETA: false}));
+
 function applyStoredPack(langCode: string, rtl?: boolean) {
   return applyCachedLangPack(langCode, {Cancel: 'إلغاء'}, {
     rtl,
