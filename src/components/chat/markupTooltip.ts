@@ -409,7 +409,7 @@ export default class MarkupTooltip {
   private setTooltipPosition() {
     const {input} = this;
     if(!input) return;
-    const selection = document.getSelection();
+    const selection = input.ownerDocument.getSelection();
     if(!selection?.rangeCount) return;
     const range = selection.getRangeAt(0);
 
