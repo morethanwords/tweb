@@ -104,6 +104,7 @@ import cloneDOMRect from '@helpers/dom/cloneDOMRect';
 import isVideoStalled from '@helpers/dom/isVideoStalled';
 import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
+import {LONG_VIDEO_DURATION} from '@components/mediaPosition';
 import {isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {hotHost, hotHostsBy} from '@helpers/hotModule';
@@ -2255,7 +2256,7 @@ export default class AppMediaViewerBase<
           video.muted = true;
           video.autoplay = true;
           video.loop = true;
-        } else if(media.duration !== undefined && media.duration < 60) {
+        } else if(media.duration !== undefined && media.duration < LONG_VIDEO_DURATION) {
           video.loop = true;
         }
 

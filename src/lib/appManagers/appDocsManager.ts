@@ -39,6 +39,7 @@ let uploadWallPaperTempId = 0;
 const FIXED_CHROMIUM_MP4_CACHE_LIMIT = 2;
 // An HLS quality file lists the segments and grows by only a few hundred bytes per minute of video.
 const HLS_QUALITY_FILE_MAX_SIZE = 8 * 1024 * 1024;
+const MAX_MEDIA_POSITIONS = 256; // tdesktop kMaxSavedPlaybackPositions
 const FIXED_CHROMIUM_MP4_CACHE_BYTES_LIMIT = 32 * 1024 * 1024;
 
 type FixedChromiumMp4CacheEntry = {
@@ -534,5 +535,14 @@ export class AppDocsManager extends AppManager {
   public getAltDocsByDocument(docId: DocId) {
     const doc = this.getDocById(docId);
     return doc && this.altDocsByMainMediaDocument[doc.id];
+  }
+
+  /** `position` is in seconds, 0 forgets it */
+  public async saveMediaPosition(docId: DocId, position: number) {
+    const {mediaPositions} = await this.appStateManager.getState();
+    const positions = mediaPositions.filter(([id]) => id !== docId);
+    if(position) positions.push([docId, position]);
+    else if(positions.length === mediaPositions.length) return;
+    this.appStateManager.pushToState('mediaPositions', positions.slice(-MAX_MEDIA_POSITIONS));
   }
 }

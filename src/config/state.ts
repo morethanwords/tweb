@@ -239,6 +239,8 @@ export type State = {
   },
   recentSearch: PeerId[],
   recentlyClosedChats: PeerId[],
+  /** Where long videos, songs and voice messages were left, in seconds; the last played one is last */
+  mediaPositions: [docId: DocId, position: number][],
   walletAddresses: {[userId: UserId]: string},
   version: typeof STATE_VERSION,
   build: typeof BUILD,
@@ -625,6 +627,7 @@ export const STATE_INIT: State = {
   topPeersCache: {},
   recentSearch: [],
   recentlyClosedChats: [],
+  mediaPositions: [],
   walletAddresses: {},
   version: STATE_VERSION,
   build: BUILD,

@@ -795,6 +795,8 @@ export default async function createAudioElement(options: AudioElementOptions): 
     load?.(true);
     if(!el.audio) return;
     setCurrentTime(el.audio, timestamp);
+    // * once more after the controller has put the track where it was left
+    if(el.audio.paused) el.audio.addEventListener('play', () => setCurrentTime(el.audio!, timestamp), {once: true});
     el.togglePlay(undefined, true);
   };
 

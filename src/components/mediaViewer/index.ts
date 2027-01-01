@@ -45,6 +45,7 @@ import copyMessageMediaWithFeedback from '@components/copyMessageMediaWithFeedba
 import {canEditMessageMediaWithEditor, getEditMediaLangKey} from '@components/chat/editMessageMedia';
 import toastError from '@components/toastError';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {getMediaPosition, trackMediaPosition} from '@components/mediaPosition';
 import AlbumThumbs, {AlbumThumbItem, ALBUM_THUMBS_CLASSNAME, getAlbumThumbsHeight} from '@components/mediaViewer/albumThumbs';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {batch, createSignal} from 'solid-js';
@@ -873,7 +874,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       prevTargets,
       nextTargets,
       message,
-      mediaTimestamp: mediaTimestamp ?? sharedAt,
+      mediaTimestamp: mediaTimestamp ?? (media?._ === 'document' ? getMediaPosition(media) : undefined) ?? sharedAt,
+      setupPlayer: ({video}) => trackMediaPosition(video, media as MyDocument, this.managers, () => this.videoPlayer?.video === video),
       noAuthor
     });
     if(this.target) {

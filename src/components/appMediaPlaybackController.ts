@@ -36,6 +36,7 @@ import ListLoader, {ListLoaderOptions} from '../helpers/listLoader';
 import getVoiceAuthor from '@appManagers/utils/messages/getVoiceAuthor';
 import isPlayableDocument from '@appManagers/utils/docs/isPlayableDocument';
 import {ChatType, getMessageChatType} from '@components/chat/chatType';
+import {getMediaPosition, trackMediaPosition} from '@components/mediaPosition';
 
 // TODO: Safari: проверить стрим, включить его и сразу попробовать включить видео или другую песню
 // TODO: Safari: попробовать замаскировать подгрузку последнего чанка
@@ -465,6 +466,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     media.addEventListener('pause', this.onPause);
     media.addEventListener('ended', this.onEnded);
     media.addEventListener('error', this.onError);
+    trackMediaPosition(media, doc, this.managers, () => this.playingMedia === media);
 
     // * listened once it plays: a seek of a paused one (a link to a moment of it, the progress bar) fires a
     // * `timeupdate` too, with nothing played
@@ -875,7 +877,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       return;
     }
 
-    const {peerId, mid, message} = details;
+    const {peerId, mid, message, doc} = details;
 
     this.resumeAfterCall = false;
     this.pausePipForMedia();
@@ -884,6 +886,9 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     if(previousMedia !== media) {
       this.stop();
       this.setMedia(media, message);
+      // * one further than that has been put there by its progress bar; `play` comes late, when a loaded one is already moving
+      const position = media.currentTime < 1 && getMediaPosition(doc);
+      if(position) setCurrentTime(media, position);
 
       const verify = (element: MediaItem) => element.mid === mid && element.peerId === peerId;
       const listLoader = this.listLoader;
