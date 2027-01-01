@@ -3922,6 +3922,14 @@ export default class AppSearchSuper {
     }
   }
 
+  /** What is saved from the profile's peer is kept in another chat, so its tab comes and goes as that one changes */
+  public async refreshSavedTab(canView: MaybePromise<boolean> = this.canViewSaved()) {
+    const mediaTab = this.mediaTabsMap.get('saved');
+    const middleware = this.middleware.get();
+    const hide = !await canView;
+    if(mediaTab && middleware()) this.setMediaTabHidden(mediaTab, hide);
+  }
+
   public canViewSaved() {
     const {peerId, threadId} = this.searchContext;
     if(threadId || rootScope.myId === peerId) {

@@ -322,6 +322,10 @@ const SharedMedia: Component = () => {
     if(threadId) {
       _renderNewMessage(message, undefined, threadId);
     }
+
+    if(peerId === rootScope.myId && tab.peerId !== peerId && tab.peerId === threadId && !tab.threadId) {
+      void tab.searchSuper.refreshSavedTab(true);
+    }
   };
 
   const _deleteDeletedMessages = (
@@ -411,6 +415,10 @@ const SharedMedia: Component = () => {
   };
 
   const deleteDeletedMessages = (peerId: PeerId, msgs: BroadcastEvents['history_delete']['msgs']) => {
+    if(peerId === rootScope.myId) {
+      void tab.searchSuper.refreshSavedTab();
+    }
+
     const h = historiesStorage[peerId];
     if(!h) return;
     const mids = [...msgs.keys()];
@@ -764,6 +772,7 @@ const SharedMedia: Component = () => {
       searchSuper.usedFromHistory[inputFilter!] = 0;
       searchSuper.setCounter(type, 0);
     });
+    if(peerId === rootScope.myId) void searchSuper.refreshSavedTab(false);
 
     if(tab.peerId === peerId) {
       void searchSuper.refreshMediaCounters();
