@@ -84,6 +84,7 @@ function createInput() {
     setMessageInputExpanded: vi.fn(),
     setShrinking: vi.fn(),
     onRecordingChange: vi.fn(),
+    announceActivity: vi.fn(),
     updateSendBtn: vi.fn()
   } as any;
 }

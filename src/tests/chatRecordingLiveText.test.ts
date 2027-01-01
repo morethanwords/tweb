@@ -39,6 +39,7 @@ async function recordingWithLiveText(options: {active?: boolean, recordPaused?: 
   const afterStop: (() => void)[] = [];
   const input = {
     chat: {type: 'chat', middlewareHelper: chatMiddleware, getMessageSendingParams: () => ({})},
+    announceActivity: vi.fn(),
     getDictationTurn: () => 0,
     isInputEmpty: () => true,
     canSendPlain: () => options.canSendPlain ?? true,

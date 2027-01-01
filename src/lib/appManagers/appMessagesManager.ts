@@ -39,6 +39,7 @@ import sliceMessageEntities from '@helpers/sliceMessageEntities';
 import debounce from '@helpers/schedulers/debounce';
 import {AppManager} from '@appManagers/manager';
 import getPhotoMediaInput from '@appManagers/utils/photos/getPhotoMediaInput';
+import isNonSupportBot from '@appManagers/utils/bots/isNonSupportBot';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import getDialogsPaginationOffsets from '@appManagers/utils/dialogs/getDialogsPaginationOffsets';
@@ -3926,6 +3927,8 @@ export class AppMessagesManager extends AppManager {
       uploadPromise: ReturnType<ApiFileManager['upload']>,
       thumbUpload: CancellablePromise<InputFile>;
 
+    // The next message can already have a different sender while this file is still uploading.
+    const announceUpload = !activeEphemeralContext && !options.sendAsPeerId?.isAnyChat();
     const upload = () => {
       if(isDocument) {
         let inputMedia: InputMedia = {
@@ -3962,7 +3965,7 @@ export class AppMessagesManager extends AppManager {
               if(message && (activeEphemeralContext || (err as ApiError)?.type === 'UPLOAD_CANCELED' && !isCanceledByFailure)) {
                 this.cancelPendingMessage(message.random_id);
               }
-              if(!activeEphemeralContext) {
+              if(announceUpload) {
                 this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId).catch(noop);
               }
               sentDeferred.reject(err);
@@ -3970,8 +3973,7 @@ export class AppMessagesManager extends AppManager {
 
             uploadPromise.addNotifyListener((progress: Progress) => {
               const percents = Math.max(1, Math.floor(100 * progress.done / progress.total));
-              // Do not broadcast upload progress for an ephemeral send. Only its recipient should see the send.
-              if(actionName && !activeEphemeralContext) {
+              if(actionName && announceUpload) {
                 this.sendUploadAction(peerId, options.threadId, {_: actionName, progress: percents | 0});
               }
               sentDeferred.notifyAll?.(progress);
@@ -4176,7 +4178,7 @@ export class AppMessagesManager extends AppManager {
               return;
             }
           }
-          if(!activeEphemeralContext) {
+          if(announceUpload) {
             this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId);
           }
 
@@ -4301,7 +4303,7 @@ export class AppMessagesManager extends AppManager {
 
     let photo: MyPhoto | undefined, document: MyDocument | undefined;
 
-    let actionName: Extract<SendMessageAction['_'], 'sendMessageUploadAudioAction' | 'sendMessageUploadDocumentAction' | 'sendMessageUploadPhotoAction' | 'sendMessageUploadVideoAction'> | undefined;
+    let actionName: Extract<SendMessageAction['_'], 'sendMessageUploadAudioAction' | 'sendMessageUploadDocumentAction' | 'sendMessageUploadPhotoAction' | 'sendMessageUploadRoundAction' | 'sendMessageUploadVideoAction'> | undefined;
 
     if(isDocument) {
       attachType = 'document';
@@ -4374,7 +4376,7 @@ export class AppMessagesManager extends AppManager {
     } else if(getEnvironment().VIDEO_MIME_TYPES_SUPPORTED.has(fileType as VIDEO_MIME_TYPE)) {
       attachType = 'video';
       apiFileName = 'video.mp4';
-      actionName = 'sendMessageUploadVideoAction';
+      actionName = args.isRoundMessage ? 'sendMessageUploadRoundAction' : 'sendMessageUploadVideoAction';
 
       const videoAttribute: DocumentAttribute.documentAttributeVideo = {
         _: 'documentAttributeVideo',
@@ -4714,7 +4716,9 @@ export class AppMessagesManager extends AppManager {
     const inputPeer = this.appPeersManager.getInputPeerById(peerId);
     const clearsDraft = this.makeDraftClearing(options);
     const invoke = (multiMedia: InputSingleMedia[]) => {
-      this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId);
+      if(!options.sendAsPeerId?.isAnyChat()) {
+        this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId);
+      }
 
       const deferred = deferredPromise<void>();
       this.sendSmthLazyLoadQueue.push({
@@ -16154,6 +16158,14 @@ export class AppMessagesManager extends AppManager {
     this.setTyping(peerId, action, true, threadId).catch(noop);
   }
 
+  // As in Android's ChatObject.getSendAsPeerId, an explicit sender takes precedence over anonymous admin rights.
+  private isActivityUnneeded(peerId: PeerId) {
+    if(peerId.isUser()) return isNonSupportBot(this.appPeersManager.getPeer(peerId) as User.user);
+    const sendAs = (this.appProfileManager.getCachedFullChat(peerId.toChatId()) as ChatFull.channelFull | undefined)?.default_send_as;
+    return this.appPeersManager.isBroadcast(peerId) ||
+      (sendAs ? this.appPeersManager.getPeerId(sendAs) !== this.appPeersManager.peerId : this.isAnonymousSending(peerId));
+  }
+
   public async setTyping(
     peerId: PeerId,
     action: SendMessageAction,
@@ -16171,7 +16183,8 @@ export class AppMessagesManager extends AppManager {
       !(await this.canSendToPeer(peerId)) ||
       peerId === this.appPeersManager.peerId ||
       (!force && !isDraftAction && typing?.action?._ === action._) ||
-      this.appPeersManager.isMonoforum(peerId)
+      this.appPeersManager.isMonoforum(peerId) ||
+      (!isDraftAction && action._ !== 'sendMessageStopDraftAction' && this.isActivityUnneeded(peerId))
     ) {
       return Promise.resolve(false);
     }

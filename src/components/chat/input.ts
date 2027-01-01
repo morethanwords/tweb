@@ -3466,6 +3466,7 @@ export default class ChatInput {
 
   public cleanup(helperToo = true) {
     this.onTargetLeaving();
+    this.lastTimeType = 0;
     this.recordingController?.onChatTargetChange();
     this.setMessageInputExpanded(false);
     this.sendingMessage = this.savingEdit = undefined;
@@ -3479,7 +3480,6 @@ export default class ChatInput {
 
     cancelSelection();
 
-    this.lastTimeType = 0;
     this.startParam = undefined;
     this.fieldBeforeEdit = this.replyAfterEdit = undefined;
 
@@ -4907,7 +4907,7 @@ export default class ChatInput {
       this.fileInput.multiple = !ephemeralComposer;
     }
 
-    if(ephemeralComposer) this.announceTyping(true);
+    if(ephemeralComposer) this.announceActivity();
 
     if(ephemeralComposer && this.inlineHelper) {
       this.inlineHelper.toggle(true, true);
@@ -4915,10 +4915,10 @@ export default class ChatInput {
     }
   }
 
-  private announceTyping(isEmpty: boolean) {
+  public announceActivity(action?: 'sendMessageTypingAction' | 'sendMessageRecordAudioAction' | 'sendMessageRecordRoundAction') {
     const {peerId, threadId, type} = this.chat;
     const {appMessagesManager} = this.managers;
-    if(isEmpty) {
+    if(!action) {
       if(this.lastTimeType) {
         this.lastTimeType = 0;
         appMessagesManager.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, threadId);
@@ -4927,7 +4927,8 @@ export default class ChatInput {
       return;
     }
 
-    if(this.ephemeralComposer || this.isWelcomeComposer || this.editMsgId || type === ChatType.Scheduled) {
+    // The chosen sender survives a full chat refresh, which temporarily clears default_send_as in the worker.
+    if(this.sendAsPeerId?.isAnyChat() || this.ephemeralComposer || this.isWelcomeComposer || this.editMsgId || type === ChatType.Scheduled) {
       return;
     }
 
@@ -4935,7 +4936,7 @@ export default class ChatInput {
     const time = Date.now();
     if((time - this.lastTimeType) >= 5000) {
       this.lastTimeType = time;
-      appMessagesManager.setTyping(peerId, {_: 'sendMessageTypingAction'}, true, threadId);
+      appMessagesManager.setTyping(peerId, {_: action}, true, threadId);
     }
   }
 
@@ -4956,7 +4957,7 @@ export default class ChatInput {
     const isUserInput = !!(e?.isTrusted || (e as ChatInputEditorInputEvent)?.chatInputEditorUserInput);
 
     const isEmpty = !richValue.trim();
-    if(isEmpty || isUserInput) this.announceTyping(isEmpty);
+    if(isEmpty || isUserInput) this.announceActivity(isEmpty ? undefined : 'sendMessageTypingAction');
     if(isEmpty) {
       this.keepReplyMarkupToggle = false;
       MarkupTooltip.getInstance().hide();

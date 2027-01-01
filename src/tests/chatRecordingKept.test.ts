@@ -16,6 +16,7 @@ function setup(options: {starsAmount?: number, ephemeral?: boolean} = {}) {
     chat: {starsAmount: options.starsAmount, getMessageSendingParams: () => ({}), middlewareHelper: getMiddleware()},
     getDictationTurn: () => 0,
     isInputEmpty: () => true,
+    announceActivity: vi.fn(),
     paidMessageInterceptor: {confirmPayment},
     resetSendingFlags: vi.fn()
   };

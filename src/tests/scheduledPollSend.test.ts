@@ -108,6 +108,7 @@ test('a recording made in Scheduled Messages is paused, and goes at the time pic
     input: {
       chat: {type: ChatType.Scheduled, getMessageSendingParams: () => ({}), middlewareHelper: getMiddleware()},
       scheduleSending,
+      announceActivity: noop,
       getDictationTurn: () => 0,
       isInputEmpty: () => true
     },

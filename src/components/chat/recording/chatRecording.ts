@@ -549,6 +549,12 @@ export default class ChatRecording {
     }
   }
 
+  // * told as the sound comes (as tdesktop VoiceRecordBar::recordUpdated): in a hidden tab too, and not on a pause
+  private announceRecording() {
+    if(this.recordingEphemeral || this.recordStopRequested || this.isRecordingTargetGone()) return;
+    this.input.announceActivity(this.recordingType === 'video' ? 'sendMessageRecordRoundAction' : 'sendMessageRecordAudioAction');
+  }
+
   private onPauseToggleClick = () => {
     if(!this.active) return;
     if(this.recordingType === 'video') {
@@ -574,6 +580,7 @@ export default class ChatRecording {
       if(typeof this.recorder.pause !== 'function') return;
       this.recordAccumulatedMs += Date.now() - this.recordStartTime;
       this.recordPaused = true;
+      this.input.announceActivity();
       this.liveWaveformAnalyser?.setPaused(true);
       this.waveformAnalyser?.setPaused(true);
       const fullPeaks = this.waveformAnalyser?.getCurrentPeaks();
@@ -611,6 +618,7 @@ export default class ChatRecording {
     } else {
       this.recordAccumulatedMs += Date.now() - this.recordStartTime;
       this.recordPaused = true;
+      this.input.announceActivity();
       this.liveWaveformAnalyser?.setPaused(true);
       this.waveformAnalyser?.setPaused(true);
       const fullPeaks = this.waveformAnalyser?.getCurrentPeaks();
@@ -1005,8 +1013,10 @@ export default class ChatRecording {
 
   private stopActiveRecorder() {
     const recorder = this.getActiveRecorder();
-    if(recorder) this.recordStopRequested = true;
-    recorder?.stop();
+    if(!recorder) return;
+    this.recordStopRequested = true;
+    this.input.announceActivity();
+    recorder.stop();
   }
 
   private onPlaybackSeek(progress: number) {
@@ -1393,6 +1403,7 @@ export default class ChatRecording {
       this.waveformAnalyser = new VoiceWaveformAnalyser(sourceNode);
       const liveWaveformAnalyser = this.liveWaveformAnalyser = new LiveWaveformAnalyser(sourceNode);
       liveWaveformAnalyser.onpeak = (peak) => {
+        this.announceRecording();
         this.voiceRecordingPanel?.pushPeak(peak);
         this.liveText?.setLevel(peak);
       };
@@ -1543,7 +1554,9 @@ export default class ChatRecording {
       this.waveformAnalyser = new VoiceWaveformAnalyser(source);
       const liveWaveformAnalyser = this.liveWaveformAnalyser = new LiveWaveformAnalyser(source);
       liveWaveformAnalyser.onpeak = (peak) => {
-        if(this.recordingType === 'video') this.voiceRecordingPanel?.pushPeak(peak);
+        if(this.recordingType !== 'video') return;
+        this.announceRecording();
+        this.voiceRecordingPanel?.pushPeak(peak);
       };
     } catch(e) {
       console.error('[ChatInput] video waveform setup error:', e);

@@ -4864,7 +4864,7 @@ export class AppImManager extends EventListenerBase<{
   public setChoosingStickerTyping(cancel: boolean) {
     // the stickers helper hides after a transition: its chat can be closed by then (an account switch)
     const {chat} = this;
-    if(!chat?.peerId) {
+    if(!chat?.peerId || chat.input?.sendAsPeerId?.isAnyChat()) {
       return;
     }
 

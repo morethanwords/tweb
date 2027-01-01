@@ -17,7 +17,6 @@ function makeManagers() {
   const uploadPromises: {[fileName: string]: ReturnType<typeof deferredPromise<any>>} = {};
   const upload = vi.fn(({fileName}: {file: Blob, fileName?: string}) => {
     const deferred = deferredPromise<any>();
-    deferred.addNotifyListener = vi.fn();
     deferred.cancel = () => deferred.reject(makeError('UPLOAD_CANCELED'));
     if(fileName) uploadPromises[fileName] = deferred;
     return deferred;
@@ -95,6 +94,14 @@ async function sendQueuedFile(manager: AppMessagesManager, options: Partial<Para
 }
 
 describe('a file send waiting its turn to upload', () => {
+  it.each([true, false])('only announces uploads from the personal account (as channel: %s)', async(asChannel) => {
+    const {manager, queued, upload} = makeManagers();
+    await sendQueuedFile(manager, {peerId: (-5).toPeerId(), sendAsPeerId: asChannel ? (-9).toPeerId() : peerId});
+    queued[0].load();
+    upload.mock.results[0].value.notifyAll({done: 1, total: 5});
+    expect((manager as any).sendUploadAction).toHaveBeenCalledTimes(asChannel ? 0 : 1);
+  });
+
   it('is uploaded once its turn comes', async() => {
     const {manager, queued, upload} = makeManagers();
     await sendQueuedFile(manager);

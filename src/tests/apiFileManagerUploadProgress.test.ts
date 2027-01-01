@@ -3,6 +3,7 @@ import '@helpers/peerIdPolyfill';
 import makeUploadFileManager from '@/tests/helpers/uploadFileManager';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import type {Progress} from '@lib/appDownloadManager';
+import noop from '@helpers/noop';
 
 describe('ApiFileManager.upload progress', () => {
   it('tells the upload\'s listeners how far it has gone, as well as the tabs', async() => {
@@ -37,8 +38,11 @@ describe('AppMessagesManager: telling a chat that files are being sent', () => {
         isForum: (peerId: PeerId) => forumPeerIds.includes(peerId),
         isBotforum: () => false,
         isMonoforum: () => false,
+        isBroadcast: () => false,
+        getPeer: () => ({_: 'chat'}),
         peerId: (99 as UserId).toPeerId(false)
-      }
+      },
+      appProfileManager: {getCachedFullChat: noop}
     });
     vi.spyOn(manager, 'canSendToPeer').mockResolvedValue(true);
 
