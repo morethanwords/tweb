@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{i as e}from"./toast-CKTc0vvz.js";import{d as t,f as n}from"./sentCode-_w2_X3-V.js";async function r(r,i){if(r._!==`auth.sentCodeSuccess`){let e=n(r,i.phone_number);(i.onSentCode??(e=>i.navigate(t(e))))(e);return}let{authorization:a}=r;a._===`auth.authorization`?(await i.managers.apiManager.setUser(a.user),await i.toIm()):i.phone_code_hash?i.navigate({name:`signUp`,payload:{phone_number:i.phone_number,phone_code_hash:i.phone_code_hash}}):(console.error(`auth: sign-up required, but no phone_code_hash to sign up with`,r),e({langPackKey:`Error.AnError`}),i.navigate({name:`signIn`}))}export{r as t};
+//# sourceMappingURL=continueLogin-BDWnKNBz.js.map

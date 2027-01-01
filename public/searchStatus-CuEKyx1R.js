@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{$a as e,Xn as t,Ya as n,bn as r,cd as i,md as a,qa as o,ro as s}from"./index-T46HVg59.js";var c={loading:`_loading_125tt_1`,preloader:`_preloader_125tt_6`,empty:`_empty_125tt_11`},l=s(`<div role=status aria-live=polite>`);function u(s){return(()=>{var u=l();return n(u,i(r,{get class(){return c.preloader}})),a(n=>{var r=t(c.loading,s.class),i=s[`aria-label`];return r!==n.e&&o(u,n.e=r),i!==n.t&&e(u,`aria-label`,n.t=i),n},{e:void 0,t:void 0}),u})()}function d(e){return(()=>{var r=l();return n(r,()=>e.children),a(()=>o(r,t(c.empty,e.class))),r})()}export{u as n,d as t};
-//# sourceMappingURL=searchStatus-CuEKyx1R.js.map

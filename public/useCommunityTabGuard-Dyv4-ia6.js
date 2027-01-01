@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Yr as e,dd as t,ni as n}from"./index-T46HVg59.js";function r(e){let{community:t}=e;return t?._===`communityForbidden`||t?._===`community`&&t.pFlags.left?!0:e.joinedCommunities!==null&&!e.joinedCommunities.some(t=>t.id.toChatId()===e.communityId)}function i(i,a){if(!a)return;let o=e(()=>a),s=n(),c=!1;t(()=>{!c&&r({communityId:a,community:o(),joinedCommunities:s()})&&(c=!0,queueMicrotask(()=>i.close()))})}export{i as t};
-//# sourceMappingURL=useCommunityTabGuard-Dyv4-ia6.js.map

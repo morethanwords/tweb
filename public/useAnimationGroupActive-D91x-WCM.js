@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Fd as e,Kn as t,Qd as n,Rd as r,_o as i,to as a}from"./index-pTsSNpAp.js";function o(e,t){e.ownerDocument.querySelectorAll(`.`+t).forEach(e=>{e.disposeMount?.(),e.remove()})}function s(t,n,r){o(t,n);let s=t.ownerDocument.createElement(`div`);return s.classList.add(n),t.after(s),s.disposeMount=i(()=>e(a,{get children(){return r()}}),s),s}function c(e,i,a){r(()=>{if(i()){t.refreshGroup(e);return}let r=a();r&&n(t.holdUnder(r)),t.checkAnimations(!0,e)})}export{s as n,o as r,c as t};
+//# sourceMappingURL=useAnimationGroupActive-D91x-WCM.js.map

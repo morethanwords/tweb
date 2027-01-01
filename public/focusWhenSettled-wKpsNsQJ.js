@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Sp as e,fp as t}from"./index-T46HVg59.js";var n=1e3;function r(e){let t=[];for(let n=e;n&&typeof n.getAnimations==`function`;n=n.parentElement)for(let e of n.getAnimations())e.effect?.getTiming().iterations!==1/0&&t.push(e);return t}function i(i,a,o=()=>i.focus()){let s=!1,c=0,l=()=>!s&&(!a||a()),u=async()=>{let a=Date.now()+n;for(await e();l()&&Date.now()<a;){let e=r(i);if(!e.length)break;await Promise.race([Promise.all(e.map(e=>e.finished.catch(()=>{}))),t(Math.max(0,a-Date.now()))])}l()&&o()},d=()=>{l()&&(i.isConnected?u():c=requestAnimationFrame(d))};return c=requestAnimationFrame(d),()=>{s=!0,cancelAnimationFrame(c)}}export{i as t};
-//# sourceMappingURL=focusWhenSettled-wKpsNsQJ.js.map

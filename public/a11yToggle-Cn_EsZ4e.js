@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Am as e,Fd as t,wl as n}from"./index-pTsSNpAp.js";import{n as r}from"./a11yRestart-CjTxjBNW.js";import{a as i}from"./confirmationPopup-HXxUAW7d.js";import{t as a}from"./rowTsx-CdOALv3L.js";function o(o){let s,c=t=>{o.onChange(t),t!==e.a11y&&r(t,s,o.hasOtherChanges).then(()=>o.onRestart(),()=>o.onChange(e.a11y))};return t(a,{get children(){return[t(a.CheckboxFieldToggle,{get children(){return t(i,{toggle:!0,get checked(){return o.checked},ref:e=>s=e.input,onChange:c})}}),t(a.Title,{get children(){return n(o.title)}}),t(a.Subtitle,{get children(){return n(`Experimental.A11y.Subtitle`)}})]}})}export{o as t};
+//# sourceMappingURL=a11yToggle-Cn_EsZ4e.js.map

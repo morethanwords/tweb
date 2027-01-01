@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Ad as e,Fd as t}from"./index-pTsSNpAp.js";import{t as n}from"./rowTsx-CdOALv3L.js";import{n as r}from"./sticker-Cozr0vnp.js";function i(i){return t(n.Media,{size:`small`,get children(){return t(e,{get when(){return i.sticker},children:e=>t(r,{get sticker(){return e()},width:32,height:32})})}})}export{i as t};
+//# sourceMappingURL=reactionStickerPreview-D0W49cJR.js.map

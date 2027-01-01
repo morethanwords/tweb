@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Dd as e,Fd as t,So as n,Vd as r,Xn as i,fo as a,go as o,mo as s}from"./index-pTsSNpAp.js";import{l as c}from"./format-DBj-SA_r.js";import{t as l}from"./wallet.module-BZAqy1vY.js";var u=n(`<span>`),d=n(`<span><span dir=ltr>`);function f(n){let f=()=>c(n.address,n.perLine??4).map(e=>e.split(` `));return(()=>{var c=u();return s(c,t(e,{get each(){return f()},children:(i,c)=>(()=>{var f=d(),p=f.firstChild;return s(p,t(e,{each:i,children:(e,t)=>[o(()=>t()?` `:``),(()=>{var i=u();return s(i,e),r(()=>a(i,(c()+t())%2?n.mutedClass??l.addressGroupMuted:void 0)),i})()]})),r(()=>a(f,l.addressGroupLine)),f})()})),r(()=>a(c,i(l.addressGroups,n.class))),c})()}export{f as t};
+//# sourceMappingURL=addressGroups-Do1Onh1-.js.map

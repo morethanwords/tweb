@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+var e={"&":`&amp;`,"<":`&lt;`,">":`&gt;`,'"':`&quot;`},t=t=>n=>n.replace(t,t=>e[t]),n=t(/[&<>]/g),r=t(/[&<>"]/g),i=t(/[&"]/g);function a(e){return n(e).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g,e=>{let t=e.charCodeAt(0),n=e.charCodeAt(1);return`&#`+((t-55296)*1024+(n-56320)+65536)+`;`}).replace(/([^\#-~| |!])/g,e=>`&#`+e.charCodeAt(0)+`;`)}export{n as i,r as n,i as r,a as t};
+//# sourceMappingURL=encodeEntities-BpreYqfy.js.map

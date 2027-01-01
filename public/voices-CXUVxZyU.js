@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{t as e}from"./privacyTab-CTiJUOhT.js";import{t}from"./privacySection-B7GAFNy9.js";import{no as n,wl as r}from"./index-pTsSNpAp.js";import{o as i}from"./toast-CKTc0vvz.js";var a=`PrivacyVoiceMessagesInfo`,o=e(`privacy-voices`,e=>{new t({tab:e,title:`PrivacyVoiceMessagesTitle`,inputKey:`inputPrivacyKeyVoiceMessages`,captions:[a,a,a],exceptionTexts:[`PrivacySettingsController.NeverAllow`,`PrivacySettingsController.AlwaysAllow`],appendTo:e.scrollable,managers:e.managers,premiumOnly:!0,premiumCaption:r(`Privacy.VoiceMessagesPremiumCaption`,[i(()=>{n.showPremiumPopup()})]),premiumError:`PrivacySettings.Voice.PremiumError`})});export{o as default};
+//# sourceMappingURL=voices-CXUVxZyU.js.map

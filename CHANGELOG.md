@@ -20,12 +20,12 @@ Subtitles are made right on your device. Choose their size, font and colors, and
 #### 📞 Calls in Firefox
 Voice and video calls, voice chats and video chats now work in Firefox too.
 
-Turn a call into a group call with **Add People**, and check the call's encryption emoji right at its top. On a weak connection, bits of speech that got lost are filled back in.
+Turn a call into a group call with **Add People**, then write messages and send reactions right in it. On a weak connection, bits of speech that got lost are filled back in.
 
 #### 🚀 Opens sooner
 After a reload your chat list shows up sooner, and so does the QR code on the sign-in page.
 
-A tab also takes less memory and less of your computer's power, and a very long message with a spoiler no longer slows everything down.
+Chats open and scroll more smoothly on Android, photos and videos leave as soon as you press Send, and a tab takes less memory and less of your computer's power.
 
 #### 📖 PDFs in the app
 A PDF opens right in Telegram: read it, search it and zoom in without downloading it.
@@ -44,7 +44,12 @@ It opens beside the chat, so the conversation stays in sight, and its menu can o
 - With a chat's translation on, your own messages are translated too, so the whole conversation reads in one language.
 - On a phone, a double tap on a message puts your quick reaction on it.
 - A long article shows the rest only when you press **Read More**, right where you are, so a chat no longer jumps as it opens.
-- Copy part of an article and paste it into the message field: headings, lists, quotes and tables stay as they were.
+- Copy part of an article or several messages at once and paste them into the message field: headings, lists, quotes and tables stay as they were.
+- On a computer, keep the pointer on the heart next to a message to choose from all the reactions.
+- Select several chats and put them all in a folder at once.
+- Hand your group or channel over to someone else. If you leave it, you see who becomes the owner and can choose another person.
+- Download a photo or video hidden under a spoiler without opening it.
+- On Android, Enter can send your messages: turn it on in **Settings → Keyboard Shortcuts**.
 - An animated WebP picture is sent as a file and keeps moving, instead of turning into a still photo.
 - Search in a chat on a phone keeps its results bar at the bottom, within reach of your thumb.
 - The chat list has a title now, and it tells you when Telegram is connecting or updating.
@@ -58,30 +63,39 @@ It opens beside the chat, so the conversation stays in sight, and its menu can o
 
 <details><summary>🔐 Security and settings</summary>
 
-- **Passcode Lock** locks every Telegram Web tab at once, and the auto-lock waits while you use any of them.
+- **Passcode Lock** locks every Telegram Web tab at once, the auto-lock waits while you use any of them, and unlocking brings you back to the same place in the chat.
+- When a site or an app logs you in with Telegram, you see who asks and from where, and choose which of your accounts to use.
+- If you use a keyboard or a screen reader instead of a mouse, turn on **Keyboard and Screen Readers** in **General** settings, or press Tab right after Telegram opens.
 - Before opening a link whose text isn't its address, or whose address uses look-alike letters, Telegram asks and shows the whole address.
 - A setting you change in one tab shows up in your other Telegram Web tabs right away.
-- A browser too old for Telegram Web now gets a page that says which browsers it works in, instead of a blank screen.
+- If your browser is too old for Telegram Web or blocks its data, you now see what to do about it instead of a blank screen.
 
 </details>
 
 <details><summary>🧰 Fixes</summary>
 
-- pressing ↑ right after sending a message could open the previous one for editing;
-- expanding a post in **News** could hide a spoiler you had just revealed;
 - opening a chat could crash the tab in Samsung Internet and Opera on Android, or turn the screen grey in Ferdium;
-- switching chats quickly could save one chat's text as another chat's draft, or clear a draft;
+- switching chats quickly could send your message to the wrong chat, mix up drafts, or show another chat's messages and wallpaper;
+- a new message could throw you to the end of the chat while you were reading the unread ones;
+- a pinned chat could go back to an old message when you switched folders;
+- unread counters could be wrong after you read a chat on another device;
 - if you switched chats while the browser was asking for microphone access, recording could start in the wrong chat;
 - after a laptop woke from sleep, the chat background could turn black and stickers go blank;
 - a photo in an album could hide under another one or shrink to a thin strip;
 - saving a bot's profile in Edit Bot could rename your own account;
 - a transparent picture or GIF could be sent on a black background;
+- in Safari, the blur brush in the photo editor didn't blur anything;
+- a scheduled message could go at the wrong time if your computer's clock was off;
 - closing a Telegram Web tab could stop videos playing in the others, or leave them on "Updating..." until a reload;
 - a click on a notification could open the wrong account, or the chat instead of its topic;
+- the first notification and the first call in a tab you weren't looking at came without a sound;
 - reactions to your messages sent notifications even from muted chats;
 - in group calls, some versions of Safari showed nobody's video;
 - selecting part of a message with the mouse did not always work;
 - a photo could flash or twitch as it opened;
+- some buttons of the player were out of reach in a narrow video;
+- on an iPhone, the app could stay squeezed into half the screen after you turned the phone back;
+- bold text in Chinese, Japanese, Arabic, Hebrew and Greek didn't look bold;
 - long button names were cut off, and in Arabic, Hebrew and Persian usernames and prices could read in the wrong order;
 - an emoji status set for a while stayed after its time was up;
 - the message about an update could fail to arrive while another Web K tab was open;

@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{gd as e,qu as t}from"./index-T46HVg59.js";import{Zs as n}from"./app0-BqigTxyB.js";function r(r){let i=t();return{selector:e(e=>(r.middleware.onClean(()=>{e(),i.resolve()}),new n({...r,multiSelect:!1,headerSearch:!0,placeholder:`SearchPlaceholder`,meAsSaved:!1,onFirstRender:()=>{i.resolve()}}))),loadPromise:i}}function i(e){return r({...e,peerType:[`channelParticipants`]})}export{r as n,i as t};
-//# sourceMappingURL=participantsSelector-DOBSPcxe.js.map

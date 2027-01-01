@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{r as e,t}from"./browser-L_zkcac4.js";var n=16384;function r(r,i,a){let o;if(a===void 0)o=e(new Uint8Array(r));else{let e=[],i=0,s=!1,c=new t(t=>{s||(i+=t.length,i>a?s=!0:e.push(t))}),l=new Uint8Array(r),u=0;do{let e=l.subarray(u,u+=n);c.push(e,u>=l.length)}while(u<l.length&&!s);if(s)throw Error(`GZIP_MAX_SIZE_EXCEEDED`);o=new Uint8Array(i);let d=0;for(let t of e)o.set(t,d),d+=t.length}return i?new TextDecoder().decode(o):o}export{r as t};
+//# sourceMappingURL=gzipUncompress-DuP8xBmn.js.map

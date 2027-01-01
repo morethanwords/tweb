@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{lc as e,ln as t}from"./index-T46HVg59.js";import{_t as n,gt as r,pt as i}from"./app2-BAJokRiG.js";function a(a={}){let o=document.createElement(`a`);o.classList.add(`anchor-copy`),o.dir=`ltr`;let s,{mePath:c,username:l}=a;return c&&(o.href=o.innerText=i+c,s=()=>r(c)),l&&(o.href=i+l,o.innerText=`@`+l,s=()=>n(l)),t(o,t=>{e(t),a.onClick?a.onClick(s):s()}),o}export{a as t};
-//# sourceMappingURL=anchorCopy-DVd2z_Sw.js.map

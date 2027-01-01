@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{$a as e,Ya as t,cd as n,dd as r,md as i,qa as a,rd as o,ro as s}from"./index-T46HVg59.js";import{t as c}from"./autoHeight-fyUT-Giy.js";import{r as l}from"./mountAuthFlow-CEqv2aZj.js";var u=s(`<div role=alert>`),d=0;function f(s){let f=`auth-card-error-`+ ++d;return r(()=>{let e=s.describes;e&&(s.content?(e.setAttribute(`aria-invalid`,`true`),e.setAttribute(`aria-describedby`,f)):(e.removeAttribute(`aria-invalid`),e.removeAttribute(`aria-describedby`)))}),n(c,{overflowHidden:!0,get children(){return n(o,{get when(){return s.content},get children(){var n=u();return e(n,`id`,f),t(n,()=>s.content),i(()=>a(n,l.errorLabel)),n}})}})}export{f as t};
-//# sourceMappingURL=AuthCardError-CZnay0vz.js.map

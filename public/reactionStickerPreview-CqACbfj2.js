@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{cd as e,rd as t}from"./index-T46HVg59.js";import{n}from"./sticker-C0eLDPQl.js";import{t as r}from"./rowTsx-26TGXCGI.js";function i(i){return e(r.Media,{size:`small`,get children(){return e(t,{get when(){return i.sticker},children:t=>e(n,{get sticker(){return t()},width:32,height:32})})}})}export{i as t};
-//# sourceMappingURL=reactionStickerPreview-CqACbfj2.js.map

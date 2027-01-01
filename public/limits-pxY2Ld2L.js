@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Co as e,Fd as t,So as n,Vd as r,fo as i,hr as a,mo as o,oo as s,po as c}from"./index-pTsSNpAp.js";var l={inlineRippleLink:`_inlineRippleLink_1n3m3_5`},u=n(`<span>`),d=n=>{let{appImManager:c,PeerTitleTsx:d}=s();return(()=>{var s=u();return s.$$click=()=>{c.setInnerPeer({peerId:n.peerId}),n.onClick?.()},e(a,s,()=>!0),o(s,t(d,{get peerId(){return n.peerId},limitSymbols:32})),r(()=>i(s,l.inlineRippleLink)),s})()};c([`click`]);var f=()=>{let{usePremium:e,useAppConfig:t}=s(),n=e(),r=t();return()=>n()?r.aicompose_tone_saved_limit_premium||20:r.aicompose_tone_saved_limit_default||5};export{d as n,f as t};
+//# sourceMappingURL=limits-pxY2Ld2L.js.map

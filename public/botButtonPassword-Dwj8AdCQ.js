@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{n as e,r as t,t as n}from"./settledPasswordPopup-RA5zK09N.js";import{I as r}from"./avatarEdit-DNwtPkYS.js";import{wl as i}from"./index-pTsSNpAp.js";async function a(a,o){try{return await a({_:`inputCheckPasswordEmpty`})}catch(n){if(e(n)){t(n,i(`BotButtonPassword.Check`),o);return}if(n?.type!==`PASSWORD_HASH_INVALID`)return}try{return await n({titleLangKey:`TwoStepVerification`,descriptionLangKey:`BotButtonPassword.Text`,callback:a})}catch(e){e&&e.type!==`BOT_RESPONSE_TIMEOUT`&&r(e,`bot button password error`,o)}}export{a as default};
+//# sourceMappingURL=botButtonPassword-Dwj8AdCQ.js.map

@@ -66,11 +66,11 @@ describe('a TON price in service message texts', () => {
       price
     });
 
-    expect(await text(declined(TON))).toBe('Alice rejected your offer of Plush Pepe #1 for 5 Grams');
+    expect(await text(declined(TON))).toBe('Alice rejected your offer of 5 Grams for Plush Pepe #1');
     expect(await text(declined(TON), true)).toBe('You rejected Alice\'s offer to buy your Plush Pepe #1 for 5 Grams');
     expect(await text(declined(TON, true))).toBe('Your offer to Alice has expired. 5 Grams for Plush Pepe #1');
     expect(await text(declined(TON, true), true)).toBe('Alice\'s offer has expired. 5 Grams for Plush Pepe #1');
-    expect(await text(declined(STARS))).toBe('Alice rejected your offer of Plush Pepe #1 for 5\u00a0000 Stars');
+    expect(await text(declined(STARS))).toBe('Alice rejected your offer of 5\u00a0000 Stars for Plush Pepe #1');
   });
 
   it('reads the reward for a suggested post the same way', async() => {

@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Td as e,dd as t,vd as n}from"./index-T46HVg59.js";import{n as r}from"./animateValue-B94FCm9T.js";function i(i,a=`y`){let[o,s]=n(0),c=!1,l=e=>{c||(c=!0,r(()=>{c=!1,s(a===`y`?e.scrollTop:Math.abs(e.scrollLeft))}))};return t(()=>{let t=i();if(!t){s(0);return}l(t);let n=()=>l(t);t.addEventListener(`scroll`,n,{passive:!0}),e(()=>{t.removeEventListener(`scroll`,n)})}),o}export{i as t};
-//# sourceMappingURL=useScrollPosition-FBAv7UaQ.js.map

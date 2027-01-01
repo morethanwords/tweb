@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Fd as e,Xn as t}from"./index-pTsSNpAp.js";import{t as n}from"./rowTsx-CdOALv3L.js";var r={heroHeader:`_heroHeader_1cge1_6`,deviceIcon:`_deviceIcon_1cge1_10`,deviceName:`_deviceName_1cge1_21`,value:`_value_1cge1_33`,deviceValue:`_deviceValue_1cge1_38`,profileLink:`_profileLink_1cge1_42`,manageRow:`_manageRow_1cge1_55`},i=`\u2014`;function a(a){return e(n,{get children(){return e(n.Title,{get titleRight(){return a.value||i},get titleRightClass(){return t(`text-overflow-no-wrap`,a.valueClass||r.value)},titleRightSecondary:!0,get children(){return a.label}})}})}export{r as n,a as t};
+//# sourceMappingURL=sessionInfoRow-8vrfwiQ3.js.map

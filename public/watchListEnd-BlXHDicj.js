@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Qd as e,Rd as t}from"./index-pTsSNpAp.js";import{P as n}from"./labelControl-AqDPN6G3.js";function r(r){t(()=>{let t=r.root(),i=r.end();if(!t||!i||!r.canLoad())return;let a=n(e=>{e[e.length-1].isIntersecting&&r.loadMore()},{root:t,rootMargin:`0px 0px ${r.margin}px`});a.observe(i),e(()=>a.disconnect())})}export{r as t};
+//# sourceMappingURL=watchListEnd-BlXHDicj.js.map

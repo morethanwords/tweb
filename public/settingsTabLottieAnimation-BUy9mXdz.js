@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Fd as e,Xd as t,Xn as n,oo as r}from"./index-pTsSNpAp.js";import{a as i,i as a}from"./mediaHeader-CH35eCsg.js";var o={Container:`_Container_xlod8_1`},s=s=>{let{lottieLoader:c}=r(),l=a();return e(i,t({lottieLoader:c,onPromise:e=>l.collect(e),restartOnClick:!0,get class(){return n(s.class,o.Container)}},s))};export{s as t};
+//# sourceMappingURL=settingsTabLottieAnimation-BUy9mXdz.js.map

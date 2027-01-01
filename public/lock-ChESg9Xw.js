@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{$u as e,Hm as t,Um as n,cd as r,dd as i,ld as a,md as o,od as s,rd as c,ud as l,vd as u}from"./index-pTsSNpAp.js";function d(t){return u(e,`exclusive`,()=>(i(),t()))}async function f(e,i,u,d){if(typeof navigator>`u`||!navigator.locks||!i)return!1;try{return!!await o(()=>{if(!a(e,i,d)||l())return!1;let o=s(e);return n(o,u)?r(d)?!0:(t(o),!1):(c([e]),!1)})}catch{return!1}}export{d as n,f as t};
+//# sourceMappingURL=lock-ChESg9Xw.js.map

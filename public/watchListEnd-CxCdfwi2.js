@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Td as e,dd as t}from"./index-T46HVg59.js";import{Z as n}from"./labelControl-BKWTynER.js";function r(r){t(()=>{let t=r.root(),i=r.end();if(!t||!i||!r.canLoad())return;let a=n(e=>{e[e.length-1].isIntersecting&&r.loadMore()},{root:t,rootMargin:`0px 0px ${r.margin}px`});a.observe(i),e(()=>a.disconnect())})}export{r as t};
-//# sourceMappingURL=watchListEnd-CxCdfwi2.js.map
