@@ -483,13 +483,13 @@ describe('CallsController incoming call guards and update gating', () => {
 
       request.resolve(waiting());
       await start;
-      expect(instance.connectionState).toBe(CALL_STATE.PENDING);
+      expect(instance.id).toBe(CALL_ID);
 
       await dispatch(accepted());
       expect(instance.confirmCall).toHaveBeenCalledTimes(1);
     });
 
-    it('rings longer once the callee\'s app has got the call, and gives up as missed', async() => {
+    it('starts ringback only when the first device acknowledges the call', async() => {
       const {controller, managers} = makeController();
       managers.appCallsManager.requestCall.mockResolvedValue(waiting());
 
@@ -499,12 +499,17 @@ describe('CallsController incoming call guards and update gating', () => {
 
       await dispatch(waiting());
       expect(instance.setHangUpTimeout).toHaveBeenCalledTimes(1);
+      expect(mocks.sharedAsset.play).not.toHaveBeenCalled();
+      expect(instance.connectionState).toBe(CALL_STATE.REQUESTING);
 
       await dispatch(waiting({receive_date: 1}));
+      expect(instance.connectionState).toBe(CALL_STATE.PENDING);
+      expect(mocks.sharedAsset.play).toHaveBeenCalledWith(expect.objectContaining({name: 'outgoing', loop: true}));
       expect(instance.setHangUpTimeout).toHaveBeenLastCalledWith(CALL_RING_TIMEOUT, 'phoneCallDiscardReasonMissed');
 
       // * another device of the callee's gets it too: the ring time is not started over
       await dispatch(waiting({receive_date: 2}));
+      expect(mocks.sharedAsset.play).toHaveBeenCalledTimes(1);
       expect(instance.setHangUpTimeout).toHaveBeenCalledTimes(2);
     });
 
@@ -514,6 +519,7 @@ describe('CallsController incoming call guards and update gating', () => {
 
       await controller.startCallInternal(CALLER_ID as UserId, false);
       expect(mocks.createdInstances[0].setHangUpTimeout.mock.calls).toEqual([[CALL_RING_TIMEOUT, 'phoneCallDiscardReasonMissed']]);
+      expect(mocks.sharedAsset.play).toHaveBeenCalledWith(expect.objectContaining({name: 'outgoing', loop: true}));
     });
 
     it('ends a call that could not be requested as a failed one', async() => {

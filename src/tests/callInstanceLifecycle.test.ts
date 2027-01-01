@@ -930,6 +930,17 @@ describe('CallInstance P2P telemetry', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps the priority of an outgoing call the same before and after delivery', () => {
+    const {instance} = makeCall({});
+    instance.setPhoneCall(phoneCall({_: 'phoneCallWaiting'}));
+    instance.overrideConnectionState(CALL_STATE.REQUESTING);
+    const waiting = instance.sortIndex;
+
+    instance.setPhoneCall(phoneCall({_: 'phoneCallWaiting', receive_date: 1}));
+    instance.overrideConnectionState(CALL_STATE.PENDING);
+    expect(waiting).toBe(instance.sortIndex);
+  });
+
   describe('call input for phone.* methods', () => {
     it('keeps the access hash the final phoneCallDiscarded no longer has', () => {
       const {instance} = makeCall({});

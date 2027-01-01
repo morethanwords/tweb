@@ -349,10 +349,9 @@ export class CallsController extends EventListenerBase<{
           break;
         }
 
-        const wasReceived = !!(instance.call as PhoneCall.phoneCallWaiting).receive_date;
         instance.setPhoneCall(call);
-        // The first of the callee's devices has got the call: from now on it rings.
-        if(call.receive_date && !wasReceived && instance.isOutgoing && instance.connectionState === CALL_STATE.PENDING) {
+        if(call.receive_date && instance.isOutgoing && instance.connectionState === CALL_STATE.REQUESTING) {
+          instance.overrideConnectionState(CALL_STATE.PENDING);
           instance.setHangUpTimeout(CALL_RING_TIMEOUT, 'phoneCallDiscardReasonMissed');
         }
         break;
@@ -678,9 +677,9 @@ export class CallsController extends EventListenerBase<{
       }
 
       call.dh = dh;
-      call.overrideConnectionState(CALL_STATE.PENDING);
       call.setPhoneCall(phoneCall);
-      const isRinging = !!(phoneCall as PhoneCall.phoneCallWaiting).receive_date;
+      const isRinging = phoneCall._ === 'phoneCallWaiting' && !!phoneCall.receive_date;
+      call.overrideConnectionState(isRinging ? CALL_STATE.PENDING : CALL_STATE.REQUESTING);
       call.setHangUpTimeout(isRinging ? CALL_RING_TIMEOUT : CALL_RECEIVE_TIMEOUT, 'phoneCallDiscardReasonMissed');
     } catch(err) {
       await call.failRequest('request call', err);

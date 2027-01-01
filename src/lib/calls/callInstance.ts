@@ -403,7 +403,9 @@ export default class CallInstance extends CallInstanceBase<{
   }
 
   get sortIndex() {
-    const connectionState = this.connectionState;
+    // Once the server accepted the request, an incoming call must stay second even before ringback.
+    const connectionState = this.connectionState === CALL_STATE.REQUESTING && this.inputPhoneCall ?
+      CALL_STATE.PENDING : this.connectionState;
     const state = CALL_STATE.CLOSED - connectionState + 1;
     let index = state * 10000000000000;
     index += 2147483647000 - (connectionState === CALL_STATE.PENDING && this.isOutgoing ? 0 : this.createdAt);
