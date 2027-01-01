@@ -544,6 +544,10 @@ export default async function wrapDocument({
     }
 
     if(preloader) {
+      const target = e.target as Node;
+      if(preloader.isBusy() && !preloader.isUpload && !icoDiv.contains(target) && !downloadDiv?.contains(target)) {
+        return takePress(e);
+      }
       preloader.onClick(e);
     } else if(canOpen) {
       load(e);
