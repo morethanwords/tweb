@@ -1,4 +1,5 @@
 import deferredPromise from '@helpers/cancellablePromise';
+import onImageSettled from '@helpers/dom/onImageSettled';
 import {ObjectURLScope} from '@helpers/objectUrl';
 
 import {MediaEditorContextValue} from '@components/mediaEditor/context';
@@ -52,15 +53,10 @@ export default async function spawnAnimatedPreview({
 
   const deferred = deferredPromise<void>();
 
-  const onLoadEnd = () => {
-    animatedImg.removeEventListener('load', onLoadEnd);
-    animatedImg.removeEventListener('error', onLoadEnd);
+  onImageSettled(animatedImg, () => {
     objectURLs.release(url);
     deferred.resolve();
-  };
-
-  animatedImg.addEventListener('load', onLoadEnd, {once: true});
-  animatedImg.addEventListener('error', onLoadEnd, {once: true});
+  });
 
   await Promise.race([delay(500), deferred]);
 

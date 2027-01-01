@@ -1,6 +1,6 @@
 import {expect, Page} from '@playwright/test';
 import {closeStory, openStory, preparePopupSandbox} from './popupSandbox.helpers';
-import {openClientPip, useClientPip} from './clientPip.helpers';
+import {closeClientPip, openClientPip, useClientPip} from './clientPip.helpers';
 import {holdLength, MASKED_URL_POPUP, maskedUrlOpenButton, test} from './openUrl.helpers';
 
 test.describe('links in the Document PiP window', () => {
@@ -68,8 +68,7 @@ test.describe('links in the Document PiP window', () => {
     expect(await followedInPip(), 'followed by the press beside the link').toEqual([]);
 
     await cancelQuestion(pip);
-    await page.evaluate(() => (window as any).clientPip.closeClientPip());
-    await expect.poll(() => pip.isClosed()).toBe(true);
+    await closeClientPip(page, pip);
 
     await maskedLink(page).click();
     await expect(page.locator(`${MASKED_URL_POPUP}.active`)).toBeVisible();
@@ -314,11 +313,119 @@ test.describe('popups in the Document PiP window', () => {
         window.requestAnimationFrame = () => 0;
       });
       expect(await openStory(page, id), id).toBeNull();
-      await page.evaluate(() => (window as any).clientPip.closeClientPip());
-      await expect.poll(() => pip.isClosed(), `${id}: the window closed`).toBe(true);
+      await closeClientPip(page, pip, `${id}: the window closed`);
 
       await expect.soft(page.locator('.popup.active'), `${id}: the popup shown in the tab`).toBeVisible();
       expect(await closeStory(page, {}), `${id}: the popup gone from the tab`).toBe(true);
     }
+  });
+});
+
+test.describe('pictures in the Document PiP window', () => {
+  const COLOR = [200, 100, 50];
+  const SIZE = [32, 16];
+  const NAMES = ['revoked', 'alive', 'revoked-there'];
+
+  /** Loaded pictures, one for each of `names`, filled in one half and clear in the other */
+  async function addPictures(page: Page, names = NAMES, size = SIZE) {
+    await page.evaluate(async({color, names, size: [width, height]}) => {
+      const [{default: canvasToBlob}, {default: loadDecodedImage}] = await Promise.all([
+        window.e2eImport('/src/helpers/canvas/canvasToBlob.ts'),
+        window.e2eImport('/src/helpers/dom/loadDecodedImage.ts')
+      ]);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = `rgb(${color})`;
+      context.fillRect(0, 0, width / 2, height);
+      const blob = await canvasToBlob(canvas);
+
+      const pictures = document.createElement('div');
+      pictures.className = 'pip-pictures';
+      for(const name of names) {
+        const image = await loadDecodedImage(URL.createObjectURL(blob));
+        image.className = name;
+        pictures.append(image);
+      }
+      document.body.append(pictures);
+    }, {color: COLOR, names, size});
+  }
+
+  const picture = (window: Page, name: string) => window.locator(`.pip-pictures .${name}`);
+  const src = (window: Page, name: string) => picture(window, name).getAttribute('src');
+  const revoke = async(page: Page, window: Page, name: string) => {
+    await page.evaluate((url) => URL.revokeObjectURL(url!), await src(window, name));
+  };
+  const naturalSize = (window: Page, name: string) => picture(window, name)
+  .evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight]);
+
+  async function expectPicture(window: Page, name: string, where: string) {
+    await expect.poll(() => naturalSize(window, name), `the size of the ${name} picture, ${where}`).toEqual(SIZE);
+    const {filled, clear} = await picture(window, name).evaluate((image: HTMLImageElement) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const pixel = (x: number) => Array.from(context.getImageData(canvas.width * x, canvas.height / 2, 1, 1).data);
+      return {filled: pixel(.2), clear: pixel(.8)};
+    });
+    COLOR.forEach((value, i) => expect(Math.abs(filled[i] - value), `the ${name} picture's colour, ${where}: ${filled}`).toBeLessThan(8));
+    expect([filled[3], clear[3]], `the ${name} picture, opaque and clear where it was, ${where}`).toEqual([255, 0]);
+  }
+
+  useClientPip(test);
+
+  test('stay there and back in the tab, though their URLs are revoked', async({page}) => {
+    await preparePopupSandbox(page, false);
+    await addPictures(page);
+    await revoke(page, page, 'revoked');
+    const aliveSrc = await src(page, 'alive');
+
+    const pip = await openClientPip(page);
+    for(const name of NAMES) await expectPicture(pip, name, 'in the window');
+    expect(await src(pip, 'alive'), 'a picture whose URL is alive, loaded from it').toBe(aliveSrc);
+    await revoke(page, pip, 'revoked-there');
+
+    await closeClientPip(page, pip);
+    for(const name of NAMES) await expectPicture(page, name, 'back in the tab');
+    expect(await src(page, 'alive'), 'a picture whose URL is alive, back from it').toBe(aliveSrc);
+  });
+
+  test('come back as the window is closed by its own button, one made by it too', async({page}) => {
+    await preparePopupSandbox(page, false);
+    await addPictures(page);
+    await revoke(page, page, 'revoked');
+    const pip = await openClientPip(page);
+    await expectPicture(pip, 'revoked', 'in the window');
+    await picture(pip, 'alive').evaluate(async(image: HTMLImageElement) => {
+      const made = document.createElement('img');
+      made.className = 'made-there';
+      // a URL of the window's own goes with it
+      made.src = URL.createObjectURL(await (await fetch(image.src)).blob());
+      await made.decode();
+      image.after(made);
+    });
+
+    await pip.close();
+    await page.waitForFunction(() => !(window as any).clientPip.isClientPipOpen());
+    for(const name of [...NAMES, 'made-there']) await expectPicture(page, name, 'back in the tab');
+  });
+
+  test('are kept no larger than they are shown, and as they are when hidden', async({page}) => {
+    await preparePopupSandbox(page, false);
+    await addPictures(page, ['small', 'hidden'], [800, 600]);
+    for(const [name, css] of [['small', 'width:100px'], ['hidden', 'display:none']]) {
+      await picture(page, name).evaluate((image, css) => image.style.cssText = css, css);
+      await revoke(page, page, name);
+    }
+
+    const pip = await openClientPip(page);
+    await expect.poll(() => naturalSize(pip, 'small'), 'the small picture in the window').toEqual([150, 113]);
+    await expect.poll(() => naturalSize(pip, 'hidden'), 'the hidden picture in the window').toEqual([800, 600]);
+
+    await closeClientPip(page, pip);
+    await expect.poll(() => naturalSize(page, 'small'), 'the small picture back in the tab').toEqual([150, 113]);
   });
 });

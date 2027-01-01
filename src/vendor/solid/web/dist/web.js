@@ -208,7 +208,8 @@ function template(html, isImportNode, isSVG, isMathML) {
     t.innerHTML = html;
     return isSVG ? t.content.firstChild.firstChild : isMathML ? t.firstChild : t.content.firstChild;
   };
-  const fn = isImportNode ? () => untrack(() => document.importNode(node || (node = create()), true)) : () => (node || (node = create())).cloneNode(true);
+  // Template content belongs to an inert document: a loaded image moved into a clone of it loads its src again, and a revoked blob URL leaves it broken.
+  const fn = isImportNode ? () => untrack(() => document.importNode(node || (node = create()), true)) : () => (node || (node = document.adoptNode(create()))).cloneNode(true);
   fn.cloneNode = fn;
   return fn;
 }

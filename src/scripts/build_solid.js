@@ -96,8 +96,9 @@ copy.forEach((source) => {
 // Solid's upstream Portal creates its wrapper through the module-global
 // document. That breaks cross-realm mounts such as Document Picture-in-Picture:
 // the wrapper belongs to the tab even though the mount lives in the PiP
-// document. Keep this local fork patch reproducible whenever vendor/solid is
-// regenerated from the submodule.
+// document. `template` comes from the dom-expressions package, so the submodule
+// has no source of it to change. Keep these local fork patches reproducible
+// whenever vendor/solid is regenerated from the submodule.
 [
   'web/dist/dev.cjs',
   'web/dist/dev.js',
@@ -115,11 +116,17 @@ copy.forEach((source) => {
   ], [
     '() => el.removeChild(container)',
     '() => container.remove()'
+  ], [
+    '  const fn = isImportNode ?',
+    '  // Template content belongs to an inert document: a loaded image moved into a clone of it loads its src again, and a revoked blob URL leaves it broken.\n  const fn = isImportNode ?'
+  ], [
+    '(node || (node = create())).cloneNode(true)',
+    '(node || (node = document.adoptNode(create()))).cloneNode(true)'
   ]];
 
   replacements.forEach(([before, after]) => {
     if(!source.includes(before)) {
-      throw new Error(`Unable to apply the cross-realm Portal patch to ${relativePath}`);
+      throw new Error(`Unable to apply a local patch to ${relativePath}: no ${before}`);
     }
 
     source = source.replace(before, after);

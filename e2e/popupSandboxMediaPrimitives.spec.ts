@@ -1,5 +1,6 @@
 import {expect, type Locator, type Page} from '@playwright/test';
 import type {ColorRgba} from '@helpers/color';
+import type {StoriesSegments} from '@appManagers/appStoriesManager';
 import {test} from './workerContext';
 import {countPaintedPixels, preparePopupSandbox, trackBrowserErrors, waitForPageOutcome} from './popupSandbox.helpers';
 import type {SlideshowMediaSourceHarness, SlideshowSurface} from './fixtures/slideshowMediaSource';
@@ -216,6 +217,58 @@ test.describe('image collection', () => {
       return page.evaluate(() => window.imageCollected);
     }).toEqual({offscreen: true, shown: true});
   });
+});
+
+test('an avatar keeps its loaded picture as a story ring comes and goes, though its URL is revoked', async({page}) => {
+  await preparePopupSandbox(page, false);
+  await page.evaluate(async() => {
+    const {avatarNew} = await window.e2eImport('/src/components/avatarNew.tsx');
+    const {contactUser, CONTACT_PEER_ID: peerId} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
+    const {default: apiManagerProxy} = await window.e2eImport('/src/lib/apiManagerProxy.ts');
+    const {getMiddleware} = await window.e2eImport('/src/helpers/middleware.ts');
+    const {default: canvasToBlob} = await window.e2eImport('/src/helpers/canvas/canvasToBlob.ts');
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 16;
+    canvas.getContext('2d')!.fillRect(0, 0, 16, 16);
+    const url = URL.createObjectURL(await canvasToBlob(canvas));
+    apiManagerProxy.mirrors.avatars[peerId] = {photo_small: url};
+
+    const avatar = avatarNew({
+      middleware: getMiddleware().get(),
+      peerId,
+      peer: {...contactUser, photo: {_: 'userProfilePhoto', pFlags: {}, photo_id: '9501', dc_id: 2}},
+      size: 54,
+      withStories: true,
+      class: 'avatar-under-test'
+    });
+    document.body.append(avatar.node);
+    await avatar.readyPromise;
+    await avatar.node.querySelector('img')!.decode();
+    URL.revokeObjectURL(url);
+  });
+
+  const avatar = page.locator('.avatar-under-test');
+  const pictureWidth = () => avatar.locator('img.avatar-photo').evaluate((img: HTMLImageElement) => img.naturalWidth);
+  const setStories = (segments?: StoriesSegments) => page.evaluate(async(segments) => {
+    const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+    const {CONTACT_PEER_ID: peerId} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
+    const {default: rootScope} = await window.e2eImport('/src/lib/rootScope.ts');
+    getMockManagers().override({appStoriesManager: {getPeerStoriesSegments: () => segments}});
+    rootScope.dispatchEventSingle('peer_stories', {peerId});
+  }, segments);
+
+  await expect(avatar).not.toHaveClass(/has-stories/);
+  expect(await pictureWidth()).toBe(16);
+
+  await setStories([{length: 1, type: 'unread'}]);
+  await expect(avatar).toHaveClass(/has-stories/);
+  await expect(avatar.locator('.avatar img.avatar-photo')).toHaveCount(1);
+  expect(await pictureWidth()).toBe(16);
+
+  await setStories();
+  await expect(avatar).not.toHaveClass(/has-stories/);
+  expect(await pictureWidth()).toBe(16);
 });
 
 test.describe('media editor alpha', () => {

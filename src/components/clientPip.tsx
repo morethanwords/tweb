@@ -6,7 +6,13 @@
 
 import DOCUMENT_PICTURE_IN_PICTURE_SUPPORTED from '@environment/documentPictureInPictureSupport';
 import {setAppWindow, getOverlayRoot} from '@helpers/appWindow';
+import {canvasToOptionalBlob} from '@helpers/canvas/canvasToBlob';
+import drawToCanvas from '@helpers/canvas/drawToCanvas';
 import mirrorDocumentStyles from '@helpers/dom/mirrorDocumentStyles';
+import onImageSettled from '@helpers/dom/onImageSettled';
+import {createObjectURL, revokeObjectURL} from '@helpers/objectUrlScope';
+import shouldSnapshotImage from '@components/mediaViewer/shouldSnapshotImage';
+import getMediaViewerSnapshotSize from '@components/mediaViewer/snapshotSize';
 import appChatBackground from '@components/chat/bubbles/chatBackground';
 import {delegateEvents, render} from 'solid-js/web';
 import {MOUNT_CLASS_TO} from '@config/debug';
@@ -21,6 +27,8 @@ const log = logger('CLIENT-PIP');
 const APP_ROOT_ID = 'page-chats';
 const PIP_WIDTH = 430;
 const PIP_HEIGHT = 760;
+// How much larger than in the window it leaves an image may be shown in the other: a photo of a chat, in the tab
+const IMAGE_GROWTH = 1.5;
 
 type PipState = {
   pipWindow: Window,
@@ -37,6 +45,44 @@ const getState = (): PipState | undefined => state;
 
 export function isClientPipOpen() {
   return !!state;
+}
+
+function keepImage(image: HTMLImageElement) {
+  if(!shouldSnapshotImage(image)) return;
+
+  const {src, naturalWidth, naturalHeight} = image;
+  const {width, height} = getMediaViewerSnapshotSize({
+    // A hidden image has no box to go by
+    width: image.offsetWidth * IMAGE_GROWTH || naturalWidth,
+    height: image.offsetHeight * IMAGE_GROWTH || naturalHeight,
+    sourceWidth: naturalWidth,
+    sourceHeight: naturalHeight,
+    devicePixelRatio: window.devicePixelRatio
+  });
+  const canvas = drawToCanvas(image, width, height);
+  onImageSettled(image, async(loaded) => {
+    if(loaded) return;
+
+    // WebP: several times faster to encode than PNG, and the image is empty until it is
+    const blob = await canvasToOptionalBlob(canvas, 'image/webp', .95);
+    if(!blob || image.src !== src) return;
+    const url = createObjectURL(blob);
+    onImageSettled(image, () => revokeObjectURL(url));
+    image.src = url;
+  });
+}
+
+/**
+ * An image loads its `src` again in the document it is moved to, and comes out empty if that is a blob URL revoked since.
+ * Called before the images of `win` leave it: the ones that fail to load there are given the picture they showed here.
+ * Only while the app's window is the tab: the pictures are drawn in its document, and the PiP one may close while they are encoded.
+ */
+function keepImages(win: Window) {
+  try {
+    win.document.querySelectorAll('img').forEach(keepImage);
+  } catch(err) {
+    log.error('keeping the images failed', err);
+  }
 }
 
 export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAppBack): boolean {
@@ -73,6 +119,8 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
   const restoreDelegation = () => {
     delete (delegated as any).add;
   };
+
+  keepImages(window);
 
   // Point the metrics layer (windowSize / mediaSizes / updateColumnWidths / --vh) at the pip window
   // BEFORE the move, so the very first layout pass sizes for the pip viewport instead of the tab's.
@@ -129,6 +177,7 @@ export function moveAppBack(): void {
   disposePlaceholder();
   placeholderScreen.remove();
   setAppWindow(window);
+  keepImages(pipWindow);
   moved.forEach(({node, placeholder}) => {
     placeholder.replaceWith(node);
     rearmInlineClickHandlers(node);

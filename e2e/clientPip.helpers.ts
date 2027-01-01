@@ -1,4 +1,4 @@
-import {Page} from '@playwright/test';
+import {expect, Page} from '@playwright/test';
 import {test as base} from './workerContext';
 
 /*
@@ -38,4 +38,10 @@ export async function openClientPip(page: Page) {
   await page.locator('.pip-open').click();
   await page.waitForFunction(() => (window as any).clientPip.isClientPipOpen());
   return pip;
+}
+
+/** Brings the client back into the tab, as its menu entry does, and waits for the window to go */
+export async function closeClientPip(page: Page, pip: Page, message?: string) {
+  await page.evaluate(() => (window as any).clientPip.closeClientPip());
+  await expect.poll(() => pip.isClosed(), message).toBe(true);
 }

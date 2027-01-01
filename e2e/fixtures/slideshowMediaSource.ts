@@ -3,11 +3,13 @@ import {InstantViewBlocks} from '@components/instantView';
 import {instantViewStyles as styles} from '@components/instantViewFormatting';
 import {getMediaSourceClip} from '@components/mediaViewer/clipPath';
 import HotReloadGuard from '@lib/solidjs/hotReloadGuardProvider';
+import {getMockManagers} from '@components/popupSandbox/environment';
 import type {Page, PageBlock, Photo} from '@layer';
 
 export type SlideshowSurface = 'instant-view' | 'message';
 const SURFACES: SlideshowSurface[] = ['instant-view', 'message'];
 const PHOTO_IDS = [1, 2, 3];
+const PHOTO_URL = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600"/></svg>');
 const EMPTY_CAPTION: PageBlock.pageBlockPhoto['caption'] = {_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}};
 
 /**
@@ -43,6 +45,9 @@ export function mountSlideshowMediaSource() {
     documents: [],
     views: 0
   };
+
+  // an image never given a source has no height here, and the viewer closes into the image's own box
+  getMockManagers().override({apiFileManager: {downloadMediaURL: () => PHOTO_URL}});
 
   const hosts = {} as Record<SlideshowSurface, HTMLElement>;
   const disposers = SURFACES.map((surface) => {
