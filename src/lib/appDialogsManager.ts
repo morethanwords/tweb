@@ -1035,11 +1035,11 @@ export class AppDialogsManager {
         }
       }
 
+      // * a forum opened from a tab (the archive) is a tab of the column itself, not one beside the chats
+      const forumXds = [this.forumTab, ...appSidebarLeft.getHistory()].map((tab) => tab instanceof ForumTab ? tab.xd : undefined);
       const dialogElements = [
         this.xd?.getDialogElement(peerId),
-        this.forumTab?.xd?.getDialogElement(
-          threadId || monoforumThreadId || peerId
-        )
+        ...forumXds.map((xd) => xd?.getDialogElement(threadId || monoforumThreadId || peerId))
       ].filter(Boolean);
 
       const isActive = (element: HTMLElement) => {
@@ -1055,7 +1055,7 @@ export class AppDialogsManager {
         }
       });
 
-      [this.xd, this.forumTab?.xd].forEach((xd) => xd?.noteRowsChange('active', (key, dialogElement) => {
+      [this.xd, ...forumXds].forEach((xd) => xd?.noteRowsChange('active', (key, dialogElement) => {
         const element = dialogElement.dom?.listEl;
         element && this.setDialogActive(element, isActive(element));
       }));

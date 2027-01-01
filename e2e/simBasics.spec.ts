@@ -123,3 +123,27 @@ test('the topics of a forum and what is read in them', async({simWorld}) => {
   // the server hears that they were read
   await expect.poll(() => world.dc.server.world.unread(world.ids.me, world.key('team')).length).toBe(0);
 });
+
+test('the open topic of a forum from the archive is marked in its list', async({simWorld}) => {
+  const world = await simWorld({
+    users: PEOPLE,
+    channels: {team: {title: 'Team', creator: 'me', members: ['bob'], forum: true, topics: {design: {title: 'Design'}, releases: {title: 'Releases'}}}},
+    messages: [
+      {from: 'bob', to: 'team', topic: 'design', text: 'New icons'},
+      {from: 'bob', to: 'team', topic: 'releases', text: 'Out on Friday'},
+      {from: 'bob', to: 'me', text: 'Look at the team'}
+    ]
+  });
+  world.as('me', 'folders.editPeerFolders', {folder_peers: [{_: 'inputFolderPeer', peer: world.input('me', 'team'), folder_id: 1}]});
+  const page = await world.open('me');
+  await expect(chatRow(page, 'Bob')).toBeVisible({timeout: 90_000});
+  await page.locator('#column-left .btn-menu-toggle').first().click();
+  await page.locator('.btn-menu.active .btn-menu-item', {hasText: 'Archived Chats'}).click();
+  await page.locator('#chats-archived-container .chatlist-chat', {hasText: 'Team'}).click();
+  for(const [title, text] of [['Design', 'New icons'], ['Releases', 'Out on Friday'], ['Design', 'New icons']]) {
+    await chatRow(page, title).click();
+    await expect(page.locator('.chat.active .bubble', {hasText: text})).toBeVisible();
+    await expect(page.locator('#column-left .chatlist-chat.active:visible')).toHaveCount(1);
+    await expect(chatRow(page, title)).toHaveClass(/\bactive\b/);
+  }
+});
