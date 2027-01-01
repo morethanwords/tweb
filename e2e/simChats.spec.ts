@@ -1,7 +1,4 @@
-import {readFileSync} from 'node:fs';
-import {addPhoto} from '../src/tests/sim/index.ts';
-import {postStory} from '../src/tests/sim/methods/stories.ts';
-import {bubble, chatRow, composer, expect, openChat, openIn, sendText, test} from './sim.helpers';
+import {bubble, chatRow, composer, expect, openChat, openIn, postPhotoStory, sendText, test} from './sim.helpers';
 
 const USERS = {me: {contacts: ['bob']}, bob: {contacts: ['me']}, carol: {}};
 const TRIP = {users: USERS, groups: {trip: {title: 'Trip', creator: 'carol', members: ['me', 'bob']}}, messages: [{from: 'carol', to: 'trip', text: 'Before'}]};
@@ -107,9 +104,7 @@ test('a group made a supergroup goes on with the same history', async({simWorld}
 
 test('a story is seen, liked and gone when its author takes it back', async({simWorld}) => {
   const world = await simWorld({users: USERS});
-  const bytes = new Uint8Array(readFileSync('public/assets/img/android-chrome-512x512.png'));
-  const media = addPhoto(world.dc.server, {bytes, width: 512, height: 512});
-  const id = postStory(world.dc.server.world, {owner: world.key('bob'), media, caption: 'From the mountains'});
+  const id = postPhotoStory(world, 'bob', 'From the mountains');
   const page = await world.open('me');
   const ring = page.locator('[class*="ListItem_"]', {hasText: 'Bob'}).first();
   await expect(ring).toBeVisible({timeout: 90_000});
@@ -244,4 +239,27 @@ test('what came while the computer slept is not skipped in the open chat', async
   await expect(bubble(page, 'Missed 1.')).toBeInViewport();
   await expect(page.locator('.chat.active .bubbles-go-down')).toContainText(/[34]\d$/);
   await expect(last).not.toBeInViewport();
+});
+
+test('a press on the small faces of stories over the chats unfolds them, one beside them goes to the search', async({simWorld}) => {
+  const world = await simWorld({users: USERS, messages: [{from: 'bob', to: 'me', text: 'Hi'}]});
+  postPhotoStory(world, 'bob');
+  const page = await world.open('me');
+  const face = page.locator('.item-main .stories-list .avatar').first();
+  await expect(face).toBeVisible({timeout: 90_000});
+  const width = async() => (await face.boundingBox())!.width;
+  const field = page.locator('#column-left .input-search input').first();
+  await expect.poll(width).toBeLessThan(35);
+
+  await face.click();
+  await expect.poll(width).toBeGreaterThan(45);
+  await expect(field).not.toBeFocused();
+  await expect(page.locator('[class*="ViewerStory_"]')).toHaveCount(0);
+
+  await page.mouse.move(150, 400);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(width).toBeLessThan(35);
+  const {x, y, height} = (await face.boundingBox())!;
+  await page.mouse.click(x - 12, y + height / 2);
+  await expect(field).toBeFocused();
 });

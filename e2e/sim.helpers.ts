@@ -1,8 +1,10 @@
+import {readFileSync} from 'node:fs';
 import {devices, test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page} from '@playwright/test';
 import escapeRegExp from '../src/helpers/string/escapeRegExp';
 import {SimDc} from '../src/tests/sim/mtproto/dc.ts';
+import {postStory} from '../src/tests/sim/methods/stories.ts';
 import {inputPeerOf} from '../src/tests/sim/testing.ts';
-import {keyOfName, scenarioIds, type PeerKey, type Scenario} from '../src/tests/sim/index.ts';
+import {addPhoto, keyOfName, scenarioIds, type PeerKey, type Scenario} from '../src/tests/sim/index.ts';
 
 export {expect};
 
@@ -158,6 +160,13 @@ export async function plainPicture(page: Page, {name, color, width, height}: {na
     return canvas.toDataURL('image/png').split(',')[1];
   }, {color, width, height});
   return {name, mimeType: 'image/png', buffer: Buffer.from(picture, 'base64')};
+}
+
+/** Somebody posts a picture as a story; its id */
+export function postPhotoStory(world: SimWorld, name: string, caption?: string) {
+  const {server} = world.dc;
+  const media = addPhoto(server, {bytes: new Uint8Array(readFileSync('public/assets/img/android-chrome-512x512.png')), width: 512, height: 512});
+  return postStory(server.world, {owner: world.key(name), media, caption});
 }
 
 /** How much of the open chat is under the screen */

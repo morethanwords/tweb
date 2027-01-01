@@ -61,6 +61,11 @@
       }
     }
 
+    // the folded list lets a press through to the search field under it, all but these
+    &.isStacked :global(.avatar) {
+      pointer-events: auto;
+    }
+
     &:global(.menu-open) {
       --background-color: var(--light-filled-secondary-text-color);
       background-color: var(--background-color);

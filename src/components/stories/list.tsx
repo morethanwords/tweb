@@ -208,7 +208,8 @@ function _StoriesList(props: {
           [styles.isMasked]: (() => {
             const movement = calculateMovement();
             return movement && !movement.isOut && !movement.isLastIn;
-          })()
+          })(),
+          [styles.isStacked]: folded() && !isTransition() && !calculateMovement()?.isOut
         }}
         role="button"
         tabindex={Modes.a11y ? 0 : undefined}
