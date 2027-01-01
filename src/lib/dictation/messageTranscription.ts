@@ -19,6 +19,7 @@ import {
   type TranscriptionFailure
 } from '@lib/dictation/transcriptionTypes';
 import createSerializedQueue from '@helpers/createSerializedQueue';
+import waitUntilAborted from '@helpers/waitUntilAborted';
 import {createSharedOperation, type SharedOperation, waitForSharedOperation} from '@helpers/sharedOperation';
 import rootScope from '@lib/rootScope';
 import {getManagersSession} from '@lib/accounts/getCurrentAccount';
@@ -167,14 +168,7 @@ export function getTranscriptionFailure(error: any): TranscriptionFailure | type
   return {reason: 'failed'};
 }
 
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal) {
-  return new Promise<T>((resolve, reject) => {
-    if(signal.aborted) return reject(ABORTED);
-    const onAbort = () => reject(ABORTED);
-    signal.addEventListener('abort', onAbort, {once: true});
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
-}
+const untilAborted = <T>(promise: Promise<T>, signal: AbortSignal) => waitUntilAborted(promise, signal, ABORTED);
 
 type Job = SharedOperation<[], string> & {settled: boolean};
 

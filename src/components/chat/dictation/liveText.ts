@@ -20,6 +20,7 @@ import {
 } from '@lib/dictation/tinyasr';
 import type {TinyAsrStartOptions} from '@lib/dictation/tinyasr/protocol';
 import noop from '@helpers/noop';
+import waitUntilAborted from '@helpers/waitUntilAborted';
 import {
   canAutoDownloadSpeechModels,
   canOnDeviceSpeechBeAvailable,
@@ -182,6 +183,16 @@ export default class VoiceLiveText {
     return this.state === 'starting' || this.state === 'live';
   }
 
+  /** Once asked for, a model comes to its end for the next recording, as in tdesktop and on the phones: only turning the text off stops it */
+  private ensureModels(languages: string[], options: Omit<Parameters<typeof ensureTinyAsrSessionModels>[1], 'signal'>) {
+    const controller = new AbortController();
+    const unlisten = onDictationPreferencesChange(() => {
+      if(!canLiveTextStart()) controller.abort();
+    });
+    const promise = ensureTinyAsrSessionModels(languages, {...options, signal: controller.signal}).finally(unlisten);
+    return waitUntilAborted(promise, this.abortController.signal);
+  }
+
   private async prepare(signal: AbortSignal): Promise<TinyAsrStartOptions> {
     const isCurrent = () => this.isListening && !this.prepareRetired;
     const giveUp: (reason?: unknown) => never = (reason) => {
@@ -228,10 +239,9 @@ export default class VoiceLiveText {
     let result: Awaited<ReturnType<typeof ensureTinyAsrSessionModels>> | undefined;
     let failure: unknown;
     try {
-      result = await ensureTinyAsrSessionModels(plan.languages, {
+      result = await this.ensureModels(plan.languages, {
         modelIds: plan.lid?.modelIds ?? [plan.model.id],
         explicit: false,
-        signal,
         onProgress: (loaded, total) => {
           if(isCurrent()) this.card?.setStatus({loaded, total});
         }
@@ -449,11 +459,7 @@ export default class VoiceLiveText {
     try {
       plan = await planChosenDictation([base], getDictationCandidates());
       if(plan.engine === 'tinyasr') {
-        result = await ensureTinyAsrSessionModels(plan.languages, {
-          modelIds: [plan.model.id],
-          explicit: true,
-          signal: this.abortController.signal
-        });
+        result = await this.ensureModels(plan.languages, {modelIds: [plan.model.id], explicit: true});
       }
     } catch(err) {
       log.warn('pick language', base, err);

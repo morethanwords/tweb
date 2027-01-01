@@ -937,6 +937,17 @@ describe('the text of a voice message while it is recorded', () => {
     expect(preferences.listeners.size).toBe(listening - 1);
   });
 
+  test('the recording sent while the first models download: they go on coming, for the next one', async() => {
+    vi.mocked(getTinyAsrModelStatus).mockResolvedValue('missing');
+    const {liveText} = await start();
+    liveText.close();
+    expect(ensure.options.signal!.aborted).toBe(false);
+    expect(card()).toBeNull();
+    vi.mocked(isLiveTextEnabled).mockReturnValue(false);
+    preferences.listeners.forEach((listener) => listener());
+    expect(ensure.options.signal!.aborted).toBe(true);
+  });
+
   test('"Transcribe while recording" turned off while the first models download: nothing is recognised once they come, the card goes, the recording goes on', async() => {
     vi.mocked(getTinyAsrModelStatus).mockResolvedValue('missing');
     const {liveText, session} = await start();
