@@ -5,9 +5,11 @@ import ButtonIcon from '@components/buttonIcon';
 import rootScope from '@lib/rootScope';
 import Row from '@components/rowTsx';
 import {i18n, LangPackKey} from '@lib/langPack';
-import {SliderSuperTabConstructable, SliderSuperTabEventable} from '@components/sliderTab';
+import SliderSuperTab, {SliderSuperTabConstructable, SliderSuperTabEventable} from '@components/sliderTab';
 import {AccountAuthorizations, Authorization, ConnectedBot} from '@layer';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import lastItem from '@helpers/array/lastItem';
+import {attachClickEvent, isTouchPress} from '@helpers/dom/clickEvent';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
 import Section from '@components/section';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import useStars, {hasTonTransactions} from '@stores/stars';
@@ -175,7 +177,17 @@ const Settings = () => {
       closeSearch();
     }
 
+    const pressedByTouch = isTouchPress();
     opening = openSettingsSearchItem(item, tab)
+    .then(() => {
+      const history = tab.slider.getHistory();
+      const opened = history[history.indexOf(tab) + 1];
+      if(pressedByTouch || !(opened instanceof SliderSuperTab)) return;
+      // Back from a result goes on with the search, as in tdesktop: what is typed next went into the open chat
+      opened.middlewareHelper.get().onDestroy(() => {
+        if(isSearching() && lastItem(history) === tab) refocusIfLost(inputSearch.input);
+      });
+    })
     .catch((err) => console.error('settings search: cannot open', item.id, err))
     .finally(() => {
       opening = undefined;
