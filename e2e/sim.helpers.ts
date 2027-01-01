@@ -159,3 +159,7 @@ export async function plainPicture(page: Page, {name, color, width, height}: {na
   }, {color, width, height});
   return {name, mimeType: 'image/png', buffer: Buffer.from(picture, 'base64')};
 }
+
+/** How much of the open chat is under the screen */
+export const distanceToEnd = (page: Page) => page.locator('.chat.active .bubbles .scrollable-y').first()
+.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));

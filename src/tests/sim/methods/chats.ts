@@ -320,6 +320,18 @@ defineMethods({
 
   'channels.getFullChannel': getFullChannel,
 
+  // like any other: the public ones one is not in
+  'channels.getChannelRecommendations': (context, params) => {
+    const {world, userId} = context;
+    const like = params.channel && readableChannel(context, params.channel);
+    return {
+      _: 'messages.chats',
+      chats: [...world.channels.values()]
+      .filter((channel) => channel !== like && channel.broadcast && channel.username && !channel.members.has(userId))
+      .map((channel) => world.renderChat(userId, keyOf(channel)))
+    };
+  },
+
   'channels.inviteToChannel': (context, params) => {
     const {world, userId} = context;
     const channel = readableChannel(context, params.channel);

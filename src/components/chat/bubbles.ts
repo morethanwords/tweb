@@ -10053,18 +10053,20 @@ export default class ChatBubbles {
 
             visible = force;
 
-            if(force && !c.parentElement) {
-              bubbleContainer.after(c);
-            }
-
             if(!liteMode.isAvailable('animations')) {
               noAnimation = true;
             }
 
+            // * one reading the end of the chat is kept there, or the channels open out of sight
+            const followsEnd = force && this.scrollable.isScrolledToEnd;
             let scrollSaver: ScrollSaver | undefined;
             if(bubble.isConnected) {
-              scrollSaver = this.createScrollSaver(true);
+              scrollSaver = followsEnd ? new ScrollSaver(this.scrollable, '', true) : this.createScrollSaver(true);
               scrollSaver.save();
+            }
+
+            if(force && !c.parentElement) {
+              bubbleContainer.after(c);
             }
 
             const {duration, easing} = getTransition('standard');
@@ -10072,7 +10074,7 @@ export default class ChatBubbles {
             const keyframes: Keyframe[] = [{height: '0'}, {height: '9.125rem'}];
             if(!force) keyframes.reverse();
             const animation = c.animate(keyframes, options);
-            if(scrollSaver) this.animateSomethingWithScroll(animation.finished, scrollSaver);
+            if(scrollSaver) this.animateSomethingWithScroll(animation.finished, scrollSaver, followsEnd ? c : undefined);
             if(!force) animation.finished.then(() => {
               if(visible === force) {
                 c.remove();

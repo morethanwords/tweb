@@ -1,5 +1,5 @@
 import type {Page} from '@playwright/test';
-import {chatRow, expect, openChat, openIn, test} from './sim.helpers';
+import {chatRow, distanceToEnd, expect, openChat, openIn, test} from './sim.helpers';
 
 const LONG = 'The boat leaves early, so we should be at the pier before the sun is up and take the warm things with us, because the wind on the water is cold even in July. ';
 
@@ -45,17 +45,13 @@ test('a reaction on the last message leaves the chat at its end', async({simWorl
   });
   world.dc.server.world.read(world.ids.me, world.key('ann'), world.lastId('me', 'ann'));
   const page = await openIn(world, 'Ann');
-  const toEnd = () => page.evaluate(() => {
-    const {container} = (window as any).appImManager.chat.bubbles.scrollable;
-    return Math.round(container.scrollHeight - container.scrollTop - container.clientHeight);
-  });
   await page.waitForTimeout(1500);
-  expect(await toEnd()).toBeLessThanOrEqual(1);
+  expect(await distanceToEnd(page)).toBeLessThanOrEqual(1);
   world.as('ann', 'messages.sendReaction', {peer: 'me', msg_id: world.lastId('ann', 'me'), reaction: [{_: 'reactionEmoji', emoticon: '👍'}]});
   await expect(page.locator('.chat.active .bubble .reaction')).toHaveCount(1);
   // Firefox took the list back once the messages had glided up
   await page.waitForTimeout(1500);
-  expect(await toEnd()).toBeLessThanOrEqual(1);
+  expect(await distanceToEnd(page)).toBeLessThanOrEqual(1);
 });
 
 test('a single unread message taller than the screen is opened at its start', async({simWorld}) => {
