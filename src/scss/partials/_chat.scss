@@ -780,7 +780,6 @@
 
 .chat-input-plate {
   flex: 0 0 auto;
-  --ripple-color: var(--light-primary-color);
 
   &-side {
     flex: 0 0 var(--button-size);
@@ -811,6 +810,10 @@
     justify-content: center;
     font-weight: var(--font-weight-bold);
     @include text-overflow();
+
+    &.btn-color-primary {
+      --ripple-color: var(--light-primary-color);
+    }
   }
 
   .btn-icon {
@@ -863,10 +866,6 @@
     color: var(--primary-text-color);
     font-weight: var(--font-weight-bold);
     white-space: nowrap;
-  }
-
-  .chat-input-plate-button {
-    --ripple-color: var(--original-ripple-color);
   }
 }
 
