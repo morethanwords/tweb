@@ -25,6 +25,7 @@ const TopbarPlate = (props: {
   hidden?: boolean,
   class?: string,
   ref?: Ref<HTMLDivElement>,
+  onClick?: () => void,
   children: JSX.Element
 }) => {
   return (
@@ -35,8 +36,10 @@ const TopbarPlate = (props: {
           BASE,
           `pinned-${props.modifier}`,
           props.hidden && 'hide',
+          props.onClick && 'cursor-pointer',
           props.class
         )}
+        onClick={props.onClick}
       >
         {props.children}
       </div>
@@ -210,6 +213,8 @@ export type CreateTopbarPlateOptions = {
   initiallyHidden?: boolean,
   // Pass extra classes through this accessor so the plate's reactive class binding preserves them.
   class?: Accessor<string>,
+  // A press anywhere on the plate, the action button in it included: that one needs no handler of its own.
+  onClick?: () => void,
   onVisibilityChange?: (visible: boolean) => void,
   render: (api: {
     hidden: Accessor<boolean>,
@@ -233,6 +238,7 @@ export const createTopbarPlate = (options: CreateTopbarPlateOptions): TopbarPlat
       modifier={options.modifier}
       hidden={hidden()}
       class={options.class?.()}
+      onClick={options.onClick}
       ref={(el) => (plateEl = el)}
     >
       {options.render({hidden, setHidden})}

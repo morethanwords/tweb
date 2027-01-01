@@ -82,9 +82,7 @@ function GroupCallPlateBody(props: {
           participantsCount={call().participants_count}
           participantPeerIds={preview()?.peerIds || []}
           actionButton={
-            <TopbarPlate.ActionButton
-              onClick={() => hotReloadGuard.appImManager.joinGroupCall(props.peerId())}
-            >
+            <TopbarPlate.ActionButton>
               {i18n('VoiceChat.Topbar.Join')}
             </TopbarPlate.ActionButton>
           }
@@ -104,6 +102,7 @@ export default function createChatGroupCallPlate(
   const plate = createTopbarPlate({
     modifier: 'group-call',
     height: 48,
+    onClick: () => hotReloadGuard.appImManager.joinGroupCall(peerId()),
     onVisibilityChange: () => topbar.setFloating(),
     render: ({setHidden}) => <GroupCallPlateBody peerId={peerId} setHidden={setHidden} />
   });

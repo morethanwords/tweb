@@ -82,9 +82,7 @@ function LivePlateBody(props: {
       <TopbarLive
         watching={watching()}
         actionButton={
-          <TopbarPlate.ActionButton
-            onClick={() => hotReloadGuard.appImManager.joinLiveStream(props.peerId())}
-          >
+          <TopbarPlate.ActionButton>
             {i18n('Rtmp.Topbar.Join')}
           </TopbarPlate.ActionButton>
         }
@@ -103,6 +101,7 @@ export default function createChatLivePlate(
   const plate = createTopbarPlate({
     modifier: 'live',
     height: 48,
+    onClick: () => hotReloadGuard.appImManager.joinLiveStream(peerId()),
     onVisibilityChange: () => topbar.setFloating(),
     render: ({setHidden}) => <LivePlateBody peerId={peerId} setHidden={setHidden} />
   });

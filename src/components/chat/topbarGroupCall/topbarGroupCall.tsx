@@ -19,7 +19,7 @@ export const TopbarGroupCall = (props: {
   return (
     <>
       <div class={cnTopbarGroupCall('-side')}>
-        <Button.Icon icon="videochat" class="primary disable-hover" />
+        <Button.Icon icon="videochat" class="primary disable-hover" tabIndex={-1} aria-hidden="true" />
         <div class={cnTopbarGroupCall('-content')}>
           <div class={classNames(cnTopbarGroupCall('-title'), 'primary', 'text-bold', 'text-overflow-no-wrap')}>
             {/* the call's own title reads in its own direction, lined up with the plate */}
