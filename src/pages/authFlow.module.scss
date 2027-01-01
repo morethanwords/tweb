@@ -39,6 +39,33 @@ $corner-button-size: 2.5rem;
   inset-inline-end: $corner-button-inset;
 }
 
+// Everything but the app's banner. Without one the corner buttons and the
+// scrollable are laid out over the page itself, as if this box were not there.
+.screen {
+  display: contents;
+}
+
+.withAppBanner {
+  display: flex;
+  flex-direction: column;
+
+  .screen {
+    display: block;
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .themeButton {
+    position: absolute;
+  }
+}
+
+.appBanner {
+  flex: 0 0 auto;
+  background-color: var(--surface-color);
+}
+
 // `toIm()` sets `.leaving` on the host when the IM page takes over: the cards
 // are instantly hidden behind `#page-chats`, but these fixed buttons sit above
 // it (z-index: 100) — fade them out instead of letting them linger until the
@@ -89,12 +116,6 @@ $corner-button-size: 2.5rem;
     font-weight: var(--font-weight-normal);
     margin-top: .5rem;
   }
-}
-
-.logo {
-  width: 100%;
-  height: 100%;
-  fill: var(--primary-color);
 }
 
 .logoContainer {

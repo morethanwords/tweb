@@ -5,6 +5,7 @@ describe('selectPendingSuggestion', () => {
   it('keeps the frozen-account warning above suggestions', () => {
     expect(selectPendingSuggestion({
       frozen: true,
+      app: true,
       notifications: true,
       passkey: true,
       birthdayContacts: true,

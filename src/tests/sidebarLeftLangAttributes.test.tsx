@@ -42,6 +42,9 @@ vi.mock('@components/peerTitleTsx', () => ({
   PeerTitleTsx: () => document.createElement('span')
 }));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
+vi.mock('@components/sidebarLeft/appSuggestion', () => ({
+  default: () => ({available: () => false, component: (): null => null})
+}));
 vi.mock('@components/sidebarLeft/birthdaySuggestions', () => ({
   default: () => ({
     contacts: {available: () => false, component: (): null => null},

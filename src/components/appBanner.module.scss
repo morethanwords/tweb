@@ -1,0 +1,13 @@
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  margin-inline-end: -.5rem;
+}
+
+.install {
+  // a link does not centre its text by itself as the button these styles are for does
+  justify-content: center;
+  // the usual ring is the colour the button is filled with
+  --focus-ring-color: currentColor;
+}

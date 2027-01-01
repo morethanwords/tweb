@@ -5,6 +5,7 @@ import CountryInputField from '@components/countryInputField';
 import LanguageChangeButton from '@components/languageChangeButton';
 import PasskeyLoginButton from '@components/passkeyLoginButton';
 import MediaHeader from '@components/mediaHeader';
+import TelegramLogo from '@components/telegramLogo';
 import TelInputField from '@components/telInputField';
 import {getAppVersionText} from '@config/app';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
@@ -236,11 +237,7 @@ export default function SignInCard(props: {spec: Spec}) {
           <MediaHeader.Sticker
             class={styles.logoContainer}
             size={120}
-            element={
-              <svg class={styles.logo} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
-                <use href="#logo"/>
-              </svg>
-            }
+            element={<TelegramLogo />}
           />
           <MediaHeader.Title tag="h1">{i18n('Login.Title')}</MediaHeader.Title>
           <MediaHeader.Subtitle class="secondary">{i18n('Login.StartText')}</MediaHeader.Subtitle>

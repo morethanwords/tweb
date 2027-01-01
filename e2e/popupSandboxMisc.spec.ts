@@ -1,4 +1,4 @@
-import {expect, type Page} from '@playwright/test';
+import {devices, expect, type Page} from '@playwright/test';
 import type {ContactBirthdaysState, MyPromoData} from '@appManagers/appPromoManager';
 import {oneDayInSeconds as DAY, oneHourInSeconds as HOUR} from '../src/lib/constants';
 import {test} from './workerContext';
@@ -189,6 +189,69 @@ test.describe('translate no copy', () => {
     expect(kept.copyButtons, 'the translation of a protected message can be copied by its button').toBe(0);
     expect(kept.copied, 'a text of a protected message could be copied').toEqual([false, false, false]);
     await expect(page.getByText('Copying is restricted in this chat.'), 'nothing said why the copy was refused').toBeVisible();
+  });
+});
+
+test.describe('the way to the app from the sign-in page', () => {
+  // * the emulation leaves the platform of the machine it runs on, and an iPhone is known by it
+  const beIPhone = () => Object.defineProperty(Navigator.prototype, 'platform', {get: () => 'iPhone'});
+  const IPHONE = devices['iPhone 15'];
+  const expectNoBanner = async(page: Page) => {
+    await expect(page.locator('#auth-pages').getByRole('heading', {level: 1})).toBeVisible({timeout: 30_000});
+    await page.waitForTimeout(1000);
+    await expect(page.getByRole('link', {name: 'Install'})).toHaveCount(0);
+  };
+
+  for(const [name, device, store] of [
+    ['an Android phone', devices['Pixel 7'], 'https://telegram.org/dl/android'],
+    ['Chrome on an iPhone', {...IPHONE, userAgent: IPHONE.userAgent.replace(/Version\/\S+/, 'CriOS/131.0.0.0')}, 'https://telegram.org/dl/ios']
+  ] as const) {
+    test(`${name} is led to its store until the banner is closed`, async({browser, baseURL}) => {
+      const context = await browser.newContext({...device, baseURL});
+      const isAndroid = name === 'an Android phone';
+      if(!isAndroid) await context.addInitScript(beIPhone);
+
+      const page = await context.newPage();
+      const pages = page.locator('#auth-pages');
+      const install = pages.getByRole('link', {name: 'Install'});
+
+      await page.goto('/');
+      await expect(pages.getByRole('heading', {level: 1})).toBeVisible({timeout: 30_000});
+      await expect(install).toHaveAttribute('href', store);
+      await expect(pages.getByRole('link', {name: 'APK'})).toHaveCount(isAndroid ? 1 : 0);
+
+      // * what is under it starts where it ends
+      const banner = (await pages.locator('.row').boundingBox())!;
+      const scrollable = (await pages.locator('.scrollable').first().boundingBox())!;
+      expect(banner.y).toBe(0);
+      expect(scrollable.y).toBe(banner.height);
+      expect(scrollable.y + scrollable.height).toBe(page.viewportSize()!.height);
+
+      await pages.getByRole('button', {name: 'Close'}).tap();
+      await expect(install).toHaveCount(0);
+
+      await page.reload();
+      await expectNoBanner(page);
+      await context.close();
+    });
+  }
+
+  test('Safari on an iPhone shows its own banner instead', async({browser, baseURL}) => {
+    const context = await browser.newContext({...IPHONE, baseURL});
+    await context.addInitScript(beIPhone);
+    const page = await context.newPage();
+    await page.goto('/');
+    await expect(page.locator('meta[name="apple-itunes-app"]')).toHaveAttribute('content', 'app-id=686449807');
+    await expectNoBanner(page);
+    await context.close();
+  });
+
+  test('a computer is not', async({browser, baseURL}) => {
+    const context = await browser.newContext({baseURL});
+    const page = await context.newPage();
+    await page.goto('/');
+    await expectNoBanner(page);
+    await context.close();
   });
 });
 

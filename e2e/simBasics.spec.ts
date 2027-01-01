@@ -1,3 +1,5 @@
+import {devices} from '@playwright/test';
+import type {Scenario} from '../src/tests/sim/index.ts';
 import {bubble, chatRow, expect, openChat, sendText, test} from './sim.helpers';
 
 const PEOPLE = {
@@ -5,6 +7,7 @@ const PEOPLE = {
   bob: {firstName: 'Bob', phone: '+9996620002', username: 'bob', contacts: ['me']},
   carol: {firstName: 'Carol'}
 };
+const WITH_BOB: Scenario = {users: PEOPLE, messages: [{from: 'bob', to: 'me', text: 'Welcome back'}]};
 
 test('two people in two browsers write to each other', async({simWorld}) => {
   const world = await simWorld({
@@ -32,7 +35,7 @@ test('two people in two browsers write to each other', async({simWorld}) => {
 });
 
 test('signing in with a phone number and a code', async({simWorld}) => {
-  const world = await simWorld({users: PEOPLE, messages: [{from: 'bob', to: 'me', text: 'Welcome back'}]});
+  const world = await simWorld(WITH_BOB);
   const page = await world.open();
   await page.getByRole('button', {name: /phone number/i}).click({timeout: 90_000});
   const phone = page.locator('.input-field-phone .input-field-input');
@@ -41,6 +44,51 @@ test('signing in with a phone number and a code', async({simWorld}) => {
   await page.locator('input[autocomplete="one-time-code"]').first().pressSequentially('12345');
   await expect(chatRow(page, 'Bob')).toContainText('Welcome back', {timeout: 60_000});
 });
+
+test('the way to the app stays above the chats of a phone until it is closed', async({simWorld}) => {
+  const world = await simWorld(WITH_BOB);
+  const page = await world.open('me', {device: devices['Pixel 7']});
+  const install = page.getByRole('link', {name: 'Install'});
+  await expect(chatRow(page, 'Bob')).toBeVisible({timeout: 90_000});
+  await expect(install).toHaveAttribute('href', 'https://telegram.org/dl/android');
+  // the chats start under it
+  await expect.poll(async() => {
+    const [link, row] = await Promise.all([install.boundingBox(), chatRow(page, 'Bob').boundingBox()]);
+    return row!.y - link!.y - link!.height;
+  }).toBeGreaterThan(0);
+
+  // closed in one tab, it goes from the others
+  const other = await page.context().newPage();
+  const otherInstall = other.getByRole('link', {name: 'Install'});
+  await other.goto(page.url());
+  await expect(otherInstall).toBeVisible({timeout: 90_000});
+
+  await page.locator('#column-left .row', {has: install}).getByRole('button', {name: 'Close'}).tap();
+  await expect(install).toHaveCount(0);
+  await expect(otherInstall).toHaveCount(0);
+  await page.reload();
+  await expect(chatRow(page, 'Bob')).toBeVisible({timeout: 90_000});
+  await page.waitForTimeout(1000);
+  await expect(install).toHaveCount(0);
+});
+
+for(const name of ['me', undefined]) {
+  test(`somebody the app itself sent here is not led to it, ${name ? '' : 'not '}signed in`, async({simWorld}) => {
+    const world = await simWorld(WITH_BOB);
+    if(!name) world.dc.faults.onCall({match: 'auth.importWebTokenAuthorization', error: {code: 400, type: 'WEB_AUTH_TOKEN_INVALID'}});
+    const page = await world.open(name, {device: devices['Pixel 7'], params: '?#tgWebAuthToken=token&tgWebAuthUserId=777&tgWebAuthDcId=2'});
+    const opened = name ? chatRow(page, 'Bob') : page.locator('#auth-pages').getByRole('heading', {level: 1});
+    const install = page.getByRole('link', {name: 'Install'});
+    await expect(opened).toBeVisible({timeout: 90_000});
+    await page.waitForTimeout(1000);
+    await expect(install).toHaveCount(0);
+
+    await page.reload();
+    await expect(opened).toBeVisible({timeout: 90_000});
+    await page.waitForTimeout(1000);
+    await expect(install).toHaveCount(0);
+  });
+}
 
 test('the topics of a forum and what is read in them', async({simWorld}) => {
   const world = await simWorld({

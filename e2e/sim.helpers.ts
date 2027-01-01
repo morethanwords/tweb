@@ -1,4 +1,4 @@
-import {test as base, expect, type Browser, type BrowserContext, type Page} from '@playwright/test';
+import {test as base, expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page} from '@playwright/test';
 import escapeRegExp from '../src/helpers/string/escapeRegExp';
 import {SimDc} from '../src/tests/sim/mtproto/dc.ts';
 import {inputPeerOf} from '../src/tests/sim/testing.ts';
@@ -29,9 +29,9 @@ export class SimWorld {
   }
 
   /** The app in a browser of its own, signed in as one of the people; with nobody it opens on the sign-in page */
-  public async open(name?: string, options: {params?: `?${string}`, viewport?: {width: number, height: number}} = {}): Promise<Page> {
-    const viewport = options.viewport ?? {width: 1100, height: 760};
-    const context = await this.browser.newContext({viewport, locale: 'en-US', ...(this.video && {recordVideo: {dir: this.video, size: viewport}})});
+  public async open(name?: string, options: {params?: `?${string}`, viewport?: {width: number, height: number}, device?: BrowserContextOptions} = {}): Promise<Page> {
+    const viewport = options.viewport ?? options.device?.viewport ?? {width: 1100, height: 760};
+    const context = await this.browser.newContext({...options.device, viewport, locale: 'en-US', ...(this.video && {recordVideo: {dir: this.video, size: viewport}})});
     this.contexts.push(context);
     if(name) {
       await context.addInitScript((saved) => {

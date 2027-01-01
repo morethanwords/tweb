@@ -1,5 +1,6 @@
 export const PENDING_SUGGESTION_PRIORITY = [
   'frozen',
+  'app',
   'notifications',
   'passkey',
   'birthdayContacts',

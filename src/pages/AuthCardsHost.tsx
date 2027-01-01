@@ -11,6 +11,7 @@ import themeController from '@helpers/themeController';
 import liteMode from '@helpers/liteMode';
 import Modes from '@config/modes';
 import I18n from '@lib/langPack';
+import {CAN_SHOW_APP_BANNER, isAppBannerShown} from '@stores/appBanner';
 
 import {Transition} from '@vendor/solid-transition-group';
 
@@ -65,6 +66,9 @@ const CARDS: {[K in CardName]: CardComponent<K>} = {
   signImport: lazyCard('signImport')
 };
 
+// * loaded only where it is shown, and the sign-in goes on without one that failed to load
+const AppBanner = lazy(() => import('@components/appBanner').catch(() => ({default: (): JSX.Element => null})));
+
 export function preloadCard(name: CardName): Promise<unknown> {
   return importCard(name);
 }
@@ -85,6 +89,9 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
     openAccount: props.openAccount,
     isLeaving: () => leaving
   };
+
+  // * not for somebody adding an account
+  const hasAppBanner = CAN_SHOW_APP_BANNER && !props.back;
 
   const host: AuthFlowHost = {leave, back};
   props.ref(host);
@@ -171,27 +178,30 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
       <main
         ref={hostEl}
         style={{opacity: 0}}
-        class={classNames('whole', styles.host, props.overApp && styles.overApp)}
+        class={classNames('whole', styles.host, props.overApp && styles.overApp, hasAppBanner && styles.withAppBanner)}
         id="auth-pages"
         tabIndex={props.overApp && Modes.a11y ? -1 : undefined}
       >
-        {props.back && (
-          <Button.Icon icon="back" class={styles.closeButton} onClick={back} aria-label={I18n.format('StarsRating.Back', true)} />
-        )}
-        <Button.Icon icon="darkmode_filled" class={styles.themeButton} onClick={toggleTheme} aria-label={I18n.format('DarkMode', true)} />
-        <Scrollable
-          ref={scrollableEl}
-          class={classNames(
-            styles.scrollable,
-            (!IS_TOUCH_SUPPORTED || IS_MOBILE_SAFARI) && 'no-scrollbar'
+        {hasAppBanner && <Show when={isAppBannerShown()}><AppBanner class={styles.appBanner} /></Show>}
+        <div class={styles.screen}>
+          {props.back && (
+            <Button.Icon icon="back" class={styles.closeButton} onClick={back} aria-label={I18n.format('StarsRating.Back', true)} />
           )}
-        >
-          <div class={classNames(styles.placeholder, styles.placeholderTop)} />
-          <div class={styles.cardsContainer}>
-            <CardsTransition />
-          </div>
-          <div class={styles.placeholder} />
-        </Scrollable>
+          <Button.Icon icon="darkmode_filled" class={styles.themeButton} onClick={toggleTheme} aria-label={I18n.format('DarkMode', true)} />
+          <Scrollable
+            ref={scrollableEl}
+            class={classNames(
+              styles.scrollable,
+              (!IS_TOUCH_SUPPORTED || IS_MOBILE_SAFARI) && 'no-scrollbar'
+            )}
+          >
+            <div class={classNames(styles.placeholder, styles.placeholderTop)} />
+            <div class={styles.cardsContainer}>
+              <CardsTransition />
+            </div>
+            <div class={styles.placeholder} />
+          </Scrollable>
+        </div>
       </main>
     </AuthFlowContext.Provider>
   );

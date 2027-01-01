@@ -154,6 +154,7 @@ export type StateSettings = {
     expanded?: boolean
   },
   chatContextMenuHintWasShown: boolean,
+  appBannerClosed: boolean, // the link to the mobile app (@stores/appBanner)
   // ! DEPRECATED: moved to the accounts' state, which a passcode encrypts (moveAiSendStylesToAccounts reads it)
   aiSendStyles: State['aiSendStyles'],
   passcode: {
@@ -553,6 +554,7 @@ export const SETTINGS_INIT: StateSettings = {
     round: false
   },
   chatContextMenuHintWasShown: false,
+  appBannerClosed: false,
   seenTooltips: {
     storySound: false,
     noForwards: false,

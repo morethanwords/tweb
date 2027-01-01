@@ -2,6 +2,7 @@ import Button from '@components/buttonTsx';
 import CrossfadeBlock from '@components/crossfadeBlock';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 import RippleElement from '@components/rippleElement';
+import createAppSuggestion from '@components/sidebarLeft/appSuggestion';
 import createBirthdaySuggestions from '@components/sidebarLeft/birthdaySuggestions';
 import createEmailSetupSuggestion from '@components/sidebarLeft/emailSetupSuggestion';
 import createFrozenSuggestion from '@components/sidebarLeft/frozenSuggestion';
@@ -111,6 +112,7 @@ export function renderPendingSuggestion(toElement: HTMLElement) {
     const birthdaySuggestions = createBirthdaySuggestions();
     const suggestions: Record<PendingSuggestionType, PendingSuggestionController> = {
       frozen: createFrozenSuggestion(),
+      app: createAppSuggestion(),
       notifications: createNotificationsSuggestion(),
       passkey: createPasskeySetupSuggestion(),
       birthdayContacts: birthdaySuggestions.contacts,
@@ -126,6 +128,7 @@ export function renderPendingSuggestion(toElement: HTMLElement) {
 
       const type = selectPendingSuggestion({
         frozen: suggestions.frozen.available(),
+        app: suggestions.app.available(),
         notifications: suggestions.notifications.available(),
         passkey: suggestions.passkey.available(),
         birthdayContacts: suggestions.birthdayContacts.available(),

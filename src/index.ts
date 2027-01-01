@@ -66,6 +66,7 @@ import {DeactivatedScreen, onStartImportFailed, showDeactivatedScreen} from '@/p
 import {bootstrapIm, importAppTopLevel} from '@/pages/bootstrapIm';
 import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockScreenController'; PasscodeLockScreenController;
 import commonStateStorage, {readIsUsingPasscode} from '@lib/commonStateStorage';
+import {closeAppBanner} from '@stores/appBanner';
 import {useAppSettings, setAppSettingsSilent} from '@stores/appSettings';
 import {isUserCollapsedLeft} from '@helpers/updateColumnWidths';
 import {useMediaSizes} from '@helpers/mediaSizes';
@@ -579,6 +580,7 @@ document.addEventListener('DOMContentLoaded', async() => {
   }
 
   if(params.tgWebAuthToken) {
+    closeAppBanner(); // the app itself sent them here: they have it
     appNavigationController.overrideHash(params.tgaddr ? '#?tgaddr=' + encodeURIComponent(params.tgaddr) : '');
   }
 
