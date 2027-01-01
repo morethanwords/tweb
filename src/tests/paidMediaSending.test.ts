@@ -19,7 +19,8 @@ describe('sending an album', () => {
     const made: Message.message[] = [];
     const cancelDownload = vi.fn();
     const sendFile = vi.spyOn(manager, 'sendFile').mockImplementation(async(options: any) => {
-      await pause(0); // * sendFile checks the send options before it makes the message
+      // * sendFile checks the send options before it makes the message. Not a timer: on a busy machine three in a row outlast the tests' wait
+      await Promise.resolve();
       const message = options.groupedMessage || {
         _: 'message',
         id: nextId,
@@ -85,7 +86,7 @@ describe('sending an album', () => {
     const {manager, sendFile} = setup();
     const {promise: uploaded, resolve: finishUploads} = deferred<void>();
     sendFile.mockImplementation(async() => {
-      await pause(0);
+      await Promise.resolve();
       const message = {_: 'message', id: 1, mid: 1, peerId, pFlags: {is_outgoing: true}, date: 0, message: '', random_id: '1'};
       return {message, send: () => uploaded.then(() => ({_: 'inputMediaUploadedPhoto'})), uploadingFileName: 'file'} as any;
     });
@@ -143,7 +144,7 @@ describe('sending an album', () => {
     const {promise: uploaded, reject: failUpload} = deferred<void>();
     const message = {_: 'message', id: 1, mid: 1, peerId, pFlags: {is_outgoing: true}, date: 0, message: '', random_id: '1'};
     sendFile.mockImplementation(async() => {
-      await pause(0);
+      await Promise.resolve();
       return {message, send: () => uploaded, uploadingFileName: 'file'} as any;
     });
     const pendingByRandomId: Record<string, object> = {[message.random_id]: {}};
