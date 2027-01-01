@@ -57,13 +57,7 @@ vi.mock('@lib/langPack', () => ({
   i18n: (key: string, args = []) => Object.assign(document.createElement('span'), {textContent: [key, ...args].join(' ')}),
   _i18n: vi.fn()
 }));
-vi.mock('@components/inputField', () => ({default: class {
-  container = document.createElement('div');
-  input = this.container.appendChild(document.createElement('input'));
-  get value() {return this.input.value;}
-  set value(value: string) {this.input.value = value;}
-  isEmpty() {return !this.input.value;}
-}}));
+vi.mock('@components/inputField', () => import('@/tests/mocks/inputField'));
 vi.mock('@components/connectionStatus', () => ({default: {ANIMATION_DURATION: 0}}));
 vi.mock('@components/popups/datePicker', stub);
 vi.mock('@components/stories/openStoriesSearch', stub);

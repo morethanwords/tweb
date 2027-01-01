@@ -1,4 +1,4 @@
-import {Accessor, createEffect, createMemo, createSignal, For, JSX, on, onCleanup, onMount, Show, untrack} from 'solid-js';
+import {Accessor, batch, createEffect, createMemo, createSignal, For, JSX, on, onCleanup, onMount, Show, untrack} from 'solid-js';
 import {insert} from 'solid-js/web';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
@@ -12,6 +12,7 @@ import {wrapStoryMedia} from '@components/stories/preview';
 import {IconTsx} from '@components/iconTsx';
 import ButtonTsx from '@components/buttonTsx';
 import A11yButton from '@components/a11yButton';
+import {PreloaderTsx} from '@components/putPreloader';
 import {toastNew} from '@components/toast';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import blockUserWithConfirmation, {unblockUser} from '@components/blockUser';
@@ -213,8 +214,14 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   const chatlist = hotReloadGuard.appDialogsManager.createChatList({dialogSize: 72});
   chatlist.classList.add(styles.list);
 
-  createEffect(on([storyId, listMode, sortMode, query, viewsExpired], () => {
+  createEffect(on([storyId, listMode, sortMode, query, viewsExpired], ([id], previous) => {
     scrollable.scrollPosition = 0;
+    // * the ones who saw another story do not stand under this one while its own are loaded
+    if(previous && previous[0] !== id) batch(() => {
+      setItems([]);
+      setList();
+      setIsEnd(false);
+    });
     load(true);
   }));
 
@@ -515,6 +522,10 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   );
 
   const footer = () => {
+    if(!items().length && !isEnd()) {
+      return <PreloaderTsx />;
+    }
+
     const stub = emptyStub();
     if(stub) {
       return <Stub stub={stub} />;
