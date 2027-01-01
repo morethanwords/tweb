@@ -236,6 +236,8 @@ export default async function addChatUsers({
   skippable?: boolean
 }) {
   const managers = bindManagersToSession(rootScope.managers);
+  const {appImManager} = hotReloadGuard;
+  const openedIn = appImManager.chat.peerId;
   const id = peerId.toChatId();
   const isChannel = await managers.appChatsManager.isChannel(id);
   const isBroadcast = await managers.appChatsManager.isBroadcast(id);
@@ -344,6 +346,14 @@ export default async function addChatUsers({
   const canInviteViaLink = hasRights(chat, 'invite_links') && !(isBroadcast && getPeerActiveUsernames(chat).length);
 
   const tab = slider.createTab(hotReloadGuard.tabs.AppAddMembersTab);
+  if(!skippable) {
+    // A forum profile can open on the left with a different chat in the middle.
+    tab.openMiddleware = tab.middlewareHelper.get(() => appImManager.chat.peerId === openedIn || appImManager.chat.peerId === peerId);
+    tab.listenerSetter.add(appImManager)('peer_changed', (chat) => {
+      if(chat.peerId !== peerId) slider.closeTabIfOpen(tab);
+    });
+  }
+
   const openInviteLinks = () => slider.createTab(hotReloadGuard.tabs.AppChatInviteLinksTab).open({chatId: id});
 
   tab.open({

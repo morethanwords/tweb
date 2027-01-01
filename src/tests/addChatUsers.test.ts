@@ -3,6 +3,10 @@ import '@helpers/peerIdPolyfill';
 import type {Chat, MissingInvitee, User, UserFull} from '@layer';
 import type {ChatRights} from '@appManagers/appChatsManager';
 import hasRights from '@appManagers/utils/chats/hasRights';
+import EventListenerBase from '@helpers/eventListenerBase';
+import ListenerSetter from '@helpers/listenerSetter';
+import {getMiddleware, type Middleware} from '@helpers/middleware';
+import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import pause from '@helpers/schedulers/pause';
 import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 
@@ -55,7 +59,6 @@ vi.mock('@components/popups/peer', () => ({
     options.buttons[0].callback(new MouseEvent('click'), new Set());
   })
 }));
-vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({hotReloadGuard: {tabs: mocks.tabs, showStarsPopup: mocks.showStarsPopup}}));
 vi.mock('@lib/accounts/bindManagersToAccount', () => ({
   bindManagersToSession: (managers: any) => managers,
   getSessionOf: (): undefined => undefined
@@ -87,6 +90,15 @@ import showPeerPopup from '@components/popups/peer';
 
 const CHAT_ID = 100 as ChatId, BOT_ID = 7 as UserId, USER_ID = 8 as UserId;
 
+const appImManager = Object.assign(new EventListenerBase<{peer_changed: (chat: {peerId: PeerId}) => void}>(), {
+  chat: {peerId: 0 as PeerId}
+});
+registerHotReloadGuard({appImManager, tabs: mocks.tabs, showStarsPopup: mocks.showStarsPopup} as any);
+afterEach(() => {
+  appImManager.cleanup();
+  appImManager.chat.peerId = 0;
+});
+
 function makeChannel(pFlags: Chat.channel['pFlags'], addAdmins: boolean): Chat.channel {
   return {
     _: 'channel',
@@ -96,15 +108,19 @@ function makeChannel(pFlags: Chat.channel['pFlags'], addAdmins: boolean): Chat.c
   } as Chat.channel;
 }
 
-async function openAddMembers(chat: Chat.channel, skippable = false) {
+async function openAddMembers(chat: Chat.channel | Chat.chat, skippable = false) {
   mocks.chats.set(CHAT_ID, chat);
   const attachToPromise = vi.fn();
-  const open = vi.fn<(options: {takeOut: (peerIds: PeerId[]) => any, onInviteViaLink?: () => Promise<void>}) => void>();
-  const tab = {open, payload: {attachToPromise}};
+  const open = vi.fn<(options: {takeOut: (peerIds: PeerId[]) => any, lockedPeerIds: Set<PeerId>, onInviteViaLink?: () => Promise<void>}) => void>();
+  const tab = {
+    open, payload: {attachToPromise}, listenerSetter: new ListenerSetter(),
+    middlewareHelper: getMiddleware(), openMiddleware: undefined as Middleware | undefined
+  };
+  const closeTabIfOpen = vi.fn();
   const openOver = vi.fn();
   const createTab = (ctor: string) => ctor === mocks.tabs.AppAddMembersTab ? tab : {open: (payload: object) => openOver(ctor, payload)};
-  await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab} as any, skippable});
-  return {...open.mock.calls[0][0], attachToPromise, openOver};
+  await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab, closeTabIfOpen} as any, skippable});
+  return {...open.mock.calls[0][0], attachToPromise, openOver, tab, closeTabIfOpen};
 }
 
 async function addMembers(chat: Chat.channel, userIds: UserId[]) {
@@ -128,8 +144,26 @@ describe('adding members', () => {
     mocks.getProfile.mockImplementation(async() => mocks.userFull);
   });
 
+  test('the group picker stays for another topic but closes when another chat opens', async() => {
+    const {tab, closeTabIfOpen} = await openAddMembers(makeChannel({megagroup: true}, true));
+    appImManager.dispatchEvent('peer_changed', {peerId: CHAT_ID.toPeerId(true)});
+    expect(closeTabIfOpen).not.toHaveBeenCalled();
+    appImManager.dispatchEvent('peer_changed', {peerId: USER_ID.toPeerId(false)});
+    expect(closeTabIfOpen).toHaveBeenCalledExactlyOnceWith(tab);
+  });
+
+  test('a forum picker can open alongside another chat until that chat changes during loading', async() => {
+    appImManager.chat.peerId = USER_ID.toPeerId(false);
+    const {tab} = await openAddMembers(makeChannel({megagroup: true, forum: true}, true));
+    expect(tab.openMiddleware?.()).toBe(true);
+    appImManager.chat.peerId = BOT_ID.toPeerId(false);
+    expect(tab.openMiddleware?.()).toBe(false);
+  });
+
   test('skipping the first subscribers neither asks for confirmation nor sends an invite', async() => {
-    const {takeOut} = await openAddMembers(makeChannel({broadcast: true, creator: true}, true), true);
+    const {takeOut, closeTabIfOpen} = await openAddMembers(makeChannel({broadcast: true, creator: true}, true), true);
+    appImManager.dispatchEvent('peer_changed', {peerId: USER_ID.toPeerId(false)});
+    expect(closeTabIfOpen).not.toHaveBeenCalled();
     takeOut([]);
     await pause(0);
     expect(showPeerPopup).not.toHaveBeenCalled();
@@ -247,10 +281,7 @@ describe('adding members', () => {
 
 describe('who is shown as already added', () => {
   async function getLocked(chat: Chat.channel | Chat.chat) {
-    mocks.chats.set(CHAT_ID, chat);
-    const open = vi.fn();
-    await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab: () => ({open, payload: {}})} as any});
-    return [...open.mock.calls[0][0].lockedPeerIds];
+    return [...(await openAddMembers(chat)).lockedPeerIds];
   }
 
   afterEach(() => {
