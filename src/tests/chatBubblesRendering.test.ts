@@ -2327,6 +2327,25 @@ describe('a non-autoplay video without a thumbnail', () => {
     return {bubble, attachment, message, harness, click};
   }
 
+  test.each(['ltr', 'rtl'])('opens a fitted video from its canvas thumbnail in %s', async(dir) => {
+    document.documentElement.dir = dir;
+    const {attachment, message, click} = await makePreview();
+    const aspecter = document.createElement('div');
+    aspecter.className = 'media-container-aspecter';
+    const canvas = document.createElement('canvas');
+    canvas.className = 'canvas-thumbnail';
+    aspecter.append(canvas);
+    attachment.append(aspecter);
+
+    expect(click(canvas)).toBe(true);
+    expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message, target: canvas}));
+
+    openMedia.mockClear();
+    attachment.prepend(document.createElement('img'));
+    expect(click(canvas)).toBe(true);
+    expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message, target: canvas}));
+  });
+
   test.each(['ltr', 'rtl'])('opens the viewer from its empty attachment in %s', async(dir) => {
     document.documentElement.dir = dir;
     const {attachment, message, click} = await makePreview();
