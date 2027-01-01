@@ -13,6 +13,18 @@ describe('ApiManagerProxy broadcast events', () => {
     expect(dispatched).toHaveBeenCalledWith('media_play');
   });
 
+  it('interrupts playback until the last calling tab leaves, including another account', async() => {
+    const {default: proxy} = await import('@lib/apiManagerProxy');
+    const dispatched = vi.spyOn(rootScope, 'dispatchEventSingle').mockImplementation(() => {});
+    dispatched.mockClear();
+    const tab = {accountNumber: getCurrentAccount() + 1, chatPeerIds: [] as PeerId[], idleStartTime: 0, id: 1, inCall: true};
+    const other = {...tab, id: 2};
+    for(const tabs of [[tab], [tab, other], [other], []]) {
+      proxy.dispatchEvent('tabsUpdated', tabs, window);
+    }
+    expect(dispatched.mock.calls).toEqual([['media_call', true], ['media_call', false]]);
+  });
+
   it('still drops an ordinary event of another account', async() => {
     const dispatched = vi.spyOn(rootScope, 'dispatchEventSingle').mockImplementation(() => {});
     dispatched.mockClear();

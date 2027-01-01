@@ -172,7 +172,7 @@ vi.mock('@components/groupCall/microphoneControl', () => ({
   getMicrophoneControlAccessibility: () => ({disabled: false, label: 'VoipUnmute'}),
   performMicrophoneControlAction: vi.fn()
 }));
-vi.mock('@lib/apiManagerProxy', () => ({default: {invoke: vi.fn()}}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {invoke: vi.fn(), updateTabState: vi.fn()}}));
 vi.mock('@helpers/dom/replaceContent', () => ({default: vi.fn()}));
 vi.mock('@stores/peers', () => ({
   useChat: () => (): any => ({_: 'channel', pFlags: {call_active: true, call_not_empty: true}})
@@ -205,6 +205,7 @@ describe('topbar call visibility lifecycle', () => {
     document.body.className = '';
     mocks.callsController.clear();
     mocks.groupCallsController.clear();
+    mocks.groupCallsController.groupCall = undefined;
     mocks.rootScope.clear();
     mocks.rtmpCallsController.clear();
     mocks.showGroupCallPopup.mockClear();
@@ -289,7 +290,26 @@ describe('topbar call visibility lifecycle', () => {
     controller.destroy();
   });
 
+  it.each([true, false])('interrupts playback once when dialing or answering (outgoing %s)', (isOutgoing) => {
+    const updates = vi.mocked(apiManagerProxy.updateTabState).mockClear();
+    const controller = createTopbarCall({} as any);
+    const call = Object.assign(new mocks.CallInstance(), {
+      connectionState: isOutgoing ? CALL_STATE.REQUESTING : CALL_STATE.PENDING,
+      isOutgoing,
+      interlocutorUserId: {toPeerId: () => 5}
+    });
+    mocks.callsController.dispatchEvent('instance', {instance: call});
+    expect(updates).toHaveBeenCalledTimes(isOutgoing ? 1 : 0);
+    for(const state of [CALL_STATE.EXCHANGING_KEYS, CALL_STATE.CONNECTED, CALL_STATE.CLOSING, CALL_STATE.CLOSED]) {
+      call.connectionState = state;
+      call.dispatchEvent('state', state);
+    }
+    expect(updates.mock.calls).toEqual([['inCall', true], ['inCall', false]]);
+    controller.destroy();
+  });
+
   it('holds the auto-lock while a call is on the plate and lets it go once the last one has ended, a 1-on-1 moved into a conference too', () => {
+    const updates = vi.mocked(apiManagerProxy.updateTabState).mockClear();
     const activities = new Set<string>();
     vi.mocked(apiManagerProxy.invoke).mockImplementation(((name: string, {activity, active}: {activity: string, active: boolean}) => {
       if(name === 'toggleUninteruptableActivity') {
@@ -318,6 +338,7 @@ describe('topbar call visibility lifecycle', () => {
     conference.state = GROUP_CALL_STATE.CLOSED;
     conference.dispatchEvent('state', GROUP_CALL_STATE.CLOSED);
     expect([...activities]).toEqual([]);
+    expect(updates.mock.calls).toEqual([['inCall', true], ['inCall', false]]);
 
     controller.destroy();
   });

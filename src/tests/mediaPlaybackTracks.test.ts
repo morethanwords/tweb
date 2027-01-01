@@ -12,10 +12,7 @@ vi.mock('@lib/apiManagerProxy', () => ({default: {
   },
   getMessageFromStorage: (key: string, mid: number) => mirror.get(`${key}_${mid}`)
 }}));
-vi.mock('@lib/rootScope', () => ({default: {
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  dispatchEvent: () => {},
+vi.mock('@lib/rootScope', async() => ({default: Object.assign(new (await import('@helpers/eventListenerBase')).default(), {
   managers: {
     appSavedMusicManager: {
       getSavedMusic: async(_userId: UserId, offset: number, limit?: number) => ({
@@ -25,7 +22,7 @@ vi.mock('@lib/rootScope', () => ({default: {
     },
     appPeersManager: {getOutputPeer: async(): Promise<any> => ({_: 'inputPeerSelf'})}
   }
-}}));
+})}));
 vi.mock('@helpers/objectUrl', () => ({pinObjectURL: () => () => {}}));
 vi.mock('@lib/appDownloadManager', () => ({default: {downloadMediaURL: () => Promise.resolve()}}));
 vi.mock('@components/animationIntersector', () => ({default: {toggleMediaPause: () => {}}}));
@@ -39,6 +36,7 @@ import type {Message} from '@layer';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {constructPlaybackController} from '@/tests/helpers/playbackController';
+import rootScope from '@lib/rootScope';
 import createFakeAudioMessage, {allocateFakeAudioMid} from '@components/wrappers/fakeAudioMessage';
 import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
 
@@ -89,6 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   rows.forEach((row) => row.destroy());
   controller.resetForAccountSwitch();
+  rootScope.cleanup();
   vi.restoreAllMocks();
 });
 
@@ -127,6 +126,38 @@ const openList = (current: number, previous: number[], next: number[]) => {
   const item = (mid: number) => ({peerId: PEER_ID, mid});
   controller.setTargets(item(current), previous.map(item), next.map(item));
 };
+
+describe('playback during a call', () => {
+  it.each(['audio', 'voice', 'round'])('resumes only a playing %s at the same position', async(type) => {
+    const {media} = renderMessageRow(documentMessage(10, {type, id: '10', mime_type: 'audio/ogg'}));
+    await media.play();
+    media.currentTime = 17;
+    rootScope.dispatchEvent('media_call', true);
+    expect(media.paused).toBe(true);
+    rootScope.dispatchEvent('media_call', false);
+    expect(media.paused).toBe(false);
+    expect(media.currentTime).toBe(17);
+
+    media.pause();
+    rootScope.dispatchEvent('media_call', true);
+    rootScope.dispatchEvent('media_call', false);
+    expect(media.paused).toBe(true);
+  });
+
+  it.each(['manual pause', 'stop', 'other tab', 'account switch'])('does not undo a %s', async(action) => {
+    const {media} = renderMessageRow(voiceMessage(10));
+    await media.play();
+    rootScope.dispatchEvent('media_call', true);
+    if(action === 'manual pause') {
+      await media.play();
+      media.pause();
+    } else if(action === 'stop') controller.browserStop({action: 'stop'});
+    else if(action === 'other tab') rootScope.dispatchEvent('media_play');
+    else controller.resetForAccountSwitch();
+    rootScope.dispatchEvent('media_call', false);
+    expect(media.paused).toBe(true);
+  });
+});
 
 describe('a track that failed to load', () => {
   let loads: HTMLMediaElement[];

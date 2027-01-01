@@ -180,6 +180,7 @@ export type NotificationBuildTaskPayload =
   NotificationBuildStoryReactionTaskPayload;
 
 export type TabState = {
+  inCall?: boolean,
   chatPeerIds: PeerId[],
   idleStartTime: number,
   accountNumber: number,
@@ -510,6 +511,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
       'media_play'
     ]);
 
+    let inCall = false;
     this.addMultipleEventsListeners({
       convertWebp: ({fileName, bytes}) => {
         return webpWorkerController.convert(fileName, bytes);
@@ -559,6 +561,12 @@ class ApiManagerProxy extends MTProtoMessagePort {
       tabsUpdated: (payload, source) => {
         if(this.leftWorkers.has(source)) return;
         this.allTabStates = payload;
+        // A call can be on another account, and closing its tab ends it too.
+        const hasCall = payload.some((tab) => tab.inCall);
+        if(inCall !== hasCall) {
+          inCall = hasCall;
+          rootScope.dispatchEventSingle('media_call', inCall);
+        }
         rootScope.dispatchEvent('notification_count_update');
       },
 

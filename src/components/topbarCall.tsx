@@ -101,6 +101,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   const [migratingInstance, setMigratingInstance] = createSignal<CallInstance | undefined>();
 
   let reopenGroupCallPopupAfterRecovery = false;
+  let inCall = false;
 
   const [avatarPeers, setAvatarPeers] = createSignal<PeerId[]>([]);
 
@@ -250,6 +251,13 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     ));
 
     const isClosed = state === GROUP_CALL_STATE.CLOSED;
+    const takesAudio = !isClosed && (inst instanceof GroupCallInstance ||
+      (inst instanceof CallInstance && (inst.isOutgoing || inst.connectionState !== CALL_STATE.PENDING)));
+    if(inCall !== takesAudio) {
+      inCall = takesAudio;
+      apiManagerProxy.updateTabState('inCall', inCall);
+    }
+
     if(Modes.a11y) plate.container.inert = isClosed;
     plate.container.setAttribute('aria-hidden', String(isClosed));
     if((!document.body.classList.contains('is-calling') || isChangingInstance) || isClosed) {

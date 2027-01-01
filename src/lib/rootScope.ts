@@ -208,6 +208,7 @@ export type BroadcastEvents = {
   'theme_changed': void,
 
   'media_play': void,
+  'media_call': boolean,
 
   'emoji_recent': {emoji: AppEmoji, deleted?: boolean},
   'emoji_variant': {baseEmoji: string, emoji: string, tone: 0 | 1 | 2 | 3 | 4 | 5},

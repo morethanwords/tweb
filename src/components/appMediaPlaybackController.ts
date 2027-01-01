@@ -157,6 +157,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   private inlineVideo: HTMLVideoElement | undefined;
   private managers: TabManagers;
   private skipMediaPlayEvent: boolean;
+  private resumeAfterCall = false;
 
   private gainAudioContext: AudioContext;
   private mediaGainMap: WeakMap<HTMLMediaElement, {source: MediaElementAudioSourceNode, gain: GainNode, limiter: DynamicsCompressorNode}> = new WeakMap();
@@ -200,6 +201,14 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         for(const media of set) {
           this.onMediaDocumentLoad(media);
         }
+      }
+    });
+
+    rootScope.addEventListener('media_call', (active) => {
+      if(active) {
+        this.resumeAfterCall = this.playingMediaType !== 'video' && this.pause();
+      } else if(this.resumeAfterCall) {
+        this.play();
       }
     });
 
@@ -868,6 +877,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
 
     const {peerId, mid, message} = details;
 
+    this.resumeAfterCall = false;
     this.pausePipForMedia();
 
     const previousMedia = this.playingMedia;
@@ -1029,6 +1039,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       return false;
     }
 
+    if(media === this.playingMedia) this.resumeAfterCall = false;
     if(play === undefined) {
       play = media.paused;
     }
@@ -1073,10 +1084,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   };
 
   private rewind(media: HTMLMediaElement) {
-    if(!media.paused) {
-      media.pause();
-    }
-
+    this.toggle(false, media);
     setCurrentTime(media, 0);
     simulateEvent(media, 'ended'); // ! important, will be used to hide controls for audio element
   }
