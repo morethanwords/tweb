@@ -1172,13 +1172,13 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
 
   private applyEmojiVariant(baseEmoji: string, tone: EmojiSkinTone) {
     this.emojiVariants[baseEmoji] = tone;
-    this.categoriesMap.forEach((category) => {
+    for(const category of [...this.categoriesMap.values(), ...this.searchCategories]) {
       category.items.forEach((item) => {
         if(item.baseEmoji === baseEmoji) {
           this.updateEmojiItemTone(item, tone);
         }
       });
-    });
+    }
   }
 
   private onContextMenu = (event: MouseEvent | TouchEvent) => {
@@ -1202,6 +1202,8 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       onSelect: (tone) => {
         this.applyEmojiVariant(baseEmoji, tone);
         this.managers.appEmojiManager.saveEmojiVariant(baseEmoji, tone);
+        // * the tone is chosen for this emoji to be inserted, as in tdesktop and on Android
+        this.pickEmoji({emoji: variants[tone]}, target.firstElementChild as HTMLElement);
       }
     });
     this.emoticonsDropdown?.setIgnoreMouseOut('tooltip', true);
@@ -1354,11 +1356,12 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       return;
     }
 
+    this.pickEmoji(emoji, findUpClassName(target, 'super-emoji').firstElementChild as HTMLElement);
+  };
+
+  private pickEmoji(emoji: AppEmoji, element: HTMLElement) {
     if(this.onClick) {
-      this.onClick({
-        ...emoji,
-        element: findUpClassName(target, 'super-emoji').firstElementChild as HTMLElement
-      });
+      this.onClick({...emoji, element});
     } else {
       this.emoticonsDropdown.chatInput.onEmojiSelected(emoji, false);
     }
@@ -1366,7 +1369,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     if(IS_TOUCH_SUPPORTED) {
       blurActiveElement();
     }
-  };
+  }
 
   public setActive(emoji: Partial<AppEmoji>) {
     if(
