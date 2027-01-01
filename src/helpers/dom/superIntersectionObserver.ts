@@ -10,13 +10,17 @@ export default class SuperIntersectionObserver {
   private freezedObservingNew: boolean;
   private freezeKeys: Set<symbol>;
 
-  constructor(init?: IntersectionObserverInit) {
+  constructor(private init?: IntersectionObserverInit) {
     this.observing = new Map();
     this.observingQueue = new Map();
     this.freezedObservingNew = false;
     this.freezeKeys = new Set();
 
-    this.observer = new IntersectionObserver((entries) => {
+    this.observer = this.createObserver();
+  }
+
+  private createObserver() {
+    return new IntersectionObserver((entries) => {
       const observing = this.observing;
       for(let i = 0, length = entries.length; i < length; ++i) {
         const entry = entries[i];
@@ -35,7 +39,16 @@ export default class SuperIntersectionObserver {
           }
         }
       }
-    }, init);
+    }, this.init);
+  }
+
+  /** The margin of a live observer cannot be changed, so all the targets go over to a new one */
+  public setRootMargin(rootMargin: string) {
+    if(this.init?.rootMargin === rootMargin) return;
+    this.init = {...this.init, rootMargin};
+    this.observer.disconnect();
+    this.observer = this.createObserver();
+    for(const target of this.observing.keys()) this.observer.observe(target);
   }
 
   public disconnect() {

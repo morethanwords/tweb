@@ -1869,7 +1869,7 @@ export default class ChatBubbles {
         newStickyDate?.classList.add('is-sticky');
         this.previousStickyDate = newStickyDate;
       }
-    }, {rootMargin: this.stickyDateRootMargin});
+    }, {rootMargin: this.viewportRootMargin});
 
     if(!DO_NOT_SLICE_VIEWPORT_ON_SCROLL) {
       this.sliceViewportDebounced = afterQuietPeriod(() => this.sliceViewport(), 3000);
@@ -2798,7 +2798,8 @@ export default class ChatBubbles {
       }
     });
 
-    this.observer = new SuperIntersectionObserver({root: this.scrollable.container});
+    // * the list goes on under the top bar and the message field: what is only there has not been seen
+    this.observer = new SuperIntersectionObserver({root: this.scrollable.container, rootMargin: this.viewportRootMargin});
 
     let wasCovered = overlayCounter.isDarkOverlayActive;
     this.listenerSetter.add(overlayCounter)('change', () => {
@@ -6601,14 +6602,15 @@ export default class ChatBubbles {
     }
   };
 
-  private get stickyDateRootMargin() {
+  private get viewportRootMargin() {
     const top = this.chat.chatPaddingTop[0]();
     const bottom = this.chat.chatPaddingBottom[0]();
     return `-${top}px 0px -${bottom}px 0px`;
   }
 
   public updateStickyIntersectorRootMargin = () => {
-    this.stickyIntersector?.setRootMargin(this.stickyDateRootMargin);
+    this.stickyIntersector?.setRootMargin(this.viewportRootMargin);
+    this.observer?.setRootMargin(this.viewportRootMargin);
     this.separatorIntersectorRoot?.setTopOffset(this.chat.chatPaddingTop[0]());
     this.loadingSkeleton?.updateLayout();
   };

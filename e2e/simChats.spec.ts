@@ -263,3 +263,23 @@ test('a press on the small faces of stories over the chats unfolds them, one bes
   await page.mouse.click(x - 12, y + height / 2);
   await expect(field).toBeFocused();
 });
+
+test('messages hidden behind the field are not read on opening a chat', async({simWorld}) => {
+  const world = await simWorld({
+    users: USERS,
+    messages: Array.from({length: 90}, (_, i) => ({from: 'bob', to: 'me', text: `Line ${i + 1}`})),
+    read: {me: '*'}
+  });
+  for(let i = 0; i < 42; ++i) world.as('bob', 'messages.sendMessage', {peer: 'me', message: `News ${i + 1}`});
+  const page = await openIn(world, 'Bob');
+  const readMaxId = () => world.dc.server.world.dialog(world.ids.me, world.key('bob')).readInboxMaxId;
+  const before = readMaxId();
+  await expect.poll(readMaxId).toBeGreaterThan(before);
+  const hidden = await page.evaluate((maxId) => {
+    const {bottom} = (window as any).appImManager.chat.bubblesViewport.getBoundingClientRect();
+    return Array.from(document.querySelectorAll<HTMLElement>('.chat.active .bubble[data-mid]:not(.service)'))
+    .filter((bubble) => +bubble.dataset.mid! <= maxId && bubble.getBoundingClientRect().top > bottom)
+    .map((bubble) => bubble.textContent);
+  }, readMaxId());
+  expect(hidden).toEqual([]);
+});

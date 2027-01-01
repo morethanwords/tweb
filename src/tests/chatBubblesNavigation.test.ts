@@ -309,7 +309,7 @@ describe('chat go-down', () => {
 function makeListeningHarness(chat: Record<string, any>, fields: Record<string, any>) {
   const listeners = new Map<string, (...args: any[]) => any>();
   const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
-    chat,
+    chat: Object.assign(chat, {chatPaddingTop: [() => 72], chatPaddingBottom: [() => 64]}),
     chatInner: document.createElement('div'),
     container: document.createElement('div'),
     remover: document.createElement('div'),
