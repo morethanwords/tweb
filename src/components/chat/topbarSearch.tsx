@@ -294,7 +294,7 @@ export default function TopbarSearch(props: {
           return;
         }
 
-        const shouldBlur = !!(!filteringSender() || filterPeerId());
+        const shouldBlur = !choosingSender() && (byTab !== false || target.classList.contains(STORIES_ROW_CLASS));
         setTarget(target as HTMLElement);
         if(shouldBlur) {
           blurActiveElement();
@@ -369,6 +369,11 @@ export default function TopbarSearch(props: {
   inputSearch.container.classList.add('topbar-search-input-container');
   inputSearch.input.classList.add('topbar-search-input');
   const onKeyDown = (e: KeyboardEvent) => {
+    // With no list to capture Up, the chat would edit the last message.
+    if(e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.stopPropagation();
+    }
+
     if(e.key !== 'Backspace') {
       return;
     }

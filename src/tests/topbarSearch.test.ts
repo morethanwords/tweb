@@ -12,6 +12,7 @@ import rootScope from '@lib/rootScope';
 import Chat from '@components/chat/chat';
 import {ChatType} from '@components/chat/chatType';
 import messagePage from '@/tests/helpers/messagePage';
+import pressKey from '@/tests/helpers/pressKey';
 
 const {part, stub} = vi.hoisted(() => ({
   part: () => ({default: class {
@@ -124,6 +125,32 @@ async function openSearch(options: Parameters<Chat['initSearch']>[0], mobile = t
   input.focus();
   return {chat, input, getHistory, getParticipants};
 }
+
+test('Enter opens a match and leaves the next arrow in chat search', async() => {
+  const {chat, input} = await openSearch({query: word}, false);
+  const hits = document.querySelectorAll<HTMLElement>('.topbar-search-left-results-list .chatlist-chat');
+  pressKey(input, 'Enter');
+  await pause(0);
+  expect(chat.setMessageId).toHaveBeenCalledWith(expect.objectContaining({lastMsgId: Number(hits[0].textContent)}));
+  expect(document.activeElement).toBe(input);
+  pressKey(input, 'ArrowUp');
+  expect(hits[2].classList.contains('menu-open')).toBe(true);
+  simulateClickEvent(hits[2]);
+  expect(document.activeElement).not.toBe(input);
+});
+
+test('Up with the mobile results collapsed does not reach the chat shortcut', async() => {
+  const {input} = await openSearch({query: word});
+  toggleList();
+  pressKey(input, 'Enter');
+  expect(get('.chat-search-results.active')).toBeNull();
+  const shortcut = vi.fn();
+  document.body.addEventListener('keydown', shortcut);
+  onTestFinished(() => document.body.removeEventListener('keydown', shortcut));
+  pressKey(document.activeElement!, 'ArrowUp');
+  expect(shortcut).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(input);
+});
 
 test('an empty search by author and word on desktop names the word', async() => {
   const {input, getHistory} = await openSearch({filterPeerId: author}, false);
