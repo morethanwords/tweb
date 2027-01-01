@@ -89,6 +89,21 @@ test('the GIF picker hides the hint and categories immediately but waits to sear
   expect(getComputedStyle(hint).pointerEvents).not.toBe('none');
 });
 
+test('clearing GIF search releases the result grid and its scroll listener', async() => {
+  const {container} = tab.scrollable;
+  using added = vi.spyOn(container, 'addEventListener');
+  using removed = vi.spyOn(container, 'removeEventListener');
+  tab.container.querySelector<HTMLElement>('.emoticons-search-input-category')!.click();
+  const result = await vi.waitUntil(() => container.querySelector<HTMLElement>('.gif'));
+  const listener = added.mock.calls.find(([type]) => type === 'scroll')![1];
+  const alive = result.middlewareHelper!.get();
+
+  simulateClickEvent(tab.container.querySelector('.input-search-clear')!);
+  await vi.waitUntil(() => !result.isConnected);
+  await vi.waitFor(() => expect(removed).toHaveBeenCalledWith('scroll', listener));
+  expect(alive()).toBe(false);
+});
+
 test('typing after a GIF category keeps its results during the debounce and clearing returns to saved GIFs', async() => {
   const category = tab.container.querySelector<HTMLElement>('.emoticons-search-input-category')!;
   const back = tab.container.querySelector<HTMLElement>('.emoticons-search-input-arrow')!;

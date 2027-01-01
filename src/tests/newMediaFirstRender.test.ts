@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import {onCleanup} from 'solid-js';
 import {render} from 'solid-js/web';
 import EmoticonsSearch from '@components/emoticonsDropdown/search';
 import {getOverlayRoot} from '@helpers/appWindow';
@@ -120,6 +121,32 @@ test('payment confirmation counts every attachment in the selection', async() =>
   chat.destroyMiddlewareHelper.destroy();
   await close();
   expect(prepareStarsForPayment).toHaveBeenCalledExactlyOnceWith(2);
+});
+
+async function openActiveDocument(chat: Parameters<typeof showNewMediaPopup>[0]) {
+  const {field, close} = await openWithField(() => showNewMediaPopup(chat, [new File(['x'], 'a.txt', {type: 'text/plain'})], 'document'));
+  const popup = field.closest<HTMLElement>('.popup-new-media')!;
+  await vi.waitFor(() => expect(popup.classList.contains('active')).toBe(true), {timeout: 5000});
+  return {field, popup, close};
+}
+
+test('the send effect is disposed with each attachment preview while the chat stays open', async() => {
+  const {chat} = openOverDraft('', {destroyMiddlewareHelper: getMiddleware()});
+  const effects = await import('@components/chat/selectedEffect');
+  const SelectedEffect = effects.default;
+  const disposed = vi.fn();
+  using _effect = vi.spyOn(effects, 'default').mockImplementation((props) => {
+    onCleanup(disposed);
+    return SelectedEffect(props);
+  });
+
+  for(let i = 0; i < 2; i++) {
+    const {field, close} = await openActiveDocument(chat);
+    expect(disposed).toHaveBeenCalledTimes(i);
+    await close();
+    expect(field.isConnected).toBe(false);
+    expect(disposed).toHaveBeenCalledTimes(i + 1);
+  }
 });
 
 const leaves: [string, (chat: any) => void][] = [
@@ -332,9 +359,7 @@ test.each(['enter', 'ctrlEnter'])('the %s shortcut sends from the caption but no
   const {host, chat} = openOverDraft('Draft', {destroyMiddlewareHelper: getMiddleware()});
   const verify = host.verifyEphemeralCommand = vi.fn(() => false);
   setAppSettingsSilent('sendShortcut', shortcut);
-  const {field, close} = await openWithField(() => showNewMediaPopup(chat, [new File(['x'], 'a.txt', {type: 'text/plain'})], 'document'));
-  const popup = field.closest<HTMLElement>('.popup-new-media')!;
-  await vi.waitFor(() => expect(popup.classList.contains('active')).toBe(true), {timeout: 5000});
+  const {field, popup, close} = await openActiveDocument(chat);
   await vi.advanceTimersByTimeAsync(100);
   const panel = getOverlayRoot().appendChild(document.createElement('div'));
   const dispose = render(() => EmoticonsSearch({type: 'emoji', onValue: vi.fn()}), panel);

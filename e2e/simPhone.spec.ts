@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import type {Locator, Page} from '@playwright/test';
 import {addDocument, addPhoto} from '../src/tests/sim/index.ts';
 import {postStory} from '../src/tests/sim/methods/stories.ts';
-import {bubble, chatRow, composer, expect, test, type SimWorld} from './sim.helpers';
+import {bubble, chatRow, composer, expect, plainPicture, test, type SimWorld} from './sim.helpers';
 
 // What a phone shows that a wide window does not: a narrow or a low screen, fingers, the system's Back
 
@@ -187,4 +187,105 @@ test('Back on an iPhone does not leave a menu over the list, and a count that ro
   await back(page);
   await expect(page.locator('body')).toHaveClass(/is-left-column-shown/);
   await expect(page.locator('.btn-menu.active')).toHaveCount(0);
+});
+
+/** Pictures of one colour each, picked in the attach menu */
+async function attachPictures(page: Page, colors: string[]) {
+  const pictures = await Promise.all(colors.map((color, idx) => plainPicture(page, {name: `${idx}.png`, color, width: 800, height: 600})));
+  const menu = await openMenu(page, page.locator('.chat.active .attach-file'));
+  const chooser = page.waitForEvent('filechooser');
+  await menu.locator('.btn-menu-item', {hasText: 'Photo or Video'}).tap();
+  await (await chooser).setFiles(pictures);
+  const items = page.locator('.popup.active .popup-item-media');
+  await expect(items).toHaveCount(colors.length);
+  await page.waitForTimeout(700);
+  return items;
+}
+
+async function openPictureButtons(page: Page, picture: Locator) {
+  const {x, y, width} = await box(picture);
+  await page.touchscreen.tap(x + width / 2, y + 20);
+  const menu = page.locator('.popup-item-media-action-menu');
+  await expect(menu).toHaveCSS('opacity', '1');
+  return menu;
+}
+
+test('a tap on a picture about to be sent shows its buttons and presses none of them', async({simWorld}) => {
+  const world = await simWorld(SCENARIO);
+  const page = await openPhone(world);
+  await openChat(page, 'Bob');
+  const items = await attachPictures(page, ['#f00', '#0f0', '#00f', '#ff0']);
+  const menu = await openPictureButtons(page, items.first());
+
+  // where the bin of the next one is going to be
+  const last = await box(items.last());
+  await page.touchscreen.tap(last.x + last.width / 2 + 38, last.y + last.height - 22);
+  await expect(menu).toHaveCount(1);
+  await expect.poll(async() => (await box(menu)).y).toBeGreaterThan(last.y);
+  await expect(menu).toHaveCSS('opacity', '1');
+  await expect(items).toHaveCount(4);
+
+  await menu.locator('.popup-item-media-action').last().tap();
+  await expect(items).toHaveCount(3);
+});
+
+test('the picture editor on a phone shows the picture as it is, takes a text by a tap and keeps its panel when the phone is turned', async({simWorld}) => {
+  const world = await simWorld(SCENARIO);
+  const page = await openPhone(world);
+  await openChat(page, 'Bob');
+  const items = await attachPictures(page, ['#fff']);
+  const menu = await openPictureButtons(page, items.first());
+  await menu.locator('.popup-item-media-action').first().tap();
+  const panel = page.locator('.media-editor__toolbar');
+  await expect.poll(async() => (await box(panel)).y).toBeLessThan(400);
+  await page.waitForTimeout(500);
+
+  const clip = {x: 170, y: 280, width: 10, height: 10};
+  const shot = (await page.screenshot({clip})).toString('base64');
+  const brightness = await page.evaluate(async(shot) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + shot;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return context.getImageData(2, 2, 1, 1).data[0];
+  }, shot);
+  expect.soft(brightness).toBeGreaterThan(240);
+
+  await page.locator('.media-editor__tabs-item').nth(2).tap();
+  await page.touchscreen.tap(180, 285);
+  await expect.soft(page.locator('.media-editor__text-layer')).toHaveCount(1);
+
+  await page.locator('.media-editor__tabs-item').nth(1).tap();
+  await page.waitForTimeout(500);
+  // a finger's drag made in the page: WebKit takes none from a test
+  await panel.evaluate(async(element) => {
+    const {top} = element.getBoundingClientRect();
+    const send = (type: string, y: number) => element.dispatchEvent(Object.assign(new Event(type, {bubbles: true}), {touches: [{clientX: 180, clientY: top + y}]}));
+    send('touchstart', 4);
+    await new Promise((resolve) => setTimeout(resolve, 200)); // the panel waits for a scroll first
+    for(let y = 30; y <= 300; y += 30) send('touchmove', y);
+    send('touchend', 300);
+  });
+  await expect.poll(async() => (await box(panel)).y).toBeGreaterThan(550);
+  await page.setViewportSize({width: 740, height: 360});
+  await expect(page.locator('.media-editor__topbar-done')).toBeInViewport({ratio: 1});
+});
+
+test('Back from the search of stickers and GIFs returns to the chat', async({simWorld}) => {
+  const world = await simWorld(SCENARIO);
+  const page = await openPhone(world);
+  await openChat(page, 'Bob');
+  await page.locator('.chat.active .toggle-emoticons').tap();
+  const panel = page.locator('.emoji-dropdown');
+  await panel.locator('.emoji-tabs-stickers').tap();
+  await page.waitForTimeout(500);
+  await panel.locator('.emoji-tabs-search').tap();
+  await expect(page.locator('body')).toHaveClass(/is-right-column-shown/);
+  await expect(page.locator('#column-right .sidebar-slider-item.active .input-search')).toBeVisible();
+  await page.waitForTimeout(500);
+  await back(page);
+  await expect(page.locator('body')).not.toHaveClass(/is-right-column-shown/);
+  await expect(page.locator('.chat.active .chat-input')).toBeVisible();
 });

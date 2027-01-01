@@ -29,7 +29,7 @@ function makeHistory(newest: number, peerId = 10) {
   const chat: any = {
     type: ChatType.Chat, peerId, managers: {}, getMessage,
     getMessageByPeer: (_: PeerId, mid: number) => getMessage(mid),
-    historyStorage: storage, getHistoryStorage: () => storage, getHistoryMaxId: () => newest,
+    historyStorage: storage, getHistoryStorage: () => storage, getHistoryMaxId: () => storage.maxId,
     requestHistoryOptionsPart: {peerId}, isOutMessage: (message: Message.message) => !!message.pFlags.out,
     chatPaddingTop: [() => 56], chatPaddingBottom: [() => 54],
     appSettings: {messagesTextSize: 16},
@@ -89,6 +89,34 @@ test('a jump into a separate page waits for the read boundary even when its olde
   storage.history.insertSlice([111, ...older]);
   await insert(older);
   expect(host.firstUnreadFullMid).toBe(makeFullMid(-10, 101));
+});
+
+test.each([
+  {newest: 107, visible: true},
+  {newest: 101, visible: false}
+])('scrolling away and back preserves the original unread divider (visible: $visible)', async({newest, visible}) => {
+  const {host, storage, insert} = makeHistory(newest);
+  host.bubblesToReplace = new Map();
+  host.chatInner = document.createElement('div');
+  host.dateMessages = {};
+  host.scrollable.loadedAll.bottom = false;
+  host.scrollable.ignoreNextScrollEvent = vi.fn();
+  storage.readMaxId = 100;
+  await insert([101, 100]);
+  host.bubbleGroups.mountUnmountGroups(host.bubbleGroups.groups);
+  const original = host.getBubble(10, 101);
+  expect(original.classList.contains('is-first-unread')).toBe(visible);
+
+  storage.readMaxId = 101;
+  host.deleteViewportSlice({invisibleTop: [], invisibleBottom: [{element: original}]}, true);
+  expect(host.chatInner.contains(original)).toBe(false);
+  storage.history.first.unshift(newest + 1);
+  await insert([101]);
+  host.bubbleGroups.mountUnmountGroups(host.bubbleGroups.groups);
+  const reloaded = host.getBubble(10, 101);
+  expect(reloaded).not.toBe(original);
+  expect(host.chatInner.contains(reloaded)).toBe(true);
+  expect(reloaded.classList.contains('is-first-unread')).toBe(visible);
 });
 
 test.each([true, false])('the divider uses the direction of a service message (outgoing: %s)', async(outgoing) => {

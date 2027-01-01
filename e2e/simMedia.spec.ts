@@ -60,6 +60,8 @@ test('the buttons of the viewer are seen over an enlarged light photo', async({s
   const world = await simWorld(GROUP);
   const me = await openIn(world, 'Trip');
   await sendWhitePhoto(me, 'Light');
+  // while it is on its way, the ring over it takes the press
+  await expect(bubble(me, 'Light')).toHaveClass(/is-sent/);
   await bubble(me, 'Light').locator('.attachment img.media-photo').last().click();
 
   const viewer = me.locator('.media-viewer-whole.active');

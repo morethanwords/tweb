@@ -27,6 +27,24 @@ function setup() {
   return {host, type: (value: string) => host.checkAutocomplete(value, value.length, [])};
 }
 
+test.each(['messageEntityEmoji', 'messageEntityCustomEmoji'])('stickers require a lone %s even when the caret stays after it', async(_) => {
+  const {host} = setup();
+  const emoji = '🔥';
+  const check = (text: string) => host.checkAutocomplete(text, emoji.length, [{_, offset: 0, length: emoji.length}]);
+  await check(emoji + ' Meet at seven');
+  expect(host.stickersHelper.checkEmoticon).not.toHaveBeenCalled();
+  await check(emoji);
+  expect(host.stickersHelper.checkEmoticon).toHaveBeenCalledWith(emoji);
+});
+
+test('an inline bot gets the whole query even when Delete only changes the text after the caret', async() => {
+  const {host} = setup();
+  const caret = '@wiki New'.length;
+  await host.checkAutocomplete('@wiki Neww York', caret, []);
+  await host.checkAutocomplete('@wiki New York', caret, []);
+  expect(host.inlineHelper.checkQuery.mock.calls.map((call: unknown[]) => call[2])).toEqual(['Neww York', 'New York']);
+});
+
 test('only a leading @ puts recent inline bots ahead of group members', async() => {
   const {host, type} = setup();
   const bot = 501, member = 502, memberBot = 503;

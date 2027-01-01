@@ -14,6 +14,51 @@ vi.mock('@components/popups/limit', () => ({default: vi.fn()}));
 vi.mock('@components/avatarNew', () => ({avatarNew: () => ({node: document.createElement('span'), setIcon() {}})}));
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => false}}));
 
+test.each(['row', 'chip', 'filtered chip'])('the search keeps focus after a mouse pick and removal via the %s', (via) => {
+  registerHotReloadGuard({appDialogsManager: {createChatList: () => document.createElement('ul')} as any});
+  const middleware = getMiddleware();
+  const selector = new AppSelectPeers({
+    appendTo: document.body,
+    middleware: middleware.get(),
+    managers: {} as any,
+    noInstantLoad: true,
+    noPlaceholder: true
+  });
+  onTestFinished(() => {
+    middleware.destroy();
+    selector.container.remove();
+  });
+
+  const row = document.createElement('a');
+  row.className = 'row';
+  row.dataset.peerId = 'groups';
+  row.append(selector.checkbox());
+  selector.list.append(row);
+  const {input} = selector;
+  const pick = (target: HTMLElement) => {
+    // jsdom leaves focus in place even when the browser would take it away.
+    if(target.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true, detail: 1}))) input.blur();
+    target.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
+    expect(document.activeElement).toBe(input);
+  };
+
+  row.tabIndex = 0;
+  row.focus();
+  row.click();
+  expect(document.activeElement).toBe(row);
+  simulateClickEvent(row);
+  expect(document.activeElement).toBe(row);
+
+  input.focus();
+  pick(row);
+  expect(selector.getSelected()).toEqual(['groups']);
+  if(via === 'filtered chip') row.remove();
+  input.value = 'em';
+  pick(via === 'row' ? row : selector.container.querySelector<HTMLElement>('.selector-user-avatar')!);
+  expect(selector.getSelected()).toEqual([]);
+  expect(input.value).toBe('em');
+});
+
 test.each([
   ['included', 'groups', 'bots'],
   ['excluded', 'exclude_read', 'exclude_muted']

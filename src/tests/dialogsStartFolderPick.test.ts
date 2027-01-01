@@ -12,6 +12,8 @@ import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 import pause from '@helpers/schedulers/pause';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
+import appImManager from '@lib/appImManager';
+import {ChatType} from '@components/chat/chatType';
 import useFolders from '@stores/folders';
 import * as accounts from '@lib/accounts/getCurrentAccount';
 import {SETTINGS_INIT} from '@config/state';
@@ -36,7 +38,7 @@ import {AutonomousDialogList} from '@components/autonomousDialogList/dialogs';
 import {horizontalMenuObjArgs} from '@components/horizontalMenu';
 vi.mock('@components/scrollable', () => ({default: class {}}));
 vi.mock('@components/scrollable2', () => ({default: {}}));
-vi.mock('@lib/appImManager', () => ({default: {}, AppImManager: class {}}));
+vi.mock('@lib/appImManager', () => ({default: {setPeer: vi.fn(), setInnerPeer: vi.fn()}, AppImManager: class {}}));
 vi.mock('@components/button', () => ({default: vi.fn()}));
 vi.mock('@components/singleTransition', () => ({default: vi.fn()}));
 vi.mock('@components/peerTitle', () => ({changeTitleEmojiColor: vi.fn()}));
@@ -80,10 +82,7 @@ vi.mock('@components/foldersTabs', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 vi.mock('@components/sidebarLeft/chatlistTopNotification', () => ({renderChatlistTopNotification: vi.fn()}));
-vi.mock('@components/dialogElement', () => ({
-  DialogElement: class {},
-  setPromiseMiddleware: () => ({deferred: {resolve: vi.fn(), reject: vi.fn()}, middleware: <T>(p: T) => p})
-}));
+vi.mock('@components/avatarNew', () => ({}));
 vi.mock('@lib/langPack', () => ({default: {format: (k: string) => k}, i18n: (k: string) => document.createTextNode(k), _i18n: vi.fn()}));
 
 import appDialogsManager from '@lib/appDialogsManager';
@@ -91,6 +90,44 @@ import appDialogsManager from '@lib/appDialogsManager';
 setAppSettingsSilent('badgeCounter', SETTINGS_INIT.badgeCounter);
 
 const AppDialogsManager = appDialogsManager.constructor as any;
+
+describe('opening a row with a forum avatar', () => {
+  const me = (101).toPeerId();
+  const forum = (202).toPeerId(true);
+
+  function press(peerId: PeerId, threadId?: PeerId, openInner = false) {
+    const previousId = rootScope.myId;
+    rootScope.myId = me;
+    const open = vi.mocked(appImManager[openInner ? 'setInnerPeer' : 'setPeer']);
+    const toggle = vi.spyOn(appDialogsManager, 'toggleForumTabByPeerId').mockResolvedValue(undefined);
+    onTestFinished(() => {
+      rootScope.myId = previousId;
+      open.mockClear();
+      toggle.mockRestore();
+    });
+    const list = appDialogsManager.createChatList();
+    const row = list.appendChild(document.createElement('a'));
+    row.dataset.peerId = String(peerId);
+    if(threadId) row.dataset.threadId = String(threadId);
+    row.appendChild(document.createElement('span')).className = 'avatar is-forum';
+    const title = row.appendChild(document.createElement('span'));
+    appDialogsManager.setListClickListener({list, openInner});
+    title.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+    return {open, toggle};
+  }
+
+  test.each([true, false])('opens the saved copies from the forum (openInner = %s)', (openInner) => {
+    const {open, toggle} = press(me, forum, openInner);
+    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({peerId: me, threadId: forum, type: ChatType.Saved}));
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  test.each([me, forum])('still toggles the top-level list for %s', (peerId) => {
+    const {open, toggle} = press(peerId);
+    expect(toggle).toHaveBeenCalledExactlyOnceWith(peerId, undefined, false);
+    expect(open).not.toHaveBeenCalled();
+  });
+});
 
 test('a pin in the chat list follows the original as it loads and is edited', () => {
   const lastMessage = {
