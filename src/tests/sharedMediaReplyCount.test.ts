@@ -2,6 +2,7 @@
 import '@helpers/peerIdPolyfill';
 import rootScope from '@lib/rootScope';
 import pause from '@helpers/schedulers/pause';
+import pressKey from '@/tests/helpers/pressKey';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {makeSharedMediaMessages, video} from '@/tests/helpers/richMessages';
@@ -30,6 +31,40 @@ beforeAll(async() => {
 
 const USER = 1 as PeerId;
 const FORUM = -300 as PeerId;
+
+test('shared media keeps the last checked type without starting another search', async() => {
+  const {simulateClickEvent} = await import('@helpers/dom/clickEvent');
+  const {default: contextMenuController} = await import('@helpers/contextMenuController');
+  const tab = makeQuietSidebarSlider({managers: {}}).createTab(AppSharedMediaTab);
+  onTestFinished(() => {
+    contextMenuController.close();
+    tab.destroy();
+  });
+  tab.setPeer(USER);
+  await tab['_render']();
+  const search = tab.searchSuper;
+  const setFilter = vi.spyOn(search, 'setMediaInputFilter').mockResolvedValue(undefined);
+  search.onChangeTab!(search.mediaTabsMap.get('media')!);
+  simulateClickEvent(tab.header.querySelector<HTMLElement>('.btn-menu-toggle')!);
+  const menu = await vi.waitUntil(() => document.querySelector('.btn-menu.active'));
+  const [photos, videos] = menu.querySelectorAll<HTMLInputElement>('[role="menuitemcheckbox"]');
+
+  const videoRow = videos.closest<HTMLElement>('.btn-menu-item')!;
+  simulateClickEvent(videoRow);
+  pressKey(photos, ' ');
+  expect([photos.checked, videos.checked]).toEqual([true, false]);
+  expect(setFilter).toHaveBeenCalledExactlyOnceWith('inputMessagesFilterPhotos');
+
+  simulateClickEvent(videoRow);
+  expect([photos.checked, videos.checked]).toEqual([true, true]);
+  expect(setFilter).toHaveBeenLastCalledWith('inputMessagesFilterPhotoVideo');
+
+  pressKey(photos, 'Enter');
+  simulateClickEvent(videoRow);
+  expect([photos.checked, videos.checked]).toEqual([false, true]);
+  expect(setFilter).toHaveBeenCalledTimes(3);
+  expect(setFilter).toHaveBeenLastCalledWith('inputMessagesFilterVideo');
+});
 
 test.each([
   {peerId: USER, threadId: undefined, total: 2, subtitle: '2 photos'},

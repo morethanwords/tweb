@@ -1,7 +1,7 @@
 import {Component, createRoot} from 'solid-js';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import AppSearchSuper, {isCounterDrivenMediaTab, isMediaTabShown, SearchSuperMediaCounters, SearchSuperMediaTab, SearchSuperMediaType, SearchSuperType} from '@components/appSearchSuper';
-import {getSharedMediaFilters, getSharedMediaInputFilter, SearchSuperMediaInputFilter} from '@components/sharedMediaFilters';
+import {getSharedMediaFilters, getSharedMediaInputFilter, SharedMediaFilters} from '@components/sharedMediaFilters';
 import TransitionSlider from '@components/transition';
 import Button from '@components/button';
 import ButtonIcon from '@components/buttonIcon';
@@ -23,7 +23,8 @@ import {profileStoriesButtonMenu} from '@components/stories/profileList';
 import namedPromises from '@helpers/namedPromises';
 import hasRights from '@lib/appManagers/utils/chats/hasRights';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
-import createButtonMenuCheckboxFilters from '@components/buttonMenuCheckboxFilters';
+import CheckboxField from '@components/checkboxField';
+import shake from '@helpers/dom/shake';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type AppSharedMediaTab from '@components/sidebarRight/tabs/sharedMediaTab';
@@ -476,7 +477,7 @@ const SharedMedia: Component = () => {
   const editBtn = ButtonIcon('edit', {ariaLabel: 'Edit'});
 
   let lastMediaTabType: SearchSuperMediaTab['type'];
-  const mediaFilters = {
+  let mediaFilters: SharedMediaFilters = {
     photos: true,
     videos: true
   };
@@ -502,24 +503,32 @@ const SharedMedia: Component = () => {
 
     mediaSubtitle.replaceChildren(...parts);
   };
-  const applyMediaInputFilter = (inputFilter: SearchSuperMediaInputFilter) => {
-    const filters = getSharedMediaFilters(inputFilter);
-    Object.assign(mediaFilters, filters);
+  const mediaFilterCheckboxFields = {
+    photos: new CheckboxField({checked: mediaFilters.photos}),
+    videos: new CheckboxField({checked: mediaFilters.videos})
+  };
+  const applyMediaFilters = (filters: SharedMediaFilters) => {
+    mediaFilters = filters;
     mediaFilterCheckboxFields.photos.checked = filters.photos;
     mediaFilterCheckboxFields.videos.checked = filters.videos;
     updateMediaSubtitle();
   };
-  const {checkboxFields: mediaFilterCheckboxFields, toggleFilter: toggleMediaFilter} = createButtonMenuCheckboxFilters({
-    filterGroups: [['photos', 'videos']] as const,
-    getState: () => mediaFilters,
-    onChange: (changes) => {
-      Object.assign(mediaFilters, changes);
-      updateMediaSubtitle();
+  const mediaFilterButton = (filter: keyof SharedMediaFilters, text: LangPackKey): ButtonMenuItemOptionsVerifiable => ({
+    checkboxField: mediaFilterCheckboxFields[filter],
+    noCheckboxClickListener: true,
+    text,
+    verify: () => lastMediaTabType === 'media',
+    onClick: (e) => {
+      const next = {...mediaFilters, [filter]: !mediaFilters[filter]};
+      if(!next.photos && !next.videos) {
+        shake(e.currentTarget as HTMLElement);
+        return;
+      }
 
-      const inputFilter = getSharedMediaInputFilter(mediaFilters);
-      void tab.searchSuper.setMediaInputFilter(inputFilter).then((restoredInputFilter) => {
+      applyMediaFilters(next);
+      void tab.searchSuper.setMediaInputFilter(getSharedMediaInputFilter(next)).then((restoredInputFilter) => {
         if(restoredInputFilter) {
-          applyMediaInputFilter(restoredInputFilter);
+          applyMediaFilters(getSharedMediaFilters(restoredInputFilter));
         }
       });
     }
@@ -534,18 +543,8 @@ const SharedMedia: Component = () => {
       verify: () => tab.peerId === rootScope.myId && tab.isFirst
     },
     searchMembersButton(tab),
-    {
-      checkboxField: mediaFilterCheckboxFields.photos,
-      text: 'AutoDownloadPhotos',
-      onClick: () => toggleMediaFilter('photos'),
-      verify: () => lastMediaTabType === 'media'
-    },
-    {
-      checkboxField: mediaFilterCheckboxFields.videos,
-      text: 'AutoDownloadVideos',
-      onClick: () => toggleMediaFilter('videos'),
-      verify: () => lastMediaTabType === 'media'
-    },
+    mediaFilterButton('photos', 'AutoDownloadPhotos'),
+    mediaFilterButton('videos', 'AutoDownloadVideos'),
     ...profileStoriesButtonMenu({
       peerId: tab.peerId,
       slider: tab.slider,
