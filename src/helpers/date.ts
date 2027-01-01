@@ -440,6 +440,7 @@ export function fillTipDates(query: string, dates: DateData[]) {
       } else if(k >= minYear) {
         const selectedYear = k;
         createForMonthYear(dates, month, selectedYear);
+        return;
       }
     }
   }

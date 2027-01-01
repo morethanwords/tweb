@@ -135,3 +135,14 @@ describe('localized date names', () => {
     });
   });
 });
+
+describe('fillTipDates year before month', () => {
+  it('suggests the same single month in either word order', () => {
+    const yearFirst: DateData[] = [];
+    const monthFirst: DateData[] = [];
+    fillTipDates('2020 march', yearFirst);
+    fillTipDates('march 2020', monthFirst);
+    expect(yearFirst.map((d) => d.title)).toEqual(['March 2020']);
+    expect(yearFirst.map((d) => d.title)).toEqual(monthFirst.map((d) => d.title));
+  });
+});
