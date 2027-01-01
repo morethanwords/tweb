@@ -609,6 +609,21 @@ describe('the Stop key', () => {
   });
 });
 
+const songMessage = (mid: number) => documentMessage(mid, {id: 'song' + mid, type: 'audio', mime_type: 'audio/mpeg'});
+
+test('Previous after the last song is over goes to the one before it', () => {
+  const songs = MIDS.slice(0, 2).map(songMessage);
+  const [, {media}] = songs.map((message) => renderMessageRow(message));
+  openList(MIDS[1], [MIDS[0]], []);
+  media.play();
+  Object.defineProperties(media, {currentTime: {value: 180, writable: true}, ended: {value: true}});
+  media.pause();
+  controller['onEnded']();
+  expect(controller.getPlayingMedia()).toBe(media);
+  controller.previous();
+  expect(played).toEqual([MIDS[1], MIDS[0]]);
+});
+
 describe('a song alone in its chat', () => {
   const song = documentMessage(MIDS[0], {id: 'song', type: 'audio', mime_type: 'audio/mpeg'});
 
@@ -627,9 +642,9 @@ describe('a song alone in its chat', () => {
   };
 
   it.each([
-    ['plays again with Repeat all on', true, [MIDS[0], MIDS[0]], 0],
-    ['closes the player with it off', false, [MIDS[0]], 1]
-  ])('%s', async(_name, round, expected, closed) => {
+    ['plays again with Repeat all on', true, [MIDS[0], MIDS[0]]],
+    ['stays in the player with it off', false, [MIDS[0]]]
+  ])('%s', async(_name, round, expected) => {
     mirror.set(`${PEER_ID}_history_${song.mid}`, song);
     const {media} = renderMessageRow(song);
     let list: SearchListLoader<MediaItem> | undefined;
@@ -649,11 +664,13 @@ describe('a song alone in its chat', () => {
     (controller as any).onEnded();
 
     expect(played).toEqual(expected);
-    expect(onClose).toHaveBeenCalledTimes(closed);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(controller.getPlayingMedia()).toBe(media);
+    expect(media.paused).toBe(!round);
   });
 
   it('comes after the last one of two with Repeat all on', async() => {
-    const songs = [MIDS[0], MIDS[1]].map((mid) => documentMessage(mid, {id: 'song' + mid, type: 'audio', mime_type: 'audio/mpeg'}));
+    const songs = [MIDS[0], MIDS[1]].map(songMessage);
     songs.forEach((message) => mirror.set(`${PEER_ID}_history_${message.mid}`, message));
     const managers = {
       ...searchManagers,
@@ -684,7 +701,7 @@ describe('a song alone in its chat', () => {
   });
 
   it('is not taken for alone when the older songs failed to load and are known from the other end', async() => {
-    const songs = [MIDS[1], MIDS[0]].map((mid) => documentMessage(mid, {id: 'song' + mid, type: 'audio', mime_type: 'audio/mpeg'}));
+    const songs = [MIDS[1], MIDS[0]].map(songMessage);
     songs.forEach((message) => mirror.set(`${PEER_ID}_history_${message.mid}`, message));
     const managers = {
       ...searchManagers,

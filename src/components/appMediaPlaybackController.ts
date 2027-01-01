@@ -950,13 +950,12 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     this.onPause(e);
 
     const listLoader = this.listLoader;
+    const details = this.getPlayingDetails();
+    const isSongOfList = this.playingMediaType === 'audio' && !this.lockedSwitchers && !details?.isSlotted && !!listLoader?.current;
     // * after the last song comes the first one, and a song alone in its list is both
     if(
       this.round &&
-      this.playingMediaType === 'audio' &&
-      !this.lockedSwitchers &&
-      !this.getPlayingDetails()?.isSlotted &&
-      listLoader?.current &&
+      isSongOfList &&
       (this.next() || (!listLoader.getPrevious(false).length && this.play()))
     ) {
       return;
@@ -969,6 +968,8 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       !listLoader.getNext(true).length ||
       !this.next()
     ) {
+      // * the last song stays in the player, as in tdesktop and on the phones; one of a list to pick from does not
+      if(isSongOfList && (!details?.isLocal || details.isSavedMusic)) return;
       this.stop();
       this.dispatchEvent('stop');
     }
@@ -1239,7 +1240,8 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   };
 
   public previous = () => {
-    if(this.seekToStart(this.playingMedia)) {
+    // * of a song that is over Previous is the one before it, not its own start
+    if(!this.playingMedia?.ended && this.seekToStart(this.playingMedia)) {
       return;
     }
 
