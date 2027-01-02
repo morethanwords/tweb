@@ -64,6 +64,7 @@ describe('links found in plain text', () => {
 
   test.each([
     'https://anna+work@example.com/path',
+    'https://anna..smith@example.com/path',
     'https://duckduckgo.com?q=telegram',
     'http://test.com#a',
     'https://example.com:8080?x=1&y=2',
@@ -94,6 +95,20 @@ describe('links found in plain text', () => {
   test('keeps a mailbox clickable as email next to punctuation', () => {
     const links = wrapRichText('Email (anna+work@example.com?) ...anna.smith@example.com').querySelectorAll('a');
     expect(Array.from(links, (link) => link.href)).toEqual(['mailto:anna+work@example.com', 'mailto:anna.smith@example.com']);
+  });
+
+  test.each([
+    ['Contact me...', 'anna@example.com'],
+    ['mail..', 'anna.smith@example.com'],
+    ['Почта...', 'anna@example.com']
+  ])('leaves a word and the dots after it outside the mailbox: %s%s', (before, address) => {
+    const links = wrapRichText(before + address).querySelectorAll('a');
+    expect(Array.from(links, (link) => [link.textContent, link.href])).toEqual([[address, 'mailto:' + address]]);
+  });
+
+  test('keeps the whole login of a site with two dots in it', () => {
+    const url = 'anna..smith@example.com:8080/files';
+    expect(linkIn(wrapRichText('See ' + url)).textContent).toBe(url);
   });
 });
 

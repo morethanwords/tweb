@@ -29,13 +29,16 @@ export default function parseEntities(text: string) {
       });
     } else if(match[4]) {
       match[0] = urlWithPath(match);
-      const isEmail = EMAIL_REG_EXP.test(match[0]);
+      // An e-mail address has no two dots in a row: of `Contact me...ann@example.com`, what stands after them is one, not a site's login
+      let link = match[5] ? match[0] : match[0].replace(/^[^@/?#]*\.\.(?=[^.@])/, '');
+      const isEmail = EMAIL_REG_EXP.test(link);
+      if(!isEmail) link = match[0];
       const tld = match[6];
       if(isEmail || !tld || match[5] || tld.startsWith('xn--') || TLD.includes(tld.toLowerCase())) {
         entities.push({
           _: isEmail ? 'messageEntityEmail' : 'messageEntityUrl',
-          offset: matchIndex,
-          length: match[0].length
+          offset: matchIndex + match[0].length - link.length,
+          length: link.length
         });
       }
     } else if(match[7]) {
