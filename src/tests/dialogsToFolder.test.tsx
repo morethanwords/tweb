@@ -4,6 +4,7 @@ import type {DialogFilter} from '@layer';
 import type {MyDialogFilter} from '@lib/storages/filters';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import makeDialogFilter, {inputPeerUser} from '@/tests/helpers/dialogFilter';
+import openTestMenu from '@/tests/helpers/openTestMenu';
 import {getMiddleware} from '@helpers/middleware';
 import pause from '@helpers/schedulers/pause';
 
@@ -36,6 +37,10 @@ vi.mock('@components/popups/deleteDialog', () => ({leaveChat: vi.fn()}));
 vi.mock('@components/popups/leaveAsCreator', () => ({default: vi.fn()}));
 vi.mock('@components/showPinLimitReached', () => ({default: vi.fn()}));
 vi.mock('@components/moveDialogsToFolder', () => ({default: vi.fn()}));
+vi.mock('@stores/premium', () => ({default: () => false}));
+vi.mock('@components/dialogElement', () => ({findDialogListElement: vi.fn()}));
+vi.mock('@components/popups/mute', () => ({default: vi.fn()}));
+vi.mock('@components/popups/chatPreview', () => ({default: vi.fn()}));
 vi.mock('@components/dialogsSelectionBase', () => ({
   DialogsSelectionBase: class {
     constructor(options: object) {
@@ -53,7 +58,7 @@ vi.mock('@lib/langPack', async() => {
     public element = document.createElement('span');
     public update() {}
   }
-  const I18n = {IntlElement, format: (key: string) => key};
+  const I18n = {IntlElement, format: (key: string) => key, getIsRTL: () => false};
   const i18n = (key: string, args: (Node | string | number)[] = []) => {
     return textSpan([key, ...args.map((arg) => arg instanceof Node ? arg.textContent : arg)].join(' | '));
   };
@@ -91,12 +96,16 @@ vi.mock('@lib/rootScope', () => {
 let addToFilter: typeof import('@components/addToFolderDropdownMenu/utils')['addToFilter'];
 let removeFromFilter: typeof import('@components/addToFolderDropdownMenu/utils')['removeFromFilter'];
 let DialogsSelection: typeof import('@components/dialogsSelection')['default'];
+let DialogsContextMenu: typeof import('@components/dialogsContextMenu')['default'];
+let contextMenuController: typeof import('@helpers/contextMenuController')['default'];
 let rootScope: typeof import('@lib/rootScope')['default'];
 beforeAll(async() => {
   stubBrowserGlobals();
   ({addToFilter, removeFromFilter} = await import('@components/addToFolderDropdownMenu/utils'));
   await import('@components/addToFolderDropdownMenu');
   ({default: DialogsSelection} = await import('@components/dialogsSelection'));
+  ({default: DialogsContextMenu} = await import('@components/dialogsContextMenu'));
+  ({default: contextMenuController} = await import('@helpers/contextMenuController'));
   ({default: rootScope} = await import('@lib/rootScope'));
 }, 60_000);
 
@@ -332,5 +341,48 @@ describe('the folders of the selection\'s menu', () => {
     item.select();
     await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'}));
     vi.mocked(console.error).mockRestore();
+  });
+});
+
+describe('the folders of a chat\'s menu', () => {
+  const hoverFolders = () => {
+    mocks.filters = {2: folder({})};
+    const contextMenu: any = new DialogsContextMenu(rootScope.managers as any);
+    contextMenu.dialog = {_: 'dialog', peerId: 1, pFlags: {}};
+    const trigger = contextMenu.getButtons().find((button: {icon?: string}) => button.icon === 'folder');
+    trigger.element = openTestMenu(contextMenuController).item;
+    trigger.onOpen();
+    trigger.element.dispatchEvent(new MouseEvent('mouseenter'));
+    return {contextMenu, trigger};
+  };
+
+  afterEach(() => contextMenuController.close());
+
+  it('are open while they are on the screen', async() => {
+    const {contextMenu} = hoverFolders();
+    expect(contextMenu.hasAddToFolderOpen()).toBe(false);
+    await vi.waitFor(() => expect(contextMenu.hasAddToFolderOpen()).toBe(true));
+    contextMenu.addToFolderMenu.remove();
+    expect(contextMenu.hasAddToFolderOpen()).toBe(false);
+  });
+
+  // a closed menu leaves the page 400 ms later, when those of another chat may already be there
+  it('are still open when the ones shown before them leave the page', async() => {
+    const {contextMenu} = hoverFolders();
+    await vi.waitFor(() => expect(contextMenu.hasAddToFolderOpen()).toBe(true));
+    const previous = contextMenu.addToFolderMenu;
+    document.body.append(await contextMenu.createAddToFolderSubmenu({middleware: getMiddleware().get()}));
+    previous.remove();
+    expect(contextMenu.hasAddToFolderOpen()).toBe(true);
+  });
+
+  // an unshown menu is never cleaned up: taken for an open one, it kept Up from editing in every chat
+  it('are not open when the pointer has left before they loaded', async() => {
+    const {contextMenu, trigger} = hoverFolders();
+    trigger.element.dispatchEvent(new MouseEvent('mouseleave'));
+    await vi.waitFor(() => expect(contextMenu.addToFolderMenu).toBeDefined());
+    await pause(0);
+    expect(contextMenu.addToFolderMenu.isConnected).toBe(false);
+    expect(contextMenu.hasAddToFolderOpen()).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import contextMenuController from '@helpers/contextMenuController';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware} from '@helpers/middleware';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import openTestMenu from '@/tests/helpers/openTestMenu';
 import {makeTabStackSlider} from '@/tests/helpers/tabStackSlider';
 
 const liveTexts = vi.hoisted(() => [] as {options: {onSettings: () => void, holdOutsideGuard: () => () => void}}[]);
@@ -64,12 +65,7 @@ function startRecording() {
 }
 
 function openMenu(trigger: HTMLElement) {
-  const menu = document.createElement('div');
-  menu.className = 'btn-menu';
-  const item = document.createElement('div');
-  menu.append(item);
-  document.body.append(menu);
-  contextMenuController.openBtnMenu(menu, undefined, trigger, false);
+  const {item} = openTestMenu(contextMenuController, trigger);
   cleanups.unshift(() => contextMenuController.close());
   return item;
 }

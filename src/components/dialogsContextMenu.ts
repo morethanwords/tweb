@@ -515,14 +515,14 @@ export default class DialogsContextMenu {
         this.dialog = dialog;
       },
       onCleanup: () => {
-        this.addToFolderMenu = undefined;
+        if(this.addToFolderMenu === menu) this.addToFolderMenu = undefined;
       }
     });
 
     return this.addToFolderMenu = menu;
   };
 
-  public hasAddToFolderOpen = () => !!this.addToFolderMenu;
+  public hasAddToFolderOpen = () => !!this.addToFolderMenu?.isConnected;
 
   private canOpenCommunityChat = () => {
     return !this.communityChatKind ||

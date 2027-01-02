@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import Modes from '@config/modes';
 import contextMenuController from '@helpers/contextMenuController';
+import openTestMenu from '@/tests/helpers/openTestMenu';
 
 vi.mock('@environment/touchSupport', () => ({default: false}));
 
@@ -68,15 +69,7 @@ describe('contextMenuController.isInMenuOpenedFrom', () => {
     document.body.replaceChildren();
   });
 
-  function menuFrom(trigger: HTMLElement) {
-    const menu = document.createElement('div');
-    menu.className = 'btn-menu';
-    const item = document.createElement('div');
-    menu.append(item);
-    document.body.append(menu);
-    contextMenuController.openBtnMenu(menu, undefined, trigger, false);
-    return {menu, item};
-  }
+  const menuFrom = (trigger: HTMLElement) => openTestMenu(contextMenuController, trigger);
 
   test('a press in the menu opened from within the part: yes; elsewhere, or opened from outside it: no', () => {
     const part = document.createElement('div');
