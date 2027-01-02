@@ -96,6 +96,7 @@ describe('year suggestions in global search', () => {
     expect(suggestions(' 2024 ')).toEqual(['2024']);
     expect(suggestions('202')).toContain('2024');
     expect(suggestions('March 2024')).toEqual(['March 2024']);
+    expect(suggestions('2024 march')).toEqual(['March 2024']);
   });
 });
 
