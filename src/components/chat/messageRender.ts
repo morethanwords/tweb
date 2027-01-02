@@ -2,14 +2,13 @@ import type LazyLoadQueue from '@components/lazyLoadQueue';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
 import {formatDate, formatFullSentTimeRaw, formatTime, isSameDay} from '@helpers/date';
 import {getFullDate} from '@helpers/date/getFullDate';
-import setInnerHTML from '@helpers/dom/setInnerHTML';
 import {Middleware} from '@helpers/middleware';
 import formatNumber from '@helpers/number/formatNumber';
 import {AvailableEffect, Message, MessageReplyHeader} from '@layer';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import I18n, {i18n, _i18n, LangPackKey} from '@lib/langPack';
 import apiManagerProxy from '@lib/apiManagerProxy';
-import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
+import wrapEmojiTextSpan from '@lib/richTextProcessor/wrapEmojiTextSpan';
 import rootScope from '@lib/rootScope';
 import Icon from '@components/icon';
 import {createPeerTitleElement} from '@components/peerTitle';
@@ -37,8 +36,6 @@ import withTimeout from '@helpers/schedulers/withTimeout';
 import noop from '@helpers/noop';
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
 import {NULL_PEER_ID} from '@appManagers/constants';
-
-const NBSP = '&nbsp;';
 
 const DAY = 86400;
 const SCHEDULE_REPEAT_MAP: {period: number, key: LangPackKey, args?: any[]}[] = [
@@ -71,6 +68,18 @@ const makeEdited = () => makeTimeBadge('time-edited', 'EditedMessage');
 const makeImported = () => makeTimeBadge('time-imported', 'ImportedMessage');
 
 const makeUpdated = () => makeTimeBadge('time-edited', 'Ephemeral.Updated');
+
+const makePostAuthor = (name: string) => {
+  const span = document.createElement('span');
+  span.classList.add('time-post-author');
+  const nameSpan = wrapEmojiTextSpan(name);
+  nameSpan.classList.add('time-post-author-name');
+  const comma = document.createElement('span');
+  comma.classList.add('time-post-author-comma');
+  comma.textContent = ', ';
+  span.append(nameSpan, comma);
+  return span;
+};
 
 const makeEditedTime = (sentDate: Date, editDate: Date) => {
   const timeEl = formatTime(editDate);
@@ -407,21 +416,15 @@ export namespace MessageRender {
 
       const postAuthor = options.chat.getPostAuthor(message);
       if(postAuthor) {
-        const span = document.createElement('span');
-        span.classList.add('time-post-author');
-        setInnerHTML(span, wrapEmojiText(postAuthor));
-        span.insertAdjacentHTML('beforeend', '<span class="time-post-author-comma">,' + NBSP + '</span>');
-        args.push(span);
+        args.push(makePostAuthor(postAuthor));
       }
 
       if(message.via_business_bot_id) {
         const bot = apiManagerProxy.getUser(message.via_business_bot_id as UserId);
         const botName = [bot?.first_name, bot?.last_name].filter(Boolean).join(' ') || bot?.username || 'Bot';
-        const span = document.createElement('span');
-        span.classList.add('time-post-author', 'time-business-bot');
+        const span = makePostAuthor(botName);
+        span.classList.add('time-business-bot');
         span.title = I18n.format('ChatAutomation.ViaBotTooltip', true);
-        span.append(wrapEmojiText(botName));
-        span.insertAdjacentHTML('beforeend', '<span class="time-post-author-comma">,' + NBSP + '</span>');
         args.push(span);
       }
 

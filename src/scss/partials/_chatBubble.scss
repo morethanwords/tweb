@@ -1814,7 +1814,9 @@
       pointer-events: all;
       position: absolute;
       inset-inline-end: 0;
+      max-width: 100%;
       display: flex;
+      justify-content: flex-end;
       align-items: center;
       line-height: 1;
       padding: inherit;
@@ -1837,15 +1839,21 @@
       }
     }
 
+    // the only part that gives way when the line is wider than the bubble, down to nothing, its comma too
     &-post-author {
-      // * the time runs the way the UI does (see `direction` above), so its end is a physical side
-      &-comma {
-        float: right;
-        direction: ltr;
+      display: inline-flex;
+      justify-content: flex-end; // with no room for the name the comma is cut off before the space after it
+      overflow: hidden;
+      // the letters reach past a line of their own size, which is cut off here
+      line-height: calc(var(--messages-time-text-size) + 2px);
 
-        .is-rtl & {
-          float: left;
-        }
+      &-name {
+        @include text-overflow();
+      }
+
+      &-comma {
+        flex: none;
+        white-space: pre;
       }
     }
 
@@ -1884,10 +1892,6 @@
 
       .time-sending-status {
         color: currentColor;
-      }
-
-      .time-post-author {
-        @include text-overflow();
       }
     }
 

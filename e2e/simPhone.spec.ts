@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import type {Locator, Page} from '@playwright/test';
+import {centerY} from '../src/helpers/dom/boxGeometry';
 import {addDocument, addPhoto} from '../src/tests/sim/index.ts';
 import {postStory} from '../src/tests/sim/methods/stories.ts';
 import {bubble, chatRow, composer, expect, plainPicture, test, type SimWorld} from './sim.helpers';
@@ -14,8 +15,8 @@ const SCENARIO = {
 const box = async(target: Locator) => (await target.boundingBox())!;
 const back = (page: Page) => page.evaluate(() => history.back());
 
-async function openPhone(world: SimWorld, viewport?: {width: number, height: number}) {
-  const page = await world.open('me', {phone: true, viewport});
+async function openPhone(world: SimWorld, viewport?: {width: number, height: number}, params?: `?${string}`) {
+  const page = await world.open('me', {phone: true, viewport, params});
   await expect(chatRow(page, 'Bob')).toBeVisible({timeout: 90_000});
   return page;
 }
@@ -289,3 +290,38 @@ test('Back from the search of stickers and GIFs returns to the chat', async({sim
   await expect(page.locator('body')).not.toHaveClass(/is-right-column-shown/);
   await expect(page.locator('.chat.active .chat-input')).toBeVisible();
 });
+
+for(const params of [undefined, '?rtl=1'] as const) {
+  test(`the signature of a post is cut to the line its views and time are on${params ? ', right to left' : ''}`, async({simWorld}) => {
+    const world = await simWorld({...SCENARIO, channels: {news: {creator: 'bob', members: ['me'], broadcast: true}}});
+    const post = (text: string, post_author: string) => world.dc.server.world.send({
+      fromId: world.ids.bob, peer: world.key('news'), text, extra: {views: 2600000, forwards: 0, post_author}
+    });
+    post('Long', 'The author of this channel, who signs with a very long name');
+    post('Short', 'Author');
+    const page = await openPhone(world, undefined, params);
+    await openChat(page, 'News');
+
+    for(const [text, isCut] of [['Long', true], ['Short', false]] as const) {
+      // in one go: the chat may still be sliding in
+      const {around, line, signature, parts, ...shown} = await bubble(page, text).evaluate((element) => {
+        const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
+        const name = element.querySelector('.time-inner .time-post-author-name')!;
+        return {
+          isCut: name.scrollWidth > name.clientWidth,
+          around: rect('.bubble-content'),
+          line: rect('.time-inner'),
+          signature: rect('.time-inner .time-post-author'),
+          parts: ['.post-views', '.time-post-author-name', '.time-post-author-comma'].map((part) => rect('.time-inner ' + part))
+        };
+      });
+      expect(shown.isCut).toBe(isCut);
+      expect(centerY(signature)).toBeCloseTo(centerY(line), 0);
+      for(const {left, right, width} of parts) {
+        expect(width).toBeGreaterThan(0);
+        expect(left).toBeGreaterThanOrEqual(around.left);
+        expect(right).toBeLessThanOrEqual(around.right);
+      }
+    }
+  });
+}
