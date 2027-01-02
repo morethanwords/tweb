@@ -9,11 +9,12 @@
 @use "sizes" as *;
 
 $card-accent: #6ddcff;
+$panel-padding: 1.5rem;
 
 .popup {
   --popup-width: #{$wallet-popup-width};
   --popup-background-color: var(--background-color);
-  --wallet-panel-max: min(45rem, calc(100dvh - 3rem));
+  --wallet-panel-max: min(45rem, calc(100dvh - #{2 * $panel-padding}));
   --wallet-incoming: #00c73e;
   --wallet-usd: #249b4a;
   --wallet-code: #4097ed;
@@ -25,6 +26,11 @@ $card-accent: #6ddcff;
     --wallet-incoming: var(--green-color);
     --wallet-usd: var(--green-color);
     --wallet-code: var(--primary-color);
+  }
+
+  // * no more than `--wallet-panel-max` leaves around the panel, or the overlay scrolls in a low window
+  &:global(.popup) {
+    padding-block: $panel-padding;
   }
 
   @include respond-to(handhelds) {

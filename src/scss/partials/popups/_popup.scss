@@ -83,7 +83,8 @@
     position: relative;
     border-radius: var(--popup-border-radius);
     background-color: var(--popup-background-color);
-    transform: translate3d(var(--translateX), 3rem, 0);
+    // no lower than the room under a centred popup: past the window's edge it gives the overlay a scrollbar until it has slid in
+    transform: translate3d(var(--translateX), clamp(0px, 50dvh - 50%, 3rem), 0);
     backface-visibility: hidden;
     transition: transform var(--popup-transition-time) var(--popup-transition-function);
     display: flex;
