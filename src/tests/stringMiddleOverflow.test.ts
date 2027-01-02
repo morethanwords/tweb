@@ -41,4 +41,22 @@ describe('stringMiddleOverflow', () => {
       expect(result.length).toBeLessThan(input.length);
     }
   });
+
+  test('keeps whole characters on both sides of the search hint', () => {
+    expect(stringMiddleOverflow('a' + '🎉'.repeat(10), 18)).toBe('a🎉🎉🎉...🎉🎉🎉');
+    expect(stringMiddleOverflow('👩‍💻'.repeat(4), 18)).toBe('👩‍💻...👩‍💻');
+    expect(stringMiddleOverflow('👍🏽'.repeat(5), 18)).toBe('👍🏽👍🏽...👍🏽');
+    expect(stringMiddleOverflow('e\u0301'.repeat(10), 18)).toBe('e\u0301'.repeat(4) + '...' + 'e\u0301'.repeat(3));
+  });
+
+  test('keeps a whole character when neither half can fit one', () => {
+    const family = '👨‍👩‍👧‍👦';
+    expect(stringMiddleOverflow(family.repeat(2), 18)).toBe(family + '...');
+    expect(stringMiddleOverflow(family + '👍🏽', 8)).toBe('...👍🏽');
+    expect(stringMiddleOverflow('🎉🎉🎉', 4)).toBe('...');
+  });
+
+  test('shortens a long pasted query', () => {
+    expect(stringMiddleOverflow('🎉' + 'a'.repeat(150000), 18)).toBe('🎉aaaaaa...aaaaaaa');
+  });
 });
