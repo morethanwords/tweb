@@ -81,7 +81,8 @@ export default function BusinessHours(props: {
         return [I18n.format('BusinessHoursProfileOpen', true)];
       }
 
-      const result = day.map((period) => period.toString());
+      // * a line of the profile is short of room, the copied text (it has no index) is not
+      const result = day.map((period) => period.toString(index !== undefined));
       return result.length ? result : [I18n.format('BusinessHoursProfileClose', true)];
     };
 
@@ -105,7 +106,7 @@ export default function BusinessHours(props: {
       isDifferentTimezone,
       openNow,
       rows,
-      subtitleRight: is24x7 ? I18n.format('BusinessHoursProfileFullOpen', true) : days[0][0],
+      today: is24x7 ? I18n.format('BusinessHoursProfileFullOpen', true) : days[0][0],
       text
     };
   }, undefined, {equals: deepEqual});
@@ -136,9 +137,18 @@ export default function BusinessHours(props: {
       }}
     >
       <RowTsx.Icon icon="time_filled" />
-      <RowTsx.Title
-        class={model()?.openNow ? 'green' : 'danger'}
-        titleRight={(
+      <RowTsx.Title titleRight={model()?.today} titleRightSecondary>
+        {(() => {
+          const current = model();
+          return current && (
+            <span class={current.openNow ? 'green' : 'danger'}>
+              {i18n(current.openNow ? 'BusinessHoursProfileNowOpen' : 'BusinessHoursProfileNowClosed')}
+            </span>
+          );
+        })()}
+      </RowTsx.Title>
+      <RowTsx.Subtitle
+        subtitleRight={(
           <Show when={model()?.isDifferentTimezone}>
             <span
               class="business-hours-switch-time"
@@ -154,35 +164,31 @@ export default function BusinessHours(props: {
           </Show>
         )}
       >
-        {(() => {
-          const current = model();
-          return current && i18n(current.openNow ? 'BusinessHoursProfileNowOpen' : 'BusinessHoursProfileNowClosed');
-        })()}
-      </RowTsx.Title>
-      <RowTsx.Subtitle subtitleRight={model()?.subtitleRight}>
         {i18n('BusinessHoursProfile')}
       </RowTsx.Subtitle>
-      <Animated type="cross-fade">
-        <Show keyed when={!model()?.is24x7 && model()}>{(current) => (
-          <div
-            ref={(element) => {
-              observeResize(element, ({size}) => setDetailsHeight(size.height));
-            }}
-            class="business-hours"
-          >
-            <For each={current.rows}>{({periods, weekDay}, dayIndex) => (
-              <For each={periods}>{(period, periodIndex) => (
-                <div class="business-hours-row">
-                  <div class="business-hours-row-day">
-                    {dayIndex() !== 0 && periodIndex() === 0 ? weekDay : ''}
+      <div class="business-hours-anchor">
+        <Animated type="cross-fade">
+          <Show keyed when={!model()?.is24x7 && model()}>{(current) => (
+            <div
+              ref={(element) => {
+                observeResize(element, ({size}) => setDetailsHeight(size.height));
+              }}
+              class="business-hours"
+            >
+              <For each={current.rows}>{({periods, weekDay}, dayIndex) => (
+                <For each={periods}>{(period, periodIndex) => (
+                  <div class="business-hours-row">
+                    <div class="business-hours-row-day">
+                      {dayIndex() !== 0 && periodIndex() === 0 ? weekDay : ''}
+                    </div>
+                    <div class="business-hours-row-time" dir="auto">{period}</div>
                   </div>
-                  <div class="business-hours-row-time">{period}</div>
-                </div>
+                )}</For>
               )}</For>
-            )}</For>
-          </div>
-        )}</Show>
-      </Animated>
+            </div>
+          )}</Show>
+        </Animated>
+      </div>
     </RowTsx>
   );
 }

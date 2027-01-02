@@ -2107,22 +2107,13 @@ hr {
   }
 }
 
-// the schedule stands at a fixed offset under the header, which keeps its title to one line
-.business-hours-container .row-row > .row-title.is-label {
-  white-space: nowrap;
-}
-
 .business-hours {
   font-size: var(--font-size-14);
   position: absolute;
-  top: 3.25rem;
-  width: calc(100% - 5.5rem);
+  top: .125rem;
+  inset-inline: 0;
   pointer-events: none;
   opacity: 0;
-
-  @include respond-to(handhelds) {
-    width: calc(100% - 4.5rem - .5rem);
-  }
 
   @include animation-level(1) {
     transition: opacity var(--transition-standard-in);
@@ -2131,6 +2122,26 @@ hr {
   &-container {
     @include animation-level(2) {
       transition: padding-bottom var(--transition-standard-in) !important;
+    }
+
+    .row-title-row {
+      align-items: baseline;
+      text-align: end;
+
+      > .row-title {
+        flex: 0 0 auto;
+      }
+
+      > .row-title-right {
+        flex: 0 1 auto !important;
+        white-space: normal;
+        font-size: var(--font-size-14);
+        line-height: 1.25rem;
+      }
+    }
+
+    .row-subtitle-row > .row-subtitle {
+      white-space: normal;
     }
 
     .row-icon {
@@ -2145,10 +2156,23 @@ hr {
     }
   }
 
+  // the end of the header, however many lines it takes
+  &-anchor {
+    position: relative;
+    order: 2;
+  }
+
   &-row {
     display: flex;
     justify-content: space-between;
-    line-height: 27px;
+    gap: .5rem;
+    padding-block: 3.5px;
+    line-height: 20px;
+    text-align: end;
+
+    &-day {
+      flex: 0 0 auto;
+    }
 
     &-time {
       color: var(--secondary-text-color);

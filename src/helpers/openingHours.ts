@@ -7,8 +7,13 @@ class Period {
   constructor(public start: number, public end: number) {
   }
 
-  public toString() {
-    return Period.timeToString(this.start) + ' - ' + Period.timeToString(this.end);
+  /**
+   * @param brief leaves "(Next day)" out where the two times alone say it: in 12:00 - 04:00, but not in 00:00 - 02:00
+   * of the next day, which would read as two hours
+   */
+  public toString(brief?: boolean) {
+    const includeNextDay = !brief || this.end - ONE_DAY_MINUTES >= this.start;
+    return Period.timeToString(this.start) + ' - ' + Period.timeToString(this.end, includeNextDay);
   }
 
   public static timeToString(time: number, includeNextDay = true) {

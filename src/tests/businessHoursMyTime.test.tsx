@@ -8,8 +8,8 @@ vi.mock('@helpers/solid/animations', () => ({default: (props: any) => props.chil
 vi.mock('@components/rowTsx', () => ({
   default: Object.assign((props: any) => <div>{props.children}</div>, {
     Icon: (): null => null,
-    Title: (props: any) => <div>{props.titleRight}</div>,
-    Subtitle: (props: any) => <div class="today">{props.subtitleRight}</div>
+    Title: (props: any) => <div class="today">{props.titleRight}</div>,
+    Subtitle: (props: any) => <div>{props.subtitleRight}</div>
   })
 }));
 

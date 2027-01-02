@@ -52,17 +52,11 @@ vi.mock('@components/rowTsx', async() => {
   const part = (props: any, className: string) => {
     const element = document.createElement('div');
     element.classList.add(className);
-    createEffect(() => {
-      const classValue = props.class;
-      element.classList.toggle('green', classValue === 'green');
-      element.classList.toggle('danger', classValue === 'danger');
-    });
     insert(element, () => props.children);
-    if(props.titleRight !== undefined) insert(element, () => props.titleRight);
-    if(props.subtitleRight !== undefined) {
+    if(props.titleRight !== undefined || props.subtitleRight !== undefined) {
       const right = document.createElement('span');
-      right.classList.add('row-subtitle-right');
-      insert(right, () => props.subtitleRight);
+      right.classList.add(`${className}-right`);
+      insert(right, () => props.titleRight ?? props.subtitleRight);
       element.append(right);
     }
     return element;
@@ -110,8 +104,7 @@ describe('BusinessHours Solid row', () => {
     const row = document.querySelector<HTMLElement>('.business-hours-container')!;
     const title = row.querySelector<HTMLElement>('.row-title')!;
 
-    expect(title.textContent).toContain('BusinessHoursProfileNowOpen');
-    expect(title.classList.contains('green')).toBe(true);
+    expect(title.querySelector('.green')!.textContent).toBe('BusinessHoursProfileNowOpen');
     expect(row.textContent).not.toContain('[object Object]');
     expect(row.textContent).not.toContain('true');
 
