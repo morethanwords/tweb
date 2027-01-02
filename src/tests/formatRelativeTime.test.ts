@@ -33,6 +33,19 @@ describe('formatRelativeTime', () => {
       expect(r.args).toEqual([5]);
       expect(r.updateInterval).toBe(MINUTE * SECOND);
     });
+
+    test.each([
+      {days: 30, before: 'FormattedDate.WeeksAgo', count: 4, after: 'FormattedDate.MonthsAgo'},
+      {days: 365, before: 'FormattedDate.MonthsAgo', count: 12, after: 'FormattedDate.YearsAgo'}
+    ])('switches to a larger unit at $days days', ({days, before, count, after}) => {
+      const now = days * DAY - 1;
+      expect(formatRelativeTime(0, now)).toEqual({key: before, args: [count], updateInterval: SECOND});
+      expect(formatRelativeTime(0, now + 1)).toMatchObject({key: after, args: [1]});
+    });
+
+    test('refreshes at a whole week before the first month', () => {
+      expect(formatRelativeTime(0, 27 * DAY).updateInterval).toBe(DAY * SECOND);
+    });
   });
 
   describe('future times', () => {
