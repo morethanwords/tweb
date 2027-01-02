@@ -931,6 +931,8 @@ export function addGeneralTopic({topics, date, creatorId}: Channel) {
   topics.set(GENERAL_TOPIC_ID, {id: GENERAL_TOPIC_ID, title: 'General', iconColor: TOPIC_COLORS[0], date, fromId: creatorId});
 }
 
+export const newestFirst = (a: Copy, b: Copy) => b.content.date - a.content.date || b.id - a.id;
+
 /** This account's own copy of a message of a private chat or a basic group */
 export const copyIn = (account: Account, content: Content) => [...account.messages.values()].find((copy) => copy.content === content);
 

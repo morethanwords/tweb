@@ -1,6 +1,6 @@
 import type {Update} from '@layer';
 import {
-  GENERAL_TOPIC_ID, isChannelKey, isGroupKey, isUserKey, makeReply, peerNumber, raise, SimError, toPeer, type Copy, type NewMessage, type PeerKey, type World
+  GENERAL_TOPIC_ID, isChannelKey, isGroupKey, isUserKey, makeReply, newestFirst, peerNumber, raise, SimError, toPeer, type Copy, type NewMessage, type PeerKey, type World
 } from '../world.ts';
 import {copyPoll, startPoll, toMessageMedia} from '../media.ts';
 import {answerUpdates, defineMethods, readablePeer, renderMessages, withPeers, type MethodContext, type Params} from '../server.ts';
@@ -394,7 +394,7 @@ defineMethods({
   'messages.getScheduledHistory': (context, params) => {
     const {world, userId} = context;
     const list = scheduledOf(world, userId, readablePeer(context, params.peer));
-    const messages = [...list].sort((a, b) => b.content.date - a.content.date || b.id - a.id).map((copy) => renderScheduled(world, userId, copy));
+    const messages = [...list].sort(newestFirst).map((copy) => renderScheduled(world, userId, copy));
     return withPeers(context, {_: 'messages.messages', messages, topics: []});
   },
 

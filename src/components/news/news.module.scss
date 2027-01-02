@@ -187,12 +187,13 @@ $two-columns-from: 48rem;
     padding-inline-end: calc(var(--padding-horizontal) + var(--refresh-size));
   }
 
-  :global(.input-search-clear) {
+  // An empty field has no clear button: the placeholder runs up to the refresh one.
+  :global(.input-search-clear),
+  :global(.input-search-placeholder) {
     inset-inline-end: calc((var(--height) - var(--refresh-size)) / 2 + var(--refresh-size));
   }
 
   :global(.input-search-placeholder) {
-    inset-inline-end: calc(var(--padding-horizontal) + var(--refresh-size));
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -1136,8 +1137,14 @@ $media-max-height: $attachment-max-height;
   align-items: center;
   justify-content: center;
   padding: 1rem;
+  padding-bottom: calc(1rem + var(--peek-menu-room, 0px));
   background-color: rgba(0, 0, 0, .12);
   pointer-events: none;
+
+  // As `.islandContent`: the bars stand on the island.
+  @include respond-to(handhelds) {
+    padding-top: calc(1rem + var(--topbar-floating-height));
+  }
 }
 
 .peekCard {

@@ -61,6 +61,7 @@ import getFeedMediaKind from '@components/chat/feedMediaKind';
 import {isSameMessage, MessageIdentity} from '@appManagers/utils/messages/fullMid';
 import {getNewsShownText} from '@components/news/postText';
 import {observeResize} from '@components/resizeObserver';
+import {positionFloatingMenu} from '@helpers/positionMenu';
 import InputSearch from '@components/inputSearch';
 import NewsSkeleton from '@components/news/skeleton';
 import {IconTsx} from '@components/iconTsx';
@@ -171,6 +172,9 @@ const FEEDBACK_LEAVE_MIN = 1700;
 const PINCH_STEP = 40;
 const PINCH_END = 300;
 const PEEK_MOVE_TOLERANCE = 6;
+const PEEK_MENU_GAP = 8;
+// A phone on its side has no room for a preview over its menu.
+const PEEK_MIN_ROOM = 160;
 const TRANSLATION_ASK_POSTS = 2;
 
 
@@ -630,13 +634,16 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
   onCleanup(() => dropFeeds(() => true));
 
+  // On a phone the field shares its row with the header's buttons and has room for a word, the one the mobile clients have there.
+  const searchPlaceholder = () => sizes.isMobile ? 'Search' : 'News.Search';
   const inputSearch = new InputSearch({
-    placeholder: 'News.Search',
+    placeholder: untrack(searchPlaceholder),
     oldStyle: true,
     debounceTime: 400,
     onChange: (value) => changeQuery(value.trim())
   });
   inputSearch.container.classList.add(styles.searchInput);
+  createEffect(() => inputSearch.setPlaceholder(searchPlaceholder()));
   onCleanup(() => inputSearch.remove());
 
   const [refreshing, setRefreshing] = createSignal(false);
@@ -2391,23 +2398,24 @@ function NewsIsland(props: {chatOpen: boolean}) {
   });
 
   const [peeked, setPeeked] = createSignal<NewsItem>();
-  const [peekTappable, setPeekTappable] = createSignal(false);
+  const [peekMenu, setPeekMenu] = createSignal<HTMLElement>();
   let peekLayer!: HTMLDivElement, peekCard!: HTMLDivElement, peekClosing = false;
   const preparePeek = (item: NewsItem) => isNewsAd(item) ? Promise.resolve() : preparePostBubbles(item, true);
+  const waitForPeek = (item: NewsItem) => withTimeout(preparePeek(item).catch(noop), PEEK_DRAW_WAIT);
   let peekAsked = 0, peekWanted: string | undefined, peekSwitch: Promise<unknown> | undefined;
   const isPeekable = (item: NewsItem) => untrack(items).includes(item);
   createEffect(on(items, () => {
     const shown = untrack(peeked);
     if(shown && !isPeekable(shown)) hidePeek();
   }, {defer: true}));
-  const showPeek = async(item: NewsItem, tappable?: boolean) => {
+  const showPeek = async(item: NewsItem) => {
     if(item.key === peekWanted) {
       return;
     }
 
     peekWanted = item.key;
     const asked = ++peekAsked;
-    await withTimeout(preparePeek(item).catch(noop), PEEK_DRAW_WAIT);
+    await waitForPeek(item);
     while(peekSwitch && asked === peekAsked) {
       await peekSwitch;
     }
@@ -2416,6 +2424,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
       return;
     }
 
+    putPeek(item);
+  };
+  const putPeek = (item: NewsItem, menu?: HTMLElement) => {
     const switching = !!peeked() && !peekClosing;
     const fromHeight = switching ? peekCard.offsetHeight : 0;
     let leaving: HTMLElement | undefined;
@@ -2427,9 +2438,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
     }
 
     peekClosing = false;
-    setPeekTappable(!!tappable);
+    setPeekMenu(menu);
     setPeeked(item);
-    peekCard.classList.toggle(styles.peekCardOverflow, peekCard.scrollHeight > peekCard.clientHeight);
+    fitPeek();
     if(leaving) {
       const incoming = peekCard.firstElementChild as HTMLElement;
       const leavingElement = leaving;
@@ -2442,6 +2453,25 @@ function NewsIsland(props: {chatOpen: boolean}) {
     } else if(!switching) {
       peekIn(peekCard, peekLayer);
     }
+  };
+  const fitPeek = () => {
+    const menu = peekMenu();
+    peekLayer.style.setProperty('--peek-menu-room', menu ? `${menu.offsetHeight + PEEK_MENU_GAP}px` : '');
+    peekCard.classList.toggle(styles.peekCardOverflow, peekCard.scrollHeight > peekCard.clientHeight);
+    if(!menu) return;
+    // By offsets: the card may still be growing into its place.
+    const layer = peekLayer.getBoundingClientRect();
+    const place = new DOMRect(layer.left + peekCard.offsetLeft, layer.top + peekCard.offsetTop, peekCard.offsetWidth, peekCard.offsetHeight);
+    positionFloatingMenu(place, menu, 'bottom-start', [0, PEEK_MENU_GAP], {flip: false});
+  };
+  // As on the mobile clients, a held post opens over its menu, and neither covers the other.
+  const canPeekOverMenu = (item: NewsItem) => IS_TOUCH_SUPPORTED && !untrack(expanded) && !isNewsAd(item) && isPeekable(item);
+  const openPeekOverMenu = (item: NewsItem, menu: HTMLElement) => {
+    if(!canPeekOverMenu(item) || scrollable.clientHeight - menu.offsetHeight < PEEK_MIN_ROOM) return false;
+    // The on-screen keyboard of a search lies over the page, and would over the menu.
+    inputSearch.input.blur();
+    putPeek(item, menu);
+    return true;
   };
   const hidePeek = () => {
     ++peekAsked;
@@ -2456,11 +2486,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
       if(peekClosing && peeked() === item) {
         peekClosing = false;
         setPeeked(undefined);
+        setPeekMenu(undefined);
       }
     });
   };
   createEffect(() => {
-    if(!peekTappable() || !peeked()) return;
+    if(!peekMenu() || !peeked()) return;
+    // A translation or a late picture changes the height of the card, an audio or call bar moves it: the menu stays under it.
+    [peekCard, peekLayer].forEach((element) => onCleanup(observeResize(element, fitPeek)));
     subscribeOn(island.ownerDocument)(CLICK_EVENT_NAME, (e: MouseEvent) => {
       const shown = untrack(peeked);
       const rect = peekCard?.isConnected && peekCard.getBoundingClientRect();
@@ -2643,7 +2676,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     });
   };
 
-  const canOpenMenu = () => (!peeked() || peekTappable()) && untrack(visible);
+  const canOpenMenu = () => (!peeked() || !!peekMenu()) && untrack(visible);
   const adMenu = {buttons: (ad: SponsoredMessage.sponsoredMessage) => getNewsAdButtons(ad, onAdHidden), canOpen: canOpenMenu};
 
   const renderPost = (post: NewsPost, compact: boolean, card: () => JSX.Element) => (
@@ -2782,7 +2815,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
       },
       onLinkCopied: (post) => reportsCopiedLink(post)(),
       onAdHidden,
-      onShown: (item) => IS_TOUCH_SUPPORTED && !expanded() && !isNewsAd(item) && showPeek(item, true),
+      preparePreview: (item) => canPeekOverMenu(item) && waitForPeek(item),
+      openPreview: openPeekOverMenu,
       onHidden: () => IS_TOUCH_SUPPORTED && hidePeek(),
       middleware: createMiddleware().get()
     });
@@ -2989,7 +3023,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
           <div ref={peekLayer} class={styles.peekLayer} inert={Modes.a11y || undefined}>
             <div
               ref={peekCard}
-              class={classNames(styles.peekCard, peekTappable() && styles.peekCardTappable)}
+              class={classNames(styles.peekCard, peekMenu() && styles.peekCardTappable)}
             >
               {renderExpandedPost(item(), true)}
             </div>

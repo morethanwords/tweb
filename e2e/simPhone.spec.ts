@@ -14,6 +14,14 @@ const SCENARIO = {
 
 const box = async(target: Locator) => (await target.boundingBox())!;
 const back = (page: Page) => page.evaluate(() => history.back());
+/** How much of a line does not fit */
+const cutOff = (target: Locator) => target.evaluate((element) => element.scrollWidth - element.clientWidth);
+/** A finger made in the page: WebKit takes none held from a test. `false` when the page has kept its event from the browser */
+const sendTouch = (target: Locator, type: 'touchstart' | 'touchend') => target.evaluate((element, type) => {
+  const {left, top} = element.getBoundingClientRect();
+  const finger = {clientX: left + 20, clientY: top + 20, pageX: left + 20, pageY: top + 20};
+  return element.dispatchEvent(Object.assign(new Event(type, {bubbles: true, cancelable: true}), {touches: [finger]}));
+}, type);
 
 async function openPhone(world: SimWorld, viewport?: {width: number, height: number}, params?: `?${string}`) {
   const page = await world.open('me', {phone: true, viewport, params});
@@ -27,9 +35,13 @@ async function openChat(page: Page, title: string) {
   await expect(page.locator('.chat.active .user-title').first()).toContainText(title);
 }
 
-/** The menu has stopped growing out of its button */
 async function openMenu(page: Page, button: Locator) {
   await button.tap();
+  return openedMenu(page);
+}
+
+/** The menu has stopped growing out of its button */
+async function openedMenu(page: Page) {
   const menu = page.locator('.btn-menu.active');
   await expect(menu).toBeVisible();
   await expect.poll(() => menu.evaluate((element) => element.getAnimations().length)).toBe(0);
@@ -97,7 +109,7 @@ test('a narrow screen has room for a card, a name of a file and the lines of a p
   await page.locator('#column-right .search-super-tabs .menu-horizontal-div-item', {hasText: 'Files'}).tap();
   const name = page.locator('#column-right .document-name middle-ellipsis-element');
   await expect.soft(name).toContainText(/….*\.txt$/);
-  expect.soft(await name.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  expect.soft(await cutOff(name)).toBeLessThanOrEqual(0);
   expect.soft((await box(page.locator('#column-right .document-ico'))).x - (await box(page.locator('#column-right .document'))).x).toBe(8);
 });
 
@@ -325,3 +337,42 @@ for(const params of [undefined, '?rtl=1'] as const) {
     }
   });
 }
+
+test('a post of News held on a phone opens over its menu, and the search says in full what it is', async({simWorld, browserName}) => {
+  const world = await simWorld({
+    users: SCENARIO.users,
+    channels: {digest: {title: 'Digest', username: 'digest', creator: 'bob', broadcast: true}},
+    messages: [
+      ...SCENARIO.messages,
+      {from: 'bob', to: 'digest', text: 'A long read. '.repeat(120)},
+      {from: 'bob', to: 'digest', text: 'In short'}
+    ]
+  });
+  const page = await openPhone(world);
+  await page.locator('.sidebar-news-button').tap();
+  const posts = page.locator('[data-news-key]:not(.is-news-peek)');
+  await expect(posts).toHaveCount(2);
+  const placeholder = page.locator('header .input-search-placeholder');
+  await expect(placeholder).toBeVisible();
+  expect.soft(await cutOff(placeholder)).toBeLessThanOrEqual(0);
+
+  const preview = page.locator('.is-news-peek');
+  for(const text of ['In short', 'A long read']) {
+    const post = posts.filter({hasText: text});
+    // an iPhone has no event of its own for a finger held
+    if(browserName === 'webkit') await sendTouch(post, 'touchstart');
+    else await post.click({button: 'right'});
+    const menu = await openedMenu(page);
+    // or it would press what has come up under the finger
+    if(browserName === 'webkit') expect.soft(await sendTouch(post, 'touchend')).toBe(false);
+    await expect(preview).toContainText(text);
+    const card = await box(preview.locator('..')), items = await box(menu);
+    expect.soft(card.y).toBeGreaterThanOrEqual(0);
+    expect.soft(card.y + card.height).toBeLessThanOrEqual(items.y);
+    expect.soft(items.y + items.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+
+    await page.touchscreen.tap(180, 4);
+    await expect(menu).toHaveCount(0);
+    await expect(preview).toHaveCount(0);
+  }
+});

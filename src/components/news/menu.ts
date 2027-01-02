@@ -1,6 +1,7 @@
 import type {SponsoredMessage} from '@layer';
 import type {Middleware} from '@helpers/middleware';
 import createContextMenu from '@helpers/dom/createContextMenu';
+import positionMenu, {limitMenuHeight} from '@helpers/positionMenu';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import filterAsync from '@helpers/array/filterAsync';
 import verifyMenuItem from '@helpers/verifyMenuItem';
@@ -43,11 +44,15 @@ export function createNewsMenu(options: {
   onTranslateTo: (post: NewsPost) => void,
   onShowOriginal: (post: NewsPost) => void,
   onAdHidden: (ad: SponsoredMessage.sponsoredMessage) => void,
-  onShown?: (item: NewsItem) => void,
-  onHidden?: () => void,
+  /** Draws the post's preview, which the menu waits for to open together with it */
+  preparePreview: (item: NewsItem) => MaybePromise<unknown>,
+  /** Opens the preview and places the menu under it. `false` when there is none, and the menu opens at the pointer */
+  openPreview: (item: NewsItem, menu: HTMLElement) => boolean,
+  onHidden: () => void,
   middleware: Middleware
 }) {
   let item: NewsItem | undefined;
+  let prepared: MaybePromise<unknown>;
   let session: AccountSession;
 
   const getButtons = (): ButtonMenuItemOptionsVerifiable[] => {
@@ -114,6 +119,18 @@ export function createNewsMenu(options: {
   const forget = () => item = target = undefined;
   subscribeOn(rootScope)('account_switched', forget);
 
+  // With no `contextmenu` on an iPhone the hold is timed from `touchstart`, and its release would press what is under the
+  // finger, the menu open by then or not. It is not stopped: the card's ripple and the swipe between the tabs end with it.
+  const cancelRelease = () => {
+    const onRelease = (e: TouchEvent) => {
+      options.listenTo.removeEventListener('touchend', onRelease);
+      options.listenTo.removeEventListener('touchcancel', onRelease);
+      if(e.type === 'touchend') e.preventDefault();
+    };
+    options.listenTo.addEventListener('touchend', onRelease);
+    options.listenTo.addEventListener('touchcancel', onRelease);
+  };
+
   return createContextMenu({
     listenTo: options.listenTo,
     // Preserve the browser's Copy menu for mouse selections.
@@ -128,7 +145,8 @@ export function createNewsMenu(options: {
     buttons: [],
     filterButtons: async() => {
       const asked = item, card = target;
-      const buttons = (await filterAsync(getButtons(), verifyMenuItem)).filter((button): button is ButtonMenuItemOptionsVerifiable => !!button);
+      const [verified] = await Promise.all([filterAsync(getButtons(), verifyMenuItem), prepared]);
+      const buttons = verified.filter((button): button is ButtonMenuItemOptionsVerifiable => !!button);
       const key = card?.dataset.newsKey;
       const still = asked === item && card?.isConnected && key !== undefined && options.canOpen() && options.findItem(key) === asked &&
         !isSessionLeaving(session);
@@ -145,9 +163,14 @@ export function createNewsMenu(options: {
         return false;
       }
 
-      options.onShown?.(item);
+      if(e.type === 'touchstart') cancelRelease();
+      prepared = options.preparePreview(item);
     },
-    onClose: () => options.onHidden?.(),
+    position: (e, menu) => {
+      limitMenuHeight(menu);
+      if(!item || !options.openPreview(item, menu)) positionMenu(e, menu);
+    },
+    onClose: options.onHidden,
     // A superseded menu can finish closing after its successor has set `item`.
     middleware: options.middleware
   });

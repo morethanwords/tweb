@@ -1,8 +1,8 @@
 import type {AvailableReaction, Document, InputPrivacyRule, InputStickerSet, JSONValue, PrivacyRule, Reaction, StickerSet} from '@layer';
 import Countries from '../../../countries.ts';
-import {isChannelKey, peerNumber, raise, toPeer, type Account, type PeerKey} from '../world.ts';
+import {isChannelKey, newestFirst, peerNumber, raise, toPeer, type Account, type PeerKey} from '../world.ts';
 import {filesOf} from '../media.ts';
-import {answerUpdates, defineMethods, definePublicMethods, packUpdates, readablePeer, withPeers, type Method, type MethodContext, type Params, type SimServer} from '../server.ts';
+import {answerUpdates, defineMethods, definePublicMethods, packUpdates, readablePeer, renderMessages, withPeers, type Method, type MethodContext, type Params, type SimServer} from '../server.ts';
 
 /*
  * What the client asks for around the messages: on its start, on the sign-in page, in a chat, a profile and the settings.
@@ -593,7 +593,18 @@ const accountMethods: {[name: string]: Method} = {
   'aicompose.getTones': always({_: 'aicompose.tones', hash: 0, tones: [], users: []}),
   'communities.getJoinedCommunities': always({_: 'messages.chats', chats: []}),
   'feed.getFeed': always({_: 'feed.feedMessages', messages: [], ...NO_PEERS}),
-  'feed.getForYou': always({_: 'feed.forYouFeed', items: [], ...NO_PEERS}),
+  // the last posts of the public channels the account is not in
+  'feed.getForYou': (context, params) => {
+    const {world, userId} = context;
+    const query = (params.query ?? '').toLowerCase();
+    const channels = [...world.channels.values()].filter((channel) =>
+      channel.broadcast && channel.username && !channel.members.has(userId) && !world.isKicked(channel, userId));
+    const posts = channels.flatMap(({id}) => world.history(userId, `c${id}`))
+    .filter(({content}) => !content.action && content.text.toLowerCase().includes(query))
+    .sort(newestFirst);
+    const items = renderMessages(context, posts.slice(0, params.limit)).map((message) => ({_: 'feedItemMessage', message}));
+    return withPeers(context, {_: 'feed.forYouFeed', items});
+  },
   'feed.getInterestCategories': always({_: 'feed.interestCategories', categories: [], selected: []}),
   'feed.getSponsoredMessages': always({_: 'messages.sponsoredMessagesEmpty'}),
 
