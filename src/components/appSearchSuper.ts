@@ -1652,7 +1652,7 @@ export default class AppSearchSuper {
 
       display_url = url;
 
-      const same = text === url;
+      const same = text === url || 'mailto:' + text === url;
       if(!/^[a-z][a-z\d+.-]*:\/\//i.test(url)) {
         display_url = 'https://' + url;
         url = url.includes('@') ? url : 'https://' + url;

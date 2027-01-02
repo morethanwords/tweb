@@ -5,6 +5,7 @@ import {Message, MessageEntity, MessageMedia, RichText} from '@layer';
 import {getMiddleware} from '@helpers/middleware';
 import wrapDocument from '@components/wrappers/document';
 import {setAppStateSilent} from '@stores/appState';
+import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
 import {imageFile, richParagraph, richPhotoAndFile, richTextEmail, richTextUrl} from '@/tests/helpers/richMessages';
 
 vi.mock('@components/searchGroup', () => ({}));
@@ -82,9 +83,10 @@ function makePreview(url: string, safe?: true, description = 'Log in to see it')
   };
 }
 
+const filterRow = (message: Message.message) => processUrlFilter({message, promises: [], middleware: getMiddleware().get()});
+
 async function renderRow(message: Message.message) {
-  const result = await processUrlFilter({message, promises: [], middleware: getMiddleware().get()});
-  return result.element as HTMLAnchorElement;
+  return (await filterRow(message)).element as HTMLAnchorElement;
 }
 
 const textLink = (url: string, text = 'Log in once more'): MessageEntity[] =>
@@ -106,9 +108,44 @@ test('a row of the Files tab shows the file a rich message has among its blocks,
 });
 
 describe('a row of the Links tab', () => {
-  test('a link found without markup keeps the query up to the closing bracket', async() => {
-    const row = await renderRow(makeMessage('See (https://example.com?q=(abc)).', []));
+  const makeSavedMessage = (text: string, entities?: MessageEntity[]) =>
+    makeMessage(text, wrapMessageEntities(text, entities).totalEntities);
+
+  test('a link the server did not mark keeps the query up to the closing bracket', async() => {
+    const row = await renderRow(makeSavedMessage('See (https://example.com?q=(abc)).'));
     expect(row.href).toBe('https://example.com/?q=(abc)');
+  });
+
+  test.each([
+    'Anna@example.com',
+    'Ivan.Petrov@example.com',
+    'JOHN@example.com',
+    'anna+Work@example.com'
+  ])('opens the whole e-mail address, capital letters included: %s', async(email) => {
+    const text = 'Write to ' + email;
+    const marked = await renderRow(makeSavedMessage(text, [{_: 'messageEntityEmail', offset: 9, length: email.length}]));
+    const unmarked = await renderRow(makeSavedMessage(text));
+    expect([marked.href, unmarked.href]).toEqual(['mailto:' + email, 'mailto:' + email]);
+    const title = marked.querySelector('.row-title')!;
+    expect(title.textContent).toBe('example.com');
+    expect(press(title)).toBe(true);
+  });
+
+  test('opens the site of a message that has an e-mail address before it', async() => {
+    const row = await renderRow(makeSavedMessage('Mail Anna@example.com or open https://example.com/page'));
+    expect(row.href).toBe('https://example.com/page');
+    const email = row.querySelector<HTMLAnchorElement>('.search-super-link-description a')!;
+    expect(email.href).toBe('mailto:Anna@example.com');
+  });
+
+  test('an e-mail address alone in its message is not printed twice', async() => {
+    const row = await renderRow(makeSavedMessage('Anna@example.com'));
+    expect(row.querySelector('.search-super-link-description')).toBeNull();
+    expect(printedAddress(row).textContent).toBe('mailto:Anna@example.com');
+  });
+
+  test('a word after a dot with no space before it is no link', async() => {
+    expect(await filterRow(makeSavedMessage('See report.final and done.next'))).toBeUndefined();
   });
 
   test('asks for a preview the server did not mark safe', async() => {
@@ -152,6 +189,13 @@ describe('a row of the Links tab', () => {
     const row = await renderRow({...richTextEmail('Write to us', email), date: 1790000000});
     expect(row.href).toBe('mailto:' + email);
     expect(press(row.querySelector('.row-title')!)).toBe(false);
+  });
+
+  test('opens the e-mail address an article has under a text before a site', async() => {
+    const email: RichText = {_: 'textEmail', text: {_: 'textPlain', text: 'Write to us'}, email: 'Anna@example.com'};
+    const site: RichText = {_: 'textUrl', text: {_: 'textPlain', text: 'a site'}, url: 'https://example.com/page', webpage_id: 0};
+    const row = await renderRow({...richParagraph({_: 'textConcat', texts: [email, site]}), date: 1790000000});
+    expect(row.href).toBe('mailto:Anna@example.com');
   });
 
   test('hides what an article has under a spoiler, and asks before it opens a link hidden so', async() => {

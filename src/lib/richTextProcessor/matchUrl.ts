@@ -1,7 +1,3 @@
-import {URL_REG_EXP} from '@lib/richTextProcessor';
-
-const URL_HOST_REG_EXP = new RegExp(URL_REG_EXP);
-
 // Like TDLib's match_urls and fix_url, stop at an unmatched closing bracket before trimming punctuation.
 export function urlWithPath(match: RegExpExecArray) {
   const {input, index} = match;
@@ -22,10 +18,4 @@ export function urlWithPath(match: RegExpExecArray) {
 
   while(end > start + 1 && '.:;,(\'?!`'.includes(input[end - 1])) --end;
   return separator === '/' || end > start + 1 ? input.slice(index, end) : match[0];
-}
-
-export default function matchUrl(text: string) {
-  const match = text ? URL_HOST_REG_EXP.exec(text) : null;
-  if(match) match[0] = urlWithPath(match);
-  return match;
 }

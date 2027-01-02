@@ -1,7 +1,6 @@
 import type {Message, MessageEntity} from '@layer';
 import {flattenRichMessageContent} from '@lib/richMessage';
 import isEntityIntersecting from '@lib/richTextProcessor/isEntityIntersecting';
-import matchUrl from '@lib/richTextProcessor/matchUrl';
 
 const INSTANT_VIEW_PREFIX = 'tg://iv?url=';
 
@@ -26,8 +25,10 @@ const isUnderSpoiler = (entities: MessageEntity[] | undefined, range: {offset: n
   !!entities?.some((e) => e._ === 'messageEntitySpoiler' && isEntityIntersecting(e, range as MessageEntity));
 
 /**
- * The first link of a message's text, which a rich message has in its blocks. As in tdlib's RichText::get_index_mask, an e-mail
- * address there is a link and a jump to a header of the same message is not; a button with an address counts too, unlike there
+ * The first marked link of a message's text, which a rich message has in its blocks. An e-mail address is one too, as in tdlib's
+ * index masks; a jump to a header of the same message is not, and a button with an address counts, unlike there. In an
+ * ordinary message a site goes before an e-mail address: in the text of a row of the Links tab only the address can be pressed.
+ * In a rich one the address can be under another text, and nothing else in the row would lead to it
  */
 export default function findMessageLink(message: Message.message) {
   const richMessage = message.rich_message;
@@ -39,15 +40,9 @@ export default function findMessageLink(message: Message.message) {
     e._ === 'messageEntityUrl' ||
     (e._ === 'messageEntityTextUrl' && !e.url.startsWith('#')) ||
     (!!richMessage && e._ === 'messageEntityEmail')
-  );
+  ) ?? entities?.find((e): e is LinkEntity => e._ === 'messageEntityEmail');
 
-  if(!entity) {
-    // every link of a rich message is marked, and `console.log` of its code would pass for one
-    const match = richMessage ? undefined : matchUrl(text);
-    if(!match) return;
-    const url = match[0];
-    return {text, entities, url, isMasked: false, isUnderSpoiler: isUnderSpoiler(entities, {offset: match.index!, length: url.length})};
-  }
+  if(!entity) return;
 
   const label = text.slice(entity.offset, entity.offset + entity.length);
   const address = getLinkAddress(entity, label);
