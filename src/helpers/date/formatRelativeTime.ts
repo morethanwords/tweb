@@ -1,5 +1,8 @@
 import type {LangPackKey} from '@lib/langPack';
 
+const MONTH = 2592000;
+const YEAR = 31536000;
+
 export default function formatRelativeTime(timestampSec: number, nowSec: number): {
   key: LangPackKey,
   args?: [number],
@@ -45,41 +48,37 @@ export default function formatRelativeTime(timestampSec: number, nowSec: number)
     };
   }
 
-  if(absDiff < 2592000) {
+  if(absDiff < MONTH) {
     return {
       key: isPast ? 'FormattedDate.WeeksAgo' : 'FormattedDate.InWeeks',
       args: [absDiff / 604800 | 0],
-      updateInterval: nextBoundaryDelay(absDiff, 604800, isPast, 2592000)
+      updateInterval: nextBoundaryDelay(absDiff, 604800, isPast, MONTH)
     };
   }
 
-  if(absDiff < 31536000) {
+  if(absDiff < YEAR) {
     return {
       key: isPast ? 'FormattedDate.MonthsAgo' : 'FormattedDate.InMonths',
-      args: [absDiff / 2592000 | 0],
-      updateInterval: nextBoundaryDelay(absDiff, 2592000, isPast, 31536000)
+      args: [absDiff / MONTH | 0],
+      updateInterval: nextBoundaryDelay(absDiff, MONTH, isPast, YEAR)
     };
   }
 
   return {
     key: isPast ? 'FormattedDate.YearsAgo' : 'FormattedDate.InYears',
-    args: [absDiff / 31536000 | 0],
-    updateInterval: nextBoundaryDelay(absDiff, 31536000, isPast)
+    args: [absDiff / YEAR | 0],
+    updateInterval: nextBoundaryDelay(absDiff, YEAR, isPast)
   };
 }
 
 function nextBoundaryDelay(absDiff: number, unit: number, isPast: boolean, nextUnit = Infinity): number {
   const remainder = absDiff % unit;
-  // A month starts before the fifth week ends, and a year before the thirteenth month ends.
-  if(isPast && nextUnit - absDiff < unit - remainder) {
-    return (nextUnit - absDiff) * 1000;
-  }
-
   // Past: the displayed whole-unit count increments at the next multiple of
-  // `unit`, so a count valid at an exact boundary stays valid for a full unit.
+  // `unit`, so a count valid at an exact boundary stays valid for a full unit,
+  // or at `nextUnit`: a month starts before the fifth week ends, a year before the thirteenth month does.
   // Future: the count decrements as `absDiff` shrinks, so it changes in
   // `remainder` seconds — and at an exact boundary (`remainder === 0`) it drops
   // on the very next second, so refresh in ~1s rather than waiting a full unit.
-  const seconds = isPast ? (unit - remainder) : (remainder || 1);
+  const seconds = isPast ? Math.min(unit - remainder, nextUnit - absDiff) : (remainder || 1);
   return seconds * 1000;
 }
